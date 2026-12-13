@@ -18,3 +18,50 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 @media(max-width:900px){.app{height:100dvh;min-height:100dvh;padding-bottom:env(safe-area-inset-bottom)}.workspace{overflow:hidden}.stage{min-height:0}.canvas{max-height:100%;max-width:100%;flex:none}.timeline{min-width:0}.timelinebody{min-width:0}.mobilebar{height:calc(60px + env(safe-area-inset-bottom));padding:5px 4px env(safe-area-inset-bottom);gap:2px}.mobilebar button{min-width:0;min-height:44px;flex:1;font-size:9px}.mobilebar svg{width:19px;height:19px}.assets.mobile-open,.inspector.mobile-open{bottom:calc(60px + env(safe-area-inset-bottom));max-height:min(72dvh,620px);padding-bottom:20px}.trackscroll{scrollbar-width:none}.trackscroll::-webkit-scrollbar{display:none}}
 @media(max-width:430px){.top{padding-inline:9px}.brand{font-size:13px}.transport{padding-inline:8px}.transport>div{gap:7px}.timeline{height:190px}.timelinebody{height:130px}.timeline footer{display:none}}
 @media(pointer:coarse){.rail button,.previewbar button,.timelinehead button,.transport button{min-width:40px;min-height:40px}.binasset,.songresult,.lyricbin button{min-height:44px}}
+
+/* Interactive clip timeline */
+.timeline-editor .timelinehead { gap: 8px; }
+.timeline-actions { display:flex; align-items:center; gap:3px; }
+.timeline-actions button { display:grid; place-items:center; min-width:29px; min-height:28px; border:1px solid transparent; border-radius:6px; background:transparent; color:#aeb0bb; padding:5px; }
+.timeline-actions button:hover:not(:disabled) { background:#242033; color:#ddd6fe; border-color:#51436b; }
+.timeline-actions button:disabled { opacity:.28; cursor:not-allowed; }
+.timeline-actions span { min-width:34px; text-align:center; color:#aaa; font:9px 'DM Mono'; }
+.timeline-editor-body { grid-template-columns:112px minmax(0,1fr); }
+.timeline-editor .tracknames label { height:54px; gap:8px; }
+.track-type-dot { width:7px; height:7px; flex:none; border-radius:50%; background:#a78bfa; }
+.track-type-dot.audio { background:#69b99b; }
+.track-type-dot.media { background:#7aa8e8; }
+.timeline-viewport { touch-action:pan-x pan-y; overscroll-behavior:contain; }
+.timeline-content { position:relative; }
+.timeline-lane { height:54px; }
+.timeline-clip { position:absolute; top:8px; height:37px; display:flex; align-items:center; overflow:visible; min-width:24px; border:1px solid #806aa0; border-radius:7px; background:var(--clip-tint,#49365f); color:#f1eaff; touch-action:none; user-select:none; cursor:grab; box-shadow:0 2px 7px #0005; }
+.timeline-clip:active { cursor:grabbing; }
+.timeline-clip.selected { border:1px solid #c4b5fd; outline:1px solid #a78bfa; box-shadow:0 0 0 2px #a78bfa30,0 3px 10px #0007; }
+.clip-label { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:0 9px; font-size:10px; pointer-events:none; }
+.trim-handle { position:absolute; top:0; bottom:0; width:10px; z-index:2; cursor:ew-resize; background:#ffffff1a; }
+.trim-handle.left { left:0; border-radius:6px 0 0 6px; }
+.trim-handle.right { right:0; border-radius:0 6px 6px 0; }
+.trim-handle:after { content:''; position:absolute; width:2px; height:14px; border-radius:2px; background:#e9ddff; left:50%; top:50%; transform:translate(-50%,-50%); }
+.timeline-playhead { position:absolute; top:0; bottom:0; width:2px; background:#f5f0ff; z-index:8; pointer-events:auto; cursor:ew-resize; touch-action:none; }
+.timeline-playhead span { position:absolute; top:0; left:-5px; width:12px; height:12px; border-radius:3px 3px 6px 6px; background:#c4b5fd; }
+@media(pointer:coarse) {
+  .timeline-clip { height:40px; top:7px; }
+  .trim-handle { width:22px; background:#ffffff22; }
+  .trim-handle:after { width:3px; height:20px; }
+  .timeline-actions button { min-width:40px; min-height:40px; }
+  .timeline-editor .tracknames label { height:54px; }
+}
+@media(max-width:900px) {
+  .timeline-editor-body { grid-template-columns:82px minmax(0,1fr); }
+  .timeline-editor .timelinehead { overflow-x:auto; }
+  .timeline-actions { flex:none; }
+  .timeline-actions button { min-width:31px; min-height:31px; }
+  .timeline-editor footer { display:flex; font-size:7px; }
+}
+@media(max-width:430px) {
+  .timeline-editor-body { grid-template-columns:72px minmax(0,1fr); }
+  .timeline-actions { gap:0; }
+  .timeline-actions button { min-width:29px; min-height:30px; padding:3px; }
+  .timeline-actions button svg { width:13px; }
+  .timeline-actions span { font-size:8px; min-width:28px; }
+}
