@@ -11,11 +11,12 @@ async function getClient() {
 }
 function toSeconds(value) { return Number(value || 0) / 1000; }
 function normalise(lines) {
-  const rows = Array.isArray(lines) ? lines : lines?.lyrics || lines?.lines || lines?.content || [];
+  const rows = Array.isArray(lines) ? lines : lines?.lyrics || lines?.lines || lines?.timed || lines?.content || [];
+  if (!Array.isArray(rows)) return [];
   return rows.flatMap((line, index) => {
     const text = String(line.text ?? line.lyric ?? '').trim();
-    const start = toSeconds(line.startTimeMs ?? line.start_time_ms ?? line.timestamp ?? line.start ?? line.time ?? 0);
-    const rawEnd = line.endTimeMs ?? line.end_time_ms ?? line.endtime ?? line.end;
+    const start = toSeconds(line.startTimeMs ?? line.start_time_ms ?? line.startTime ?? line.timestamp ?? line.start ?? line.time ?? 0);
+    const rawEnd = line.endTimeMs ?? line.end_time_ms ?? line.endTime ?? line.end_time ?? line.endtime ?? line.end;
     const end = rawEnd == null ? start + Number(line.durationMs ?? line.duration ?? 2500) / 1000 : toSeconds(rawEnd);
     const tokens = text.split(/\s+/).filter(Boolean);
     if (!text || !tokens.length || end <= start) return [];
