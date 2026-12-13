@@ -93,7 +93,7 @@ export function drawFrame(ctx,project,time,width,height,cache=new Map()){
     const src=clip.src||p.src||p.url;if(!src){ctx.restore();continue}
     let image=cache.get(src);if(!image){image=new Image();image.onload=()=>cache.onLoad?.();image.src=src;cache.set(src,image)}
     if(!image.complete||!image.naturalWidth){ctx.restore();continue}
-    const iw=image.naturalWidth,ih=image.naturalHeight,fit=track.type==='person'||clip.layerMode==='contain'?Math.min(width/iw,height/ih):Math.max(width/iw,height/ih),w=iw*fit*scale,h=ih*fit*scale;
+    const iw=image.naturalWidth,ih=image.naturalHeight,fit=clip.layerMode==='contain'?Math.min(width/iw,height/ih):Math.max(width/iw,height/ih),w=iw*fit*scale,h=ih*fit*scale;
     ctx.translate(x,y);ctx.rotate(rotation);ctx.filter=Number(p.blur||0)>0?'blur('+(Number(p.blur)*renderScale)+'px)':'none';
     if(transition.type==='wipe'){ctx.beginPath();ctx.rect(-w/2,-h/2,w*transition.progress,h);ctx.clip()}
     ctx.drawImage(image,-w/2,-h/2,w,h);ctx.filter='none';
