@@ -31,7 +31,7 @@ export function drawFrame(ctx,project,time,width,height,cache=new Map()){
     const t=clamp(elapsed/Math.max(.01,clip.duration),0,1),motion=clip.motionPreset;
     if(motion==='zoom-in')scale*=1+.18*t;else if(motion==='zoom-out')scale*=1.18-.18*t;else if(motion==='pan-left')dx+=width*.12*(.5-t);else if(motion==='pan-right')dx+=width*.12*(t-.5);else if(motion==='drift'){dx+=Math.sin(t*Math.PI*2)*width*.025;dy+=Math.cos(t*Math.PI*2)*height*.02}
    }
-   if(track.type==='person'&&clip.linkedTo){const linked=project.tracks.flatMap(t=>t.clips).find(c=>c.id===clip.linkedTo);if(linked){const parent=transformAt(linked,time);tr.x=parent.x;tr.y=parent.y;tr.scale=parent.scale;tr.rotation=parent.rotation;}}\n   const x=(Number(tr.x??50)/100)*width+dx,y=(Number(tr.y??50)/100)*height+dy,rotation=Number(tr.rotation||0)*Math.PI/180;
+   if(track.type==='person'&&clip.linkedTo){const linked=project.tracks.flatMap(t=>t.clips).find(c=>c.id===clip.linkedTo);if(linked){const parent=transformAt(linked,time);tr.x=parent.x;tr.y=parent.y;tr.scale=parent.scale;tr.rotation=parent.rotation;}}\n   scale=Number(tr.scale??100)/100;const x=(Number(tr.x??50)/100)*width+dx,y=(Number(tr.y??50)/100)*height+dy,rotation=Number(tr.rotation||0)*Math.PI/180;
    ctx.save();ctx.globalAlpha=alpha;
    if(isText){
     const text=String(p.text||p.label||'');if(!text){ctx.restore();continue}
