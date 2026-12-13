@@ -2,6 +2,22 @@ import React, { useEffect, useRef } from 'react';
 import { useProjectStore } from './projectStore';
 
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
+const easeValue = (t, easing = 'linear') => {
+  const x = clamp(t, 0, 1);
+  if (easing === 'ease-in') return x * x;
+  if (easing === 'ease-out') return 1 - (1 - x) * (1 - x);
+  if (easing === 'ease-in-out') return x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;
+  return x;
+};
+const cameraAt = (tracks, time) => {
+  const frames = tracks.filter((track) => track.type === 'camera').flatMap((track) => track.clips.flatMap((clip) => clip.keyframes || [])).sort((a, b) => a.time - b.time);
+  if (!frames.length || time < frames[0].time || time > frames[frames.length - 1].time) return null;
+  let nextIndex = frames.findIndex((frame) => frame.time >= time);
+  if (nextIndex <= 0) return frames[0];
+  const a = frames[nextIndex - 1], b = frames[nextIndex];
+  const progress = easeValue((time - a.time) / Math.max(0.001, b.time - a.time), a.easing);
+  return { zoom: a.zoom + (b.zoom - a.zoom) * progress, x: a.x + (b.x - a.x) * progress, y: a.y + (b.y - a.y) * progress };
+};
 
 export default function PreviewCanvas({ portrait = true, onTransform }) {
   const canvasRef = useRef(null);
@@ -41,13 +57,20 @@ export default function PreviewCanvas({ portrait = true, onTransform }) {
       last = stamp;
       ctx.fillStyle = '#11131a';
       ctx.fillRect(0, 0, width, height);
+      const camera = cameraAt(useProjectStore.getState().project.tracks, useProjectStore.getState().playhead);
+      if (camera && camera.zoom > 1.001) {
+        const focusX = Number(camera.x ?? 50) / 100 * width, focusY = Number(camera.y ?? 50) / 100 * height;
+        ctx.translate(width / 2, height / 2);
+        ctx.scale(camera.zoom, camera.zoom);
+        ctx.translate(-focusX, -focusY);
+      }
       const now = useProjectStore.getState().playhead;
       const layers = useProjectStore.getState().project.tracks.flatMap((track) => track.clips.map((clip) => ({ ...clip, trackType: track.type })))
         .filter((clip) => now >= clip.start && now < clip.start + clip.duration)
-        .sort((a, b) => (a.trackType === 'media' ? 0 : a.trackType === 'lyrics' ? 1 : 2) - (b.trackType === 'media' ? 0 : b.trackType === 'lyrics' ? 1 : 2));
+        .sort((a, b) => ({ media: 0, lyrics: 1, cutout: 2, camera: 3, audio: 4 }[a.trackType] ?? 5) - ({ media: 0, lyrics: 1, cutout: 2, camera: 3, audio: 4 }[b.trackType] ?? 5));
       for (const clip of layers) {
         const p = clip.props || {};
-        if (clip.trackType === 'audio' || p.visible === false) continue;
+        if (clip.trackType === 'audio' || clip.trackType === 'camera' || p.visible === false) continue;
         if (p.mediaType === 'text' || clip.trackType === 'lyrics') {
           const originalText = p.text || p.label || '';
           if (!originalText) continue;
@@ -106,7 +129,7 @@ export default function PreviewCanvas({ portrait = true, onTransform }) {
           ctx.restore(); continue;
         }
         const src = p.src || p.url;
-        if (!src || (p.mediaType !== 'image' && p.mediaType !== 'subject')) continue;
+        if (!src || (p.mediaType !== 'image' && p.mediaType !== 'subject' && p.mediaType !== 'video')) continue;
         let image = imageCache.current.get(src);
         if (!image) { image = new Image(); image.src = src; imageCache.current.set(src, image); }
         if (!image.complete || !image.naturalWidth) continue;
