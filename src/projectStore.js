@@ -76,10 +76,9 @@ const initialProject = {
   aspect: '9:16',
   fps: 30,
   tracks: [
-    { id: 'track-media', type: 'media', name: 'Background', clips: [] },
-    { id: 'track-lyrics-1', type: 'text', name: 'Lyrics', clips: [] },
-    { id: 'track-cutout', type: 'cutout', name: 'Cutout', clips: [] },
-    { id: 'track-camera', type: 'camera', name: 'Camera', clips: [] },
+    { id: 'track-person', type: 'person', name: 'Person', clips: [] },
+    { id: 'track-text-1', type: 'text', name: 'Text', clips: [] },
+    { id: 'track-media', type: 'media', name: 'Media', clips: [] },
     { id: 'track-audio', type: 'audio', name: 'Audio', clips: [] },
   ],
 };
