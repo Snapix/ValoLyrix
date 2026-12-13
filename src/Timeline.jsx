@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, ZoomIn, ZoomOut, Scissors, Trash2, Undo2, Redo2, Layers3 } from 'lucide-react';
 import { useProjectStore } from './projectStore';
 
@@ -32,11 +32,24 @@ export default function Timeline() {
   const gestureRef = useRef(null);
   const pointersRef = useRef(new Map());
   const pinchRef = useRef(null);
+  const [viewport, setViewport] = useState({ left: 0, width: 900 });
   const pps = BASE_PPS * zoom;
   const allClips = useMemo(() => project.tracks.flatMap((track) => track.clips.map((clip) => ({ ...clip, trackId: track.id }))), [project]);
   const selected = allClips.find((clip) => clip.id === selectedClipId);
-  const maxTime = Math.max(30, ...allClips.map((clip) => clip.start + clip.duration + 5), playhead + 10);
+  const maxTime = allClips.reduce((max, clip) => Math.max(max, clip.start + clip.duration + 5), Math.max(30, playhead + 10));
   const totalWidth = Math.max(900, maxTime * pps);
+  const visibleStart = Math.max(0, viewport.left / pps - 1);
+  const visibleEnd = (viewport.left + viewport.width) / pps + 1;
+  const visibleClips = useMemo(() => new Map(project.tracks.map((track) => [track.id, track.clips.filter((clip) => clip.start + clip.duration >= visibleStart && clip.start <= visibleEnd)])), [project, visibleStart, visibleEnd]);
+  useEffect(() => {
+    const node = scrollRef.current;
+    if (!node) return;
+    const update = () => setViewport({ left: node.scrollLeft, width: node.clientWidth || 900 });
+    update();
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null;
+    observer?.observe(node);
+    return () => observer?.disconnect();
+  }, []);
 
   const seekFromPointer = useCallback((event) => {
     const bounds = event.currentTarget.getBoundingClientRect();
@@ -162,7 +175,7 @@ export default function Timeline() {
           <div className="rulerlabel">TRACKS</div>
           {project.tracks.map((track) => <label key={track.id}><span className={`track-type-dot ${track.type}`} />{track.name || track.type}</label>)}
         </div>
-        <div className="trackscroll timeline-viewport" ref={scrollRef} onPointerDown={onPointerDownViewport} onPointerMove={onPointerMoveViewport} onPointerUp={onPointerUpViewport} onPointerCancel={onPointerUpViewport}>
+        <div className="trackscroll timeline-viewport" ref={scrollRef} onScroll={(event) => setViewport({ left: event.currentTarget.scrollLeft, width: event.currentTarget.clientWidth || 900 })} onPointerDown={onPointerDownViewport} onPointerMove={onPointerMoveViewport} onPointerUp={onPointerUpViewport} onPointerCancel={onPointerUpViewport}>
           <div className="trackcontent timeline-content" style={{ width: totalWidth, minHeight: 27 + project.tracks.length * 54 }}>
             <div className="ruler" role="slider" tabIndex={0} aria-label="Timeline playhead" aria-valuemin={0} aria-valuemax={Math.ceil(maxTime)} aria-valuenow={Math.round(playhead)} onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); setPlayhead(Math.max(0, playhead + (event.key === "ArrowRight" ? 0.1 : -0.1))); } }} onClick={seekFromPointer}>
               {Array.from({ length: Math.ceil(maxTime / 5) + 1 }, (_, index) => <span key={index} style={{ left: index * 5 * pps }}>{formatTime(index * 5)}</span>)}
@@ -170,7 +183,7 @@ export default function Timeline() {
             {allClips.length === 0 && <div className="timeline-empty" role="status"><b>Timeline is empty</b><span>Import audio, add images, or upload lyrics to start building your video.</span></div>}
             {project.tracks.map((track) => (
               <div className="lane timeline-lane" key={track.id}>
-                {track.clips.map((clip) => (
+                {(visibleClips.get(track.id) || []).map((clip) => (
                   <div
                     key={clip.id}
                     className={`timeline-clip ${selectedClipId === clip.id ? 'selected' : ''}`}
