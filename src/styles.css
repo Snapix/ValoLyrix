@@ -80,3 +80,6 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .safe-guide-label{position:absolute;left:10%;top:10%;z-index:4;color:#ffffff88;font:8px 'DM Mono';letter-spacing:1px;pointer-events:none}
 @media(max-width:900px){.preview-canvas-stage{height:min(100%,58vh);width:auto;max-width:100%;max-height:100%;flex:none;touch-action:none}.preview-render-canvas{width:100%;height:100%}.transform-handle{width:40px;height:40px;font-size:20px}.transform-handle.rotate{top:-48px}.transform-handle.scale{right:-20px;bottom:-20px}}
 @media(max-width:430px){.preview-canvas-stage{height:min(100%,52vh)}}
+
+.preview-canvas-stage.landscape{aspect-ratio:16/9;width:min(100%,850px);height:auto;max-height:100%;flex:none}
+@media(max-width:900px){.preview-canvas-stage.landscape{width:min(100%,90vw);height:auto;max-height:100%;aspect-ratio:16/9}}
