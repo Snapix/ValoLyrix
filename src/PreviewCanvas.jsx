@@ -7,12 +7,13 @@ export default function PreviewCanvas({portrait=true,onTransform}){
  const project=useProjectStore(s=>s.project),playhead=useProjectStore(s=>s.playhead),selectedClipId=useProjectStore(s=>s.selectedClipId);
  const width=portrait?1080:1920,height=portrait?1920:1080;
  const clips=project.tracks.flatMap(track=>track.clips.map(clip=>({...clip,trackType:track.type})));
- const selected=clips.find(c=>c.id===selectedClipId&&playhead>=c.start&&playhead<c.start+c.duration&&c.trackType!=='audio');
+ const selectedClip=clips.find(c=>c.id===selectedClipId&&playhead>=c.start&&playhead<c.start+c.duration&&c.trackType!=='audio');
+ const selected=selectedClip?.trackType==='person'?clips.find(c=>c.id===selectedClip.linkedTo)||selectedClip:selectedClip;
  const tr=selected?(selected.transform||selected.props?.transform||selected.props||{}):{};
+ const x=Number(tr.x??50),y=Number(tr.y??50),scale=Number(tr.scale??100),rotation=Number(tr.rotation??0);
  const isText=selected?.trackType==='lyrics'||selected?.props?.mediaType==='text';
  const boxWidth=isText?Math.max(18,Math.min(90,String(selected?.props?.text||selected?.props?.label||'').length*3.2)):82*scale/100;
  const boxHeight=isText?10*scale/100:82*scale/100;
- const x=Number(tr.x??50),y=Number(tr.y??50),scale=Number(tr.scale??100),rotation=Number(tr.rotation??0);
  useEffect(()=>{const canvas=canvasRef.current;if(!canvas)return;canvas.width=width;canvas.height=height;const ctx=canvas.getContext('2d',{alpha:false});let raf=0,disposed=false;
   const draw=()=>{if(disposed)return;const state=useProjectStore.getState();drawFrame(ctx,state.project,state.playhead,width,height,cache.current);if(state.playing)raf=requestAnimationFrame(draw)};
   const unsub=useProjectStore.subscribe((next,prev)=>{if(next.project!==prev.project||next.playhead!==prev.playhead||next.playing!==prev.playing){if(raf)cancelAnimationFrame(raf);raf=requestAnimationFrame(draw)}});
