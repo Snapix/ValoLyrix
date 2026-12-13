@@ -1,6 +1,6 @@
 import React,{useEffect,useRef}from'react';
 import{useProjectStore}from'./projectStore';
-import{drawFrame}from'./drawFrame';
+import{drawFrame,getClipTransformAt}from'./drawFrame';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 export default function PreviewCanvas({portrait=true,onTransform}){
  const canvasRef=useRef(null),stageRef=useRef(null),cache=useRef(new Map()),gesture=useRef(null);
@@ -9,7 +9,7 @@ export default function PreviewCanvas({portrait=true,onTransform}){
  const clips=project.tracks.flatMap(track=>track.clips.map(clip=>({...clip,trackType:track.type})));
  const selectedClip=clips.find(c=>c.id===selectedClipId&&playhead>=c.start&&playhead<c.start+c.duration&&c.trackType!=='audio');
  const selected=selectedClip?.trackType==='person'?clips.find(c=>c.id===selectedClip.linkedTo)||selectedClip:selectedClip;
- const tr=selected?(selected.transform||selected.props?.transform||selected.props||{}):{};
+ const tr=selected?getClipTransformAt(selected,playhead):{};
  const x=Number(tr.x??50),y=Number(tr.y??50),scale=Number(tr.scale??100),rotation=Number(tr.rotation??0);
  const isText=selected?.trackType==='lyrics'||selected?.props?.mediaType==='text';
  const boxWidth=isText?Math.max(18,Math.min(90,String(selected?.props?.text||selected?.props?.label||'').length*3.2)):82*scale/100;
