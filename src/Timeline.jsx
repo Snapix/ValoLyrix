@@ -51,6 +51,6 @@ export default function Timeline({onExternalDrop}){
     </div>
    </div>
   </div>
-  <footer><span>Drag clips · trim edges · S split · Delete remove · Alt disables snapping</span><span>{fmt(playhead)} / {fmt(maxTime)}</span></footer>
+  <footer><span>Drag clips · trim edges · S split · Delete remove · Alt disables snapping · Shift+Delete ripple</span><span>{fmt(playhead)} / {fmt(maxTime)}</span></footer>
  </section>
 }
