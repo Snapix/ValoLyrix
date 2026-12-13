@@ -49,21 +49,61 @@ export default function PreviewCanvas({ portrait = true, onTransform }) {
         const p = clip.props || {};
         if (clip.trackType === 'audio' || p.visible === false) continue;
         if (p.mediaType === 'text' || clip.trackType === 'lyrics') {
-          const text = p.text || p.label || '';
+          const originalText = p.text || p.label || '';
+          if (!originalText) continue;
+          const progress = clamp((now - clip.start) / Math.max(0.001, clip.duration), 0, 1);
+          const mode = p.highlightMode || 'karaoke';
+          const text = mode === 'typewriter' ? originalText.slice(0, Math.max(1, Math.ceil(originalText.length * progress))) : originalText;
           if (!text) continue;
+          const centerX = (Number(p.x ?? 50) / 100) * width;
+          const centerY = (Number(p.y ?? 53) / 100) * height;
           ctx.save();
-          ctx.translate((Number(p.x ?? 50) / 100) * width, (Number(p.y ?? 53) / 100) * height);
-          ctx.rotate((Number(p.rotation) || 0) * Math.PI / 180);
-          ctx.scale(Number(p.scale ?? 100) / 100, Number(p.scale ?? 100) / 100);
-          ctx.globalAlpha = Number(p.opacity ?? 1);
           ctx.font = String(p.weight || 800) + ' ' + Math.max(18, Number(p.size || 54) * 2) + 'px "' + (p.font || 'Inter') + '"';
-          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-          ctx.shadowColor = p.shadow === false ? 'transparent' : '#000';
-          ctx.shadowBlur = p.shadow === false ? 0 : 22;
-          ctx.fillStyle = p.color || '#fff';
-          ctx.fillText(text, 0, 0, width * 0.9);
+          const measured = Math.min(width * 0.9, ctx.measureText(text).width);
+          const paddingX = ['glass', 'blur', 'translucent'].includes(p.style) ? 34 : 0;
+          const paddingY = paddingX ? 24 : 0;
+          const boxW = measured + paddingX * 2, boxH = Math.max(42, Number(p.size || 54) * 2.2) + paddingY;
+          const radius = Math.min(26, boxH * 0.22);
+          if (['glass', 'blur'].includes(p.style) && Number(p.blur || 0) > 0) {
+            try {
+              const left = clamp(Math.round(centerX - boxW / 2), 0, width - 1), top = clamp(Math.round(centerY - boxH / 2), 0, height - 1);
+              const regionW = Math.max(1, Math.min(width - left, Math.round(boxW))), regionH = Math.max(1, Math.min(height - top, Math.round(boxH)));
+              const pixels = ctx.getImageData(left, top, regionW, regionH), source = document.createElement('canvas'), blurred = document.createElement('canvas');
+              source.width = blurred.width = regionW; source.height = blurred.height = regionH;
+              source.getContext('2d').putImageData(pixels, 0, 0);
+              const blurCtx = blurred.getContext('2d'); blurCtx.filter = 'blur(' + Math.min(32, Number(p.blur || 0) * 1.4) + 'px)'; blurCtx.drawImage(source, 0, 0);
+              ctx.drawImage(blurred, left, top);
+            } catch (_) {}
+          }
+          ctx.save(); ctx.globalAlpha = Number(p.opacity ?? 1);
+          if (['glass', 'blur', 'translucent'].includes(p.style)) {
+            const alpha = p.style === 'glass' ? 0.16 : p.style === 'blur' ? 0.13 : 0.24;
+            ctx.fillStyle = p.fillColor ? p.fillColor + Math.round(alpha * 255).toString(16).padStart(2, '0') : 'rgba(255,255,255,' + alpha + ')';
+            ctx.beginPath(); ctx.roundRect(centerX - boxW / 2, centerY - boxH / 2, boxW, boxH, radius); ctx.fill();
+            if (p.style === 'glass') { ctx.strokeStyle = 'rgba(255,255,255,.36)'; ctx.lineWidth = 2; ctx.stroke(); }
+          }
           ctx.restore();
-          continue;
+          ctx.translate(centerX, centerY); ctx.rotate((Number(p.rotation) || 0) * Math.PI / 180);
+          let motionScale = 1;
+          if (mode === 'pop-in') motionScale = 0.72 + 0.28 * clamp(progress / 0.2, 0, 1);
+          if (mode === 'fade') ctx.globalAlpha = clamp(progress / 0.2, 0, 1);
+          ctx.globalAlpha *= Number(p.opacity ?? 1);
+          ctx.scale(Number(p.scale ?? 100) / 100 * motionScale, Number(p.scale ?? 100) / 100 * motionScale);
+          ctx.font = String(p.weight || 800) + ' ' + Math.max(18, Number(p.size || 54) * 2) + 'px "' + (p.font || 'Inter') + '"';
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+          if (p.glow > 0) { ctx.shadowColor = p.glowColor || '#a78bfa'; ctx.shadowBlur = Number(p.glow) * 2; }
+          else { ctx.shadowColor = p.shadow === false ? 'transparent' : (p.shadowColor || '#000000'); ctx.shadowBlur = p.shadow === false ? 0 : Number(p.shadowBlur ?? 18); }
+          const fill = p.gradient ? ctx.createLinearGradient(-measured / 2, 0, measured / 2, 0) : null;
+          if (fill) { fill.addColorStop(0, p.gradientStart || '#ffffff'); fill.addColorStop(1, p.gradientEnd || '#a78bfa'); }
+          ctx.fillStyle = fill || p.color || '#fff';
+          if (p.outline) { ctx.strokeStyle = p.outlineColor || '#171717'; ctx.lineWidth = Number(p.outlineWidth || 2) * 2; ctx.strokeText(text, 0, 0, width * 0.9); }
+          ctx.fillText(text, 0, 0, width * 0.9);
+          if (mode === 'karaoke') {
+            const fullWidth = ctx.measureText(text).width;
+            ctx.save(); ctx.beginPath(); ctx.rect(-fullWidth / 2, -Number(p.size || 54), fullWidth * progress, Number(p.size || 54) * 2); ctx.clip();
+            ctx.shadowBlur = 0; ctx.fillStyle = p.highlightColor || '#c4b5fd'; ctx.fillText(text, 0, 0, width * 0.9); ctx.restore();
+          }
+          ctx.restore(); continue;
         }
         const src = p.src || p.url;
         if (!src || (p.mediaType !== 'image' && p.mediaType !== 'subject')) continue;
