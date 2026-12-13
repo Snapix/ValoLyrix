@@ -70,15 +70,29 @@ export function parseTimedLines(lines = []) {
   });
 }
 
+export function getNativeTagIds(metadata) {
+  return Object.entries(metadata?.native || {}).flatMap(([format, tags]) =>
+    (Array.isArray(tags) ? tags : [tags]).filter(Boolean).map((tag) => ({
+      format, id: String(tag?.id ?? tag?.type ?? 'unknown'),
+    }))
+  );
+}
+
 export function extractEmbeddedLyrics(metadata) {
   const nativeTags = Object.values(metadata?.native || {}).flat(Infinity);
-  const candidates = [
-    metadata?.common?.lyrics,
-    ...nativeTags.filter((tag) => /^(USLT|ULT|LYRICS|UNSYNCEDLYRICS|©lyr)$/i.test(String(tag?.id || ''))).map((tag) => tag.value),
-  ].flat(Infinity).filter(Boolean);
-  for (const item of candidates) {
-    const value = typeof item === 'string' ? item : item.text ?? item.lyrics ?? item.value ?? item.data;
-    if (typeof value === 'string' && value.trim()) return value.trim();
+  const readValue = (item) => {
+    if (typeof item === 'string') return item;
+    if (Array.isArray(item)) return item.map(readValue).filter(Boolean).join('\n');
+    return item?.text ?? item?.lyrics ?? item?.value ?? item?.data ?? '';
+  };
+  // Prefer the normalized common tag, then inspect every native tag whose ID
+  // contains "lyric" (Vorbis commonly uses LYRICS; ID3 uses USLT/SYLT).
+  const common = readValue(metadata?.common?.lyrics);
+  if (String(common).trim()) return String(common).trim();
+  for (const tag of nativeTags) {
+    if (!/lyric/i.test(String(tag?.id ?? ''))) continue;
+    const value = readValue(tag?.value);
+    if (String(value).trim()) return String(value).trim();
   }
   return '';
 }
