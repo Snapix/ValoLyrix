@@ -243,10 +243,10 @@ export default function Timeline() {
                     aria-label={`${track.name || track.type}: ${clip.props?.label || 'clip'}, starts at ${formatTime(clip.start)}`}
                     title={`${clip.props?.label || 'Clip'} · ${clip.start.toFixed(2)}s · ${clip.duration.toFixed(2)}s`}
                   >
-                    {!clip._lineSummary && clip.duration * pps >= 32 && <span className="trim-handle left" onPointerDown={(event) => { event.stopPropagation(); onClipPointerDown(event, clip, 'left'); }} onPointerMove={onClipPointerMove} onPointerUp={finishGesture} onPointerCancel={finishGesture} />
-                    <span className="clip-label">{clip.props?.label || 'Clip'}</span>
+                    {!clip._lineSummary && clip.duration * pps >= 32 && <span className="trim-handle left" onPointerDown={(event) => { event.stopPropagation(); onClipPointerDown(event, clip, 'left'); }} onPointerMove={onClipPointerMove} onPointerUp={finishGesture} onPointerCancel={finishGesture} />}
+                    {clip.duration * pps >= 58 && <span className="clip-label">{clip.props?.label || 'Clip'}</span>}
                     {!clip._lineSummary && clip.keyframes?.map((frame) => <button key={frame.id} type="button" className="timeline-keyframe" aria-label={`Keyframe at ${formatTime(frame.time)}, zoom ${Number(frame.zoom || 1).toFixed(2)} times`} onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); event.stopPropagation(); useProjectStore.getState().updateKeyframe(clip.id, frame.id, { time: clamp(frame.time + (event.key === "ArrowRight" ? 0.1 : -0.1), clip.start, clip.start + clip.duration) }); } }} title={'Keyframe · ' + frame.time.toFixed(2) + 's · ' + Number(frame.zoom || 1).toFixed(2) + '×'} style={{ left: (((frame.time - clip.start) / Math.max(.001, clip.duration)) * 100) + '%' }} onPointerDown={(event) => onKeyframePointerDown(event, clip, frame)} onPointerMove={onClipPointerMove} onPointerUp={finishGesture} onPointerCancel={finishGesture} />)}
-                    {!clip._lineSummary && clip.duration * pps >= 32 && <span className="trim-handle right" onPointerDown={(event) => { event.stopPropagation(); onClipPointerDown(event, clip, 'right'); }} onPointerMove={onClipPointerMove} onPointerUp={finishGesture} onPointerCancel={finishGesture} />
+                    {!clip._lineSummary && clip.duration * pps >= 32 && <span className="trim-handle right" onPointerDown={(event) => { event.stopPropagation(); onClipPointerDown(event, clip, 'right'); }} onPointerMove={onClipPointerMove} onPointerUp={finishGesture} onPointerCancel={finishGesture} />}
                   </div>
                 ))}
               </div>
