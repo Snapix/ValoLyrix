@@ -102,31 +102,31 @@ export const useProjectStore = create(
 
       setPlayhead: (playhead) => set({ playhead: Math.max(0, playhead) }),
       updateProjectSettings: (patch) => get().transact((project) => { Object.assign(project, patch); }),
-      syncEditorLayers: (assets, lyrics) => set((state) => {
-        const backgrounds = assets.filter((asset) => asset.type !== 'subject').map((asset) => ({
+      syncEditorLayers: (assets, lyrics, song) => set((state) => {
+        const makeMediaClip = (asset) => ({
           id: asset.id, start: Number(asset.start || 0), duration: Math.max(0.05, Number(asset.end ?? 30) - Number(asset.start || 0)),
-          props: { ...asset, label: asset.name, src: asset.url, mediaType: asset.type === 'video' ? 'video' : 'image', x: Number(asset.x ?? 50), y: Number(asset.y ?? 50), scale: Number(asset.scale ?? 100), rotation: Number(asset.rotation ?? 0) }, keyframes: [],
-        }));
-        const cutouts = assets.filter((asset) => asset.type === 'subject').map((asset) => ({
-          id: asset.id, start: Number(asset.start || 0), duration: Math.max(0.05, Number(asset.end ?? 30) - Number(asset.start || 0)),
-          props: { ...asset, label: asset.name, src: asset.url, mediaType: 'subject', x: Number(asset.x ?? 50), y: Number(asset.y ?? 50), scale: Number(asset.scale ?? 100), rotation: Number(asset.rotation ?? 0) }, keyframes: [],
-        }));
+          src: asset.url, transform: { x: Number(asset.x ?? 50), y: Number(asset.y ?? 50), scale: Number(asset.scale ?? 100), rotation: Number(asset.rotation ?? 0), opacity: Number(asset.opacity ?? 1) },
+          keyframes: asset.keyframes || [], transitionIn: asset.transitionIn || { type: 'cut', duration: 0, easing: 'linear' },
+          motionPreset: asset.motionPreset || 'none', layerMode: asset.layerMode || 'cover',
+          linkedTo: asset.parentId || null, props: { ...asset, label: asset.name, src: asset.url, mediaType: asset.type === 'subject' ? 'subject' : 'image' },
+        });
+        const media = assets.filter((asset) => asset.type === 'image').map(makeMediaClip);
+        const people = assets.filter((asset) => asset.type === 'subject').map(makeMediaClip);
         const laneEnds = [], lanes = [];
         for (const word of [...lyrics].sort((a, b) => Number(a.start || 0) - Number(b.start || 0))) {
           const start = Number(word.start || 0), end = Math.max(start + 0.05, Number(word.end || start + 0.25));
           let lane = laneEnds.findIndex((lastEnd) => lastEnd <= start + 0.001);
           if (lane < 0) { lane = laneEnds.length; laneEnds.push(0); lanes.push([]); }
           laneEnds[lane] = Math.max(laneEnds[lane], end);
-          lanes[lane].push({ id: word.id, start, duration: end - start, props: { ...word, label: word.text, mediaType: 'text', x: Number(word.x ?? 50), y: Number(word.y ?? 53), scale: Number(word.scale ?? 100), rotation: Number(word.rotation ?? 0) }, keyframes: [] });
+          lanes[lane].push({ id: word.id, start, duration: end - start, transform: { x: Number(word.x ?? 50), y: Number(word.y ?? 53), scale: Number(word.scale ?? 100), rotation: Number(word.rotation ?? 0), opacity: Number(word.opacity ?? 1) }, keyframes: word.keyframes || [], props: { ...word, label: word.text, mediaType: 'text' } });
         }
-        const lyricTracks = lanes.map((clips, index) => ({ id: `track-lyrics-${index + 1}`, type: 'lyrics', name: lanes.length > 1 ? `Lyrics ${index + 1}` : 'Lyrics', clips }));
-        const cameraTrack = state.project.tracks.find((track) => track.type === 'camera') || { id: 'track-camera', type: 'camera', name: 'Camera', clips: [] };
-        const audioTrack = state.project.tracks.find((track) => track.type === 'audio') || { id: 'track-audio', type: 'audio', name: 'Audio', clips: [] };
+        const textTracks = lanes.map((clips, index) => ({ id: `track-text-${index + 1}`, type: 'lyrics', name: lanes.length > 1 ? `Text ${index + 1}` : 'Text', clips }));
+        const audioTracks = song?.url ? [{ id: 'track-audio', type: 'audio', name: 'Audio', clips: [{ id: song.id || 'audio-main', start: 0, duration: Number(song.duration || state.project.duration || 180), src: song.url, props: { label: song.title || song.name || 'Song', mediaType: 'audio', src: song.url }, transform: {}, keyframes: [], transitionIn: { type: 'cut', duration: 0 }, layerMode: 'audio' }] }] : [];
         return { project: { ...state.project, tracks: [
-          { id: 'track-media', type: 'media', name: 'Background', clips: backgrounds },
-          ...lyricTracks,
-          { id: 'track-cutout', type: 'cutout', name: 'Cutout', clips: cutouts },
-          cameraTrack, audioTrack,
+          { id: 'track-person', type: 'person', name: 'Person', clips: people },
+          ...textTracks,
+          { id: 'track-media', type: 'media', name: 'Media', clips: media },
+          ...audioTracks,
         ] } };
       }),
       addAutoZoom: (lineId, config = {}) => {
