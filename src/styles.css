@@ -368,3 +368,48 @@ body{height:100%;overflow:hidden}
 .preview-canvas-stage .safe-guide-label{display:none!important}
 
 @media(max-width:900px){.toast{bottom:calc(68px + env(safe-area-inset-bottom));max-width:calc(100vw - 24px);text-align:center}}
+
+/* Timeline: fixed-height viewport, sticky ruler/track labels, compact lanes */
+.timeline-editor{height:208px!important;min-height:208px!important;max-height:208px!important;flex:0 0 208px!important;overflow:hidden}
+.timeline-editor-body{display:grid!important;grid-template-columns:82px minmax(0,1fr)!important;flex:1 1 auto!important;height:auto!important;min-height:0!important;max-height:none!important;overflow:hidden!important}
+.timeline-editor .tracknames{position:relative;z-index:5;display:flex;flex-direction:column;min-height:0;height:100%;overflow-y:auto;overflow-x:hidden;scrollbar-width:none;background:#111217;border-right:1px solid #30313b}
+.timeline-editor .tracknames::-webkit-scrollbar{display:none}
+.timeline-editor .tracknames .rulerlabel{position:sticky;top:0;z-index:6;flex:0 0 26px;height:26px;min-height:26px;background:#111217}
+.timeline-editor .tracknames label{display:flex;align-items:center;flex:0 0 38px;height:38px!important;min-height:38px!important;max-height:38px!important;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding:0 7px;font-size:8px}
+.timeline-editor .trackscroll{position:relative;min-width:0;min-height:0;height:100%;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#45404f transparent}
+.timeline-editor .trackcontent{position:relative;min-height:0!important}
+.timeline-editor .ruler{position:sticky!important;top:0;z-index:7;flex:0 0 26px;height:26px!important;min-height:26px;background:#111217;border-bottom:1px solid #343541;cursor:crosshair}
+.timeline-editor .ruler span{top:5px;font-size:8px;color:#a5a3b0}
+.timeline-editor .timeline-lane{position:relative;box-sizing:border-box;flex:0 0 38px;height:38px!important;min-height:38px!important;max-height:38px!important;border-bottom:1px solid #252630;background:linear-gradient(90deg,#ffffff03 1px,transparent 1px);background-size:42px 100%}
+.timeline-editor .timeline-clip{top:5px!important;height:27px!important;max-height:27px!important;min-height:0!important;border-radius:5px;box-shadow:none}
+.timeline-editor .timeline-clip.selected{box-shadow:0 0 0 1px #a78bfa55}
+.timeline-editor .clip-label{font-size:8px;padding:0 5px}
+.timeline-editor .trim-handle{width:9px}
+.timeline-editor .timeline-playhead{z-index:9;pointer-events:auto}
+.timeline-editor footer{height:19px;min-height:19px;flex:0 0 19px;font-size:7px}
+.timeline-editor .timeline-actions button{min-width:27px;min-height:27px}
+.timeline-editor .timelinehead{height:34px;min-height:34px;flex:0 0 34px;padding:0 8px}
+.timeline-editor .timelinehead b{font-size:9px}
+.timeline-editor .timeline-actions{gap:1px}
+.timeline-editor .timeline-actions button svg{width:14px;height:14px}
+.timeline-editor .lane.drop-target{background-color:#a78bfa18;outline:1px dashed #a78bfa88;outline-offset:-2px}
+.audio-track-menu{max-height:160px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.extract-progress span.indeterminate{width:35%;animation:extract-indeterminate 1.1s ease-in-out infinite}
+@keyframes extract-indeterminate{from{transform:translateX(-110%)}to{transform:translateX(290%)}}
+@media(max-width:900px){
+ .timeline-editor{height:164px!important;min-height:164px!important;max-height:164px!important;flex:0 0 164px!important}
+ .timeline-editor-body{grid-template-columns:70px minmax(0,1fr)!important}
+ .timeline-editor .tracknames label{font-size:7px;padding-inline:5px}
+ .timeline-editor .timeline-actions button{min-width:25px;min-height:25px;padding:2px}
+ .timeline-editor .timeline-actions button svg{width:12px;height:12px}
+ .timeline-editor .timelinehead{height:31px;min-height:31px;flex-basis:31px}
+ .timeline-editor .timelinehead small{font-size:7px}
+ .timeline-editor footer{display:none}
+}
+@media(max-width:430px){
+ .timeline-editor{height:150px!important;min-height:150px!important;max-height:150px!important;flex-basis:150px!important}
+ .timeline-editor-body{grid-template-columns:62px minmax(0,1fr)!important}
+ .timeline-editor .timeline-actions button{min-width:23px;min-height:24px}
+ .timeline-editor .timeline-actions button svg{width:11px;height:11px}
+ .timeline-editor .timeline-actions span{font-size:7px;min-width:22px}
+}
