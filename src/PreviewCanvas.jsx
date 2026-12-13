@@ -144,7 +144,7 @@ export default function PreviewCanvas({ portrait = true, onTransform }) {
     <canvas ref={canvasRef} className="preview-render-canvas" role="img" aria-label="Live video preview. Select a layer in the timeline to transform it." />
     {selected && <div className="transform-box" role="group" tabIndex={0} aria-label="Selected layer transform controls. Use arrow keys to move, Shift plus arrows to scale, and Alt plus arrows to rotate." onKeyDown={(event) => {
       if (!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key)) return;
-      event.preventDefault();
+      event.preventDefault(); event.stopPropagation();
       const direction = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : event.key === 'ArrowUp' ? -1 : 1;
       const patch = event.altKey ? { rotation: rotation + direction * 2 } : event.shiftKey ? { scale: clamp(scale + direction * 2, 10, 400) } : event.key === 'ArrowLeft' || event.key === 'ArrowRight' ? { x: clamp(x + direction, -50, 150) } : { y: clamp(y + direction, -50, 150) };
       useProjectStore.getState().updateClipProps(selected.id, patch);
