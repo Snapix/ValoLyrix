@@ -121,7 +121,7 @@ export const useProjectStore = create(
           lanes[lane].push({ id: word.id, start, duration: end - start, src: null, transform: { x: Number(word.x ?? 50), y: Number(word.y ?? 53), scale: Number(word.scale ?? 100), rotation: Number(word.rotation ?? 0), opacity: Number(word.opacity ?? 1) }, keyframes: word.keyframes || [], transitionIn: word.transitionIn || { type: 'cut', duration: 0 }, motionPreset: word.motionPreset || 'none', layerMode: 'text', props: { ...word, label: word.text, mediaType: 'text' } });
         }
         const textTracks = lanes.map((clips, index) => ({ id: `track-text-${index + 1}`, type: 'text', name: lanes.length > 1 ? `Text ${index + 1}` : 'Text', clips }));
-        const audioTracks = song?.url ? [{ id: 'track-audio', type: 'audio', name: 'Audio', clips: [{ id: song.id || 'audio-main', start: 0, duration: Number(song.duration || 35), src: song.url, props: { label: song.title || song.name || 'Song', mediaType: 'audio', src: song.url }, transform: {}, keyframes: [], transitionIn: { type: 'cut', duration: 0 }, layerMode: 'audio' }] }] : [];
+        const audioTracks = song?.url ? [{ id: 'track-audio', type: 'audio', name: 'Audio', clips: [{ id: song.id || 'audio-main', start: 0, duration: Number(song.duration || 35), src: song.url, props: { label: song.title || song.name || 'Song', mediaType: 'audio', src: song.url }, transform: {}, keyframes: [], transitionIn: { type: 'cut', duration: 0 }, layerMode: 'audio' }] }] : [];\n        const cameraTrack = state.project.tracks.find((track) => track.type === 'camera' && track.clips?.length);
         return { project: { ...state.project, tracks: [
           { id: 'track-person', type: 'person', name: 'Person', clips: people },
           ...textTracks,
