@@ -3,7 +3,7 @@ import { useProjectStore } from './projectStore';
 
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
 
-export default function PreviewCanvas({ portrait = true }) {
+export default function PreviewCanvas({ portrait = true, onTransform }) {
   const canvasRef = useRef(null);
   const stageRef = useRef(null);
   const imageCache = useRef(new Map());
@@ -104,18 +104,19 @@ export default function PreviewCanvas({ portrait = true }) {
       const distance = Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
       const angle = Math.atan2(points[1].y - points[0].y, points[1].x - points[0].x) * 180 / Math.PI;
       if (!g.initialDistance) { g.initialDistance = distance; g.initialAngle = angle; g.initialScale = g.scale; g.initialRotation = g.rotation; }
-      updateClipPropsLive(g.id, { scale: clamp(g.initialScale * distance / Math.max(1, g.initialDistance), 10, 400), rotation: g.initialRotation + angle - g.initialAngle });
+      applyTransform(g.id, { scale: clamp(g.initialScale * distance / Math.max(1, g.initialDistance), 10, 400), rotation: g.initialRotation + angle - g.initialAngle });
       return;
     }
     const dx = (event.clientX - g.sx) / g.width * 100;
     const dy = (event.clientY - g.sy) / g.height * 100;
-    if (g.mode === 'move') updateClipPropsLive(g.id, { x: clamp(g.x + dx, -50, 150), y: clamp(g.y + dy, -50, 150) });
-    if (g.mode === 'scale') updateClipPropsLive(g.id, { scale: clamp(g.scale + dx * 2, 10, 400) });
-    if (g.mode === 'rotate') updateClipPropsLive(g.id, { rotation: g.rotation + dx * 3 });
+    if (g.mode === 'move') applyTransform(g.id, { x: clamp(g.x + dx, -50, 150), y: clamp(g.y + dy, -50, 150) });
+    if (g.mode === 'scale') applyTransform(g.id, { scale: clamp(g.scale + dx * 2, 10, 400) });
+    if (g.mode === 'rotate') applyTransform(g.id, { rotation: g.rotation + dx * 3 });
   };
+  const applyTransform = (id, patch) => { updateClipPropsLive(id, patch); if (onTransform) onTransform(id, patch); };
   const endGesture = (event) => { pointers.current.delete(event.pointerId); if (!pointers.current.size) { gesture.current = null; commitTransaction(); } };
 
-  return <div className="preview-canvas-stage" ref={stageRef} onPointerMove={moveGesture} onPointerUp={endGesture} onPointerCancel={endGesture}>
+  return <div className={"preview-canvas-stage " + (portrait ? "portrait" : "landscape")} ref={stageRef} onPointerMove={moveGesture} onPointerUp={endGesture} onPointerCancel={endGesture}>
     <canvas ref={canvasRef} className="preview-render-canvas" aria-label="Video preview canvas" />
     {selected && <div className="transform-box" style={{ left: x + '%', top: y + '%', width: boxWidth + '%', height: boxHeight + '%', transform: 'translate(-50%,-50%) rotate(' + rotation + 'deg)' }} onPointerDown={(e) => startGesture(e, 'move')}>
       <button className="transform-handle rotate" aria-label="Rotate selected layer" onPointerDown={(e) => startGesture(e, 'rotate')} onPointerMove={moveGesture} onPointerUp={endGesture}>↻</button>
