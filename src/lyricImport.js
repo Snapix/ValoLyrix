@@ -71,13 +71,10 @@ export function parseTimedLines(lines = []) {
 }
 
 export function extractEmbeddedLyrics(metadata) {
+  const nativeTags = Object.values(metadata?.native || {}).flat(Infinity);
   const candidates = [
     metadata?.common?.lyrics,
-    metadata?.native?.ID3v2?.USLT,
-    metadata?.native?.ID3v2?.SYLT,
-    metadata?.native?.vorbis?.LYRICS,
-    metadata?.native?.vorbis?.UNSYNCEDLYRICS,
-    metadata?.native?.['iTunes']?.lyrics,
+    ...nativeTags.filter((tag) => /^(USLT|ULT|LYRICS|UNSYNCEDLYRICS|©lyr)$/i.test(String(tag?.id || ''))).map((tag) => tag.value),
   ].flat(Infinity).filter(Boolean);
   for (const item of candidates) {
     const value = typeof item === 'string' ? item : item.text ?? item.lyrics ?? item.value ?? item.data;
@@ -85,8 +82,34 @@ export function extractEmbeddedLyrics(metadata) {
   }
   return '';
 }
-
 export function extractEmbeddedTimedLyrics(metadata) {
+  const nativeTags = Object.values(metadata?.native || {}).flat(Infinity);
+  const candidates = [
+    ...nativeTags.filter((tag) => /^(SYLT|SLT)$/i.test(String(tag?.id || ''))).map((tag) => tag.value),
+    metadata?.common?.lyrics,
+  ].flat(Infinity).filter(Boolean);
+  for (const frame of candidates) {
+    const entries = Array.isArray(frame) ? frame : frame.text ?? frame.lyrics ?? frame.content ?? [];
+    if (!Array.isArray(entries) || !entries.length) continue;
+    const timed = entries.map((entry, index) => {
+      if (typeof entry === 'string') return null;
+      const text = String(entry.text ?? entry.value ?? '').trim();
+      const startMs = Number(entry.timestamp ?? entry.timeStamp ?? entry.start ?? entry.time ?? NaN);
+      const nextMs = Number(entries[index + 1]?.timestamp ?? entries[index + 1]?.timeStamp ?? NaN);
+      const endMs = Number(entry.end ?? entry.endTime ?? (Number.isFinite(nextMs) ? nextMs : startMs + 350));
+      if (!text || !Number.isFinite(startMs)) return null;
+      const words = text.split(/\s+/).filter(Boolean);
+      return words.map((word, wordIndex) => ({
+        text: word,
+        start: (startMs + (endMs - startMs) * wordIndex / words.length) / 1000,
+        end: (startMs + (endMs - startMs) * (wordIndex + 1) / words.length) / 1000,
+        lineId: 'embedded-' + index,
+      }));
+    }).filter(Boolean).flat();
+    if (timed.length) return timed;
+  }
+  return [];
+}
   const frames = [metadata?.native?.ID3v2?.SYLT, metadata?.common?.lyrics].flat(Infinity).filter(Boolean);
   for (const frame of frames) {
     const entries = Array.isArray(frame) ? frame : frame.text ?? frame.lyrics ?? frame.content ?? [];
