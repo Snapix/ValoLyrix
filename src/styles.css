@@ -304,7 +304,7 @@ body{height:100%;overflow:hidden}
  .top{height:calc(50px + env(safe-area-inset-top));min-height:calc(50px + env(safe-area-inset-top));padding:env(safe-area-inset-top) 12px 0;gap:9px}
  .brand{font-size:14px;gap:7px}.brand i{width:30px;height:30px}
  .topright{margin-left:auto;gap:0}
- .topright .saved,.topright .export:first-of-type{display:none}
+ .topright .saved,.topright .export:nth-of-type(3){display:none}
  .topright .export:last-child{display:flex;font-size:11px;min-height:34px;padding:8px 13px;border-radius:7px}
  .workspace{display:flex;flex:1 1 0;flex-direction:column;min-height:0;overflow:hidden}
  .centre{display:flex;flex:1 1 0;flex-direction:column;min-width:0;min-height:0;height:auto;overflow:hidden}
