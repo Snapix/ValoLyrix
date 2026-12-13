@@ -65,3 +65,18 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   .timeline-actions button svg { width:13px; }
   .timeline-actions span { font-size:8px; min-width:28px; }
 }
+
+/* Canvas preview and transform controls */
+.preview-canvas-stage{position:relative;display:flex;align-items:center;justify-content:center;flex:1;min-width:0;min-height:0;height:100%;width:auto;aspect-ratio:9/16;max-width:100%;max-height:100%;overflow:hidden;background:#11131a;border:1px solid #343640;border-radius:4px;box-shadow:0 18px 55px #0009;touch-action:pan-y}
+.preview-canvas-stage:has(.preview-render-canvas){isolation:isolate}
+.preview-render-canvas{display:block;width:100%;height:100%;object-fit:contain}
+.preview-canvas-stage:has(.preview-render-canvas){aspect-ratio:9/16}
+.preview-canvas-stage:has(.preview-render-canvas) .preview-render-canvas{object-fit:fill}
+.transform-box{position:absolute;z-index:5;border:1px solid #c4b5fd;outline:1px solid #a78bfa55;box-shadow:0 0 0 1px #a78bfa22;touch-action:none;cursor:move;min-width:32px;min-height:24px}
+.transform-box:before{content:'';position:absolute;inset:-1px;background:#a78bfa0a;pointer-events:none}
+.transform-handle{position:absolute;display:grid;place-items:center;width:28px;height:28px;border:1px solid #ddd6fe;border-radius:50%;background:#211d2c;color:#fff;font-size:16px;line-height:1;box-shadow:0 2px 8px #0008;touch-action:none}
+.transform-handle.rotate{left:50%;top:-38px;transform:translateX(-50%)}
+.transform-handle.scale{right:-14px;bottom:-14px}
+.safe-guide-label{position:absolute;left:10%;top:10%;z-index:4;color:#ffffff88;font:8px 'DM Mono';letter-spacing:1px;pointer-events:none}
+@media(max-width:900px){.preview-canvas-stage{height:min(100%,58vh);width:auto;max-width:100%;max-height:100%;flex:none;touch-action:none}.preview-render-canvas{width:100%;height:100%}.transform-handle{width:40px;height:40px;font-size:20px}.transform-handle.rotate{top:-48px}.transform-handle.scale{right:-20px;bottom:-20px}}
+@media(max-width:430px){.preview-canvas-stage{height:min(100%,52vh)}}
