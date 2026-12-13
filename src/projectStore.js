@@ -259,7 +259,13 @@ export const useProjectStore = create(
       storage: createJSONStorage(() => indexedDbStorage),
       partialize: (state) => ({ project: state.project, playhead: state.playhead, zoom: state.zoom, past: state.past, future: state.future }),
       version: 2,
-      migrate: (persisted) => ({ ...persisted, project: { ...initialProject, ...persisted?.project, tracks: (persisted?.project?.tracks || initialProject.tracks).filter((track) => !track.clips?.every((clip) => ['Background image', 'B-roll', 'First lyric', 'Second lyric', 'Third lyric', 'Music track'].includes(clip.props?.label))) } }),
+      migrate: (persisted) => {
+        const demoLabels = new Set(['Background image', 'B-roll', 'First lyric', 'Second lyric', 'Third lyric', 'Music track']);
+        const existing = (persisted?.project?.tracks || []).filter((track) => !(track.clips?.length && track.clips.every((clip) => demoLabels.has(clip.props?.label))));
+        const tracks = [...existing];
+        for (const base of initialProject.tracks) if (!tracks.some((track) => track.type === base.type)) tracks.push(base);
+        return { ...persisted, project: { ...initialProject, ...persisted?.project, tracks } };
+      },
     },
   ),
 );
