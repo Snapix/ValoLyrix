@@ -48,7 +48,8 @@ export function drawFrame(ctx,project,time,width,height,cache=new Map()){
  ctx.save();ctx.clearRect(0,0,width,height);ctx.fillStyle='#11131a';ctx.fillRect(0,0,width,height);
  const camera=cameraAt(project,time);
  if(camera&&camera.zoom>1.001){const fx=Number(camera.x??50)/100*width,fy=Number(camera.y??53)/100*height;ctx.translate(width/2,height/2);ctx.scale(camera.zoom,camera.zoom);ctx.translate(-fx,-fy)}
- const prepared=prepareProject(project);\n const outputWidth=project?.aspect==='16:9'?1920:1080,renderScale=Math.max(.1,Math.min(1,width/outputWidth));
+ const prepared=prepareProject(project);
+ const outputWidth=project?.aspect==='16:9'?1920:1080,renderScale=Math.max(.1,Math.min(1,width/outputWidth));
  for(const track of prepared.tracks){
   if(track.type==='audio'||track.type==='camera'||!track.clips.length)continue;
   const clips=track.clips,startIndex=lowerBound(clips,time-track.maxSpan);
