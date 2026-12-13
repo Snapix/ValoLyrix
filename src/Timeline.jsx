@@ -41,7 +41,7 @@ export default function Timeline() {
 
   const seekFromPointer = useCallback((event) => {
     const bounds = event.currentTarget.getBoundingClientRect();
-    const x = event.clientX - bounds.left + event.currentTarget.scrollLeft;
+    const x = event.clientX - bounds.left + (scrollRef.current?.scrollLeft || 0);
     setPlayhead(Math.max(0, x / pps));
   }, [pps, setPlayhead]);
 
