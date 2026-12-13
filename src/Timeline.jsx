@@ -29,6 +29,7 @@ export default function Timeline() {
   const future = useProjectStore((s) => s.future);
 
   const scrollRef = useRef(null);
+  const previousLyricCount = useRef(0);
   const gestureRef = useRef(null);
   const pointersRef = useRef(new Map());
   const pinchRef = useRef(null);
@@ -40,7 +41,24 @@ export default function Timeline() {
   const totalWidth = Math.max(900, maxTime * pps);
   const visibleStart = Math.max(0, viewport.left / pps - 1);
   const visibleEnd = (viewport.left + viewport.width) / pps + 1;
-  const visibleClips = useMemo(() => new Map(project.tracks.map((track) => [track.id, track.clips.filter((clip) => clip.start + clip.duration >= visibleStart && clip.start <= visibleEnd)])), [project, visibleStart, visibleEnd]);
+  const rulerStep = useMemo(() => { const raw = 72 / pps; const power = Math.pow(10, Math.floor(Math.log10(Math.max(raw, 0.001)))); const normalized = raw / power; return (normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10) * power; }, [pps]);
+  const compactLines = pps < 15;
+  const visibleClips = useMemo(() => new Map(project.tracks.map((track) => {
+    const visible = track.clips.filter((clip) => clip.start + clip.duration >= visibleStart && clip.start <= visibleEnd);
+    if (!compactLines || track.type !== 'lyrics') return [track.id, visible];
+    const grouped = new Map();
+    for (const clip of visible) {
+      const key = clip.props?.lineId || clip.id;
+      const group = grouped.get(key) || [];
+      group.push(clip); grouped.set(key, group);
+    }
+    return [track.id, [...grouped.values()].map((words) => {
+      if (words.length === 1) return words[0];
+      const start = Math.min(...words.map((word) => word.start));
+      const end = Math.max(...words.map((word) => word.start + word.duration));
+      return { ...words[0], id: words[0].id, start, duration: end - start, _lineSummary: true, _wordIds: words.map((word) => word.id), props: { ...words[0].props, label: words.map((word) => word.props?.label || '').filter(Boolean).join(' ') } };
+    })];
+  })), [project, visibleStart, visibleEnd, compactLines]);
   useEffect(() => {
     const node = scrollRef.current;
     if (!node) return;
@@ -51,6 +69,31 @@ export default function Timeline() {
     return () => observer?.disconnect();
   }, []);
 
+  // On first lyric arrival, position the timeline at the first line.
+  useEffect(() => {
+    const lyricClips = project.tracks.filter((track) => track.type === 'lyrics').flatMap((track) => track.clips);
+    if (lyricClips.length && previousLyricCount.current === 0) {
+      const first = lyricClips.reduce((a, b) => a.start <= b.start ? a : b);
+      setPlayhead(first.start);
+      requestAnimationFrame(() => {
+        const node = scrollRef.current;
+        if (node) { node.scrollLeft = Math.max(0, first.start * pps - 24); setViewport({ left: node.scrollLeft, width: node.clientWidth || 900 }); }
+      });
+    }
+    previousLyricCount.current = lyricClips.length;
+  }, [project.tracks, pps, setPlayhead]);
+
+  // Keep the playhead in view without constantly recentering a user-controlled scroll.
+  useEffect(() => {
+    const node = scrollRef.current;
+    if (!node || !node.clientWidth) return;
+    const x = playhead * pps;
+    const left = node.scrollLeft, right = left + node.clientWidth;
+    const margin = Math.min(72, node.clientWidth * 0.12);
+    if (x < left + margin) node.scrollLeft = Math.max(0, x - margin);
+    else if (x > right - margin) node.scrollLeft = x - node.clientWidth + margin;
+  }, [playhead, pps]);
+
   const seekFromPointer = useCallback((event) => {
     const bounds = event.currentTarget.getBoundingClientRect();
     const x = event.clientX - bounds.left + (scrollRef.current?.scrollLeft || 0);
@@ -58,6 +101,7 @@ export default function Timeline() {
   }, [pps, setPlayhead]);
 
   const onClipPointerDown = (event, clip, mode) => {
+    if (clip._lineSummary) { event.stopPropagation(); selectClip(clip.id); return; }
     event.stopPropagation();
     const clipElement = event.currentTarget.closest('.timeline-clip') || event.currentTarget;
     clipElement.setPointerCapture(event.pointerId);
@@ -165,6 +209,7 @@ export default function Timeline() {
           <button type="button" aria-label="Split selected clip" title="Split selected clip (S)" disabled={!selected || playhead <= selected.start || playhead >= selected.start + selected.duration} onClick={() => selected && splitClip(selected.id, playhead)}><Scissors /></button>
           <button type="button" aria-label="Delete selected clip" title="Delete selected clip" disabled={!selected} onClick={() => selected && deleteClip(selected.id)}><Trash2 /></button>
           <button type="button" aria-label="Zoom timeline out" title="Zoom out" onClick={() => setZoom(zoom / 1.2)}><ZoomOut /></button>
+          <button type="button" aria-label="Fit whole song to timeline" title="Fit whole song" onClick={() => { const node = scrollRef.current; if (node) { const fit = clamp((node.clientWidth - 24) / (maxTime * BASE_PPS), 0.25, 5); setZoom(fit); node.scrollLeft = 0; } }}><span>FIT</span></button>
           <span>{Math.round(zoom * 100)}%</span>
           <button type="button" aria-label="Zoom timeline in" title="Zoom in" onClick={() => setZoom(zoom * 1.2)}><ZoomIn /></button>
           
@@ -178,7 +223,7 @@ export default function Timeline() {
         <div className="trackscroll timeline-viewport" ref={scrollRef} onScroll={(event) => setViewport({ left: event.currentTarget.scrollLeft, width: event.currentTarget.clientWidth || 900 })} onPointerDown={onPointerDownViewport} onPointerMove={onPointerMoveViewport} onPointerUp={onPointerUpViewport} onPointerCancel={onPointerUpViewport}>
           <div className="trackcontent timeline-content" style={{ width: totalWidth, minHeight: 27 + project.tracks.length * 54 }}>
             <div className="ruler" role="slider" tabIndex={0} aria-label="Timeline playhead" aria-valuemin={0} aria-valuemax={Math.ceil(maxTime)} aria-valuenow={Math.round(playhead)} onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); setPlayhead(Math.max(0, playhead + (event.key === "ArrowRight" ? 0.1 : -0.1))); } }} onClick={seekFromPointer}>
-              {Array.from({ length: Math.ceil(maxTime / 5) + 1 }, (_, index) => <span key={index} style={{ left: index * 5 * pps }}>{formatTime(index * 5)}</span>)}
+              {Array.from({ length: Math.ceil(maxTime / rulerStep) + 1 }, (_, index) => <span key={index} style={{ left: index * rulerStep * pps }}>{formatTime(index * rulerStep)}</span>)}
             </div>
             {allClips.length === 0 && <div className="timeline-empty" role="status"><b>Timeline is empty</b><span>Import audio, add images, or upload lyrics to start building your video.</span></div>}
             {project.tracks.map((track) => (
@@ -186,8 +231,8 @@ export default function Timeline() {
                 {(visibleClips.get(track.id) || []).map((clip) => (
                   <div
                     key={clip.id}
-                    className={`timeline-clip ${selectedClipId === clip.id ? 'selected' : ''}`}
-                    style={{ left: clip.start * pps, width: Math.max(24, clip.duration * pps), '--clip-tint': clip.props?.color === 'green' ? '#315e4e' : clip.props?.color === 'blue' ? '#344c70' : '#49365f' }}
+                    className={`timeline-clip ${selectedClipId === clip.id ? 'selected' : ''} ${clip._lineSummary ? 'timeline-line-summary' : ''} ${clip.duration * pps < 4 ? 'timeline-clip-tiny' : ''} ${clip.duration * pps < 58 ? 'timeline-clip-no-label' : ''}`}
+                    style={{ left: clip.start * pps, width: Math.max(0.75, clip.duration * pps), minWidth: 0, '--clip-tint': clip.props?.color === 'green' ? '#315e4e' : clip.props?.color === 'blue' ? '#344c70' : '#49365f', '--clip-px': clip.duration * pps + 'px' }}
                     onPointerDown={(event) => onClipPointerDown(event, clip, 'move')}
                     onPointerMove={onClipPointerMove}
                     onPointerUp={finishGesture}
@@ -198,10 +243,10 @@ export default function Timeline() {
                     aria-label={`${track.name || track.type}: ${clip.props?.label || 'clip'}, starts at ${formatTime(clip.start)}`}
                     title={`${clip.props?.label || 'Clip'} · ${clip.start.toFixed(2)}s · ${clip.duration.toFixed(2)}s`}
                   >
-                    <span className="trim-handle left" onPointerDown={(event) => { event.stopPropagation(); onClipPointerDown(event, clip, 'left'); }} onPointerMove={onClipPointerMove} onPointerUp={finishGesture} onPointerCancel={finishGesture} />
+                    {!clip._lineSummary && clip.duration * pps >= 32 && <span className="trim-handle left" onPointerDown={(event) => { event.stopPropagation(); onClipPointerDown(event, clip, 'left'); }} onPointerMove={onClipPointerMove} onPointerUp={finishGesture} onPointerCancel={finishGesture} />
                     <span className="clip-label">{clip.props?.label || 'Clip'}</span>
-                    {clip.keyframes?.map((frame) => <button key={frame.id} type="button" className="timeline-keyframe" aria-label={`Keyframe at ${formatTime(frame.time)}, zoom ${Number(frame.zoom || 1).toFixed(2)} times`} onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); event.stopPropagation(); useProjectStore.getState().updateKeyframe(clip.id, frame.id, { time: clamp(frame.time + (event.key === "ArrowRight" ? 0.1 : -0.1), clip.start, clip.start + clip.duration) }); } }} title={'Keyframe · ' + frame.time.toFixed(2) + 's · ' + Number(frame.zoom || 1).toFixed(2) + '×'} style={{ left: (((frame.time - clip.start) / Math.max(.001, clip.duration)) * 100) + '%' }} onPointerDown={(event) => onKeyframePointerDown(event, clip, frame)} onPointerMove={onClipPointerMove} onPointerUp={finishGesture} onPointerCancel={finishGesture} />)}
-                    <span className="trim-handle right" onPointerDown={(event) => { event.stopPropagation(); onClipPointerDown(event, clip, 'right'); }} onPointerMove={onClipPointerMove} onPointerUp={finishGesture} onPointerCancel={finishGesture} />
+                    {!clip._lineSummary && clip.keyframes?.map((frame) => <button key={frame.id} type="button" className="timeline-keyframe" aria-label={`Keyframe at ${formatTime(frame.time)}, zoom ${Number(frame.zoom || 1).toFixed(2)} times`} onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); event.stopPropagation(); useProjectStore.getState().updateKeyframe(clip.id, frame.id, { time: clamp(frame.time + (event.key === "ArrowRight" ? 0.1 : -0.1), clip.start, clip.start + clip.duration) }); } }} title={'Keyframe · ' + frame.time.toFixed(2) + 's · ' + Number(frame.zoom || 1).toFixed(2) + '×'} style={{ left: (((frame.time - clip.start) / Math.max(.001, clip.duration)) * 100) + '%' }} onPointerDown={(event) => onKeyframePointerDown(event, clip, frame)} onPointerMove={onClipPointerMove} onPointerUp={finishGesture} onPointerCancel={finishGesture} />)}
+                    {!clip._lineSummary && clip.duration * pps >= 32 && <span className="trim-handle right" onPointerDown={(event) => { event.stopPropagation(); onClipPointerDown(event, clip, 'right'); }} onPointerMove={onClipPointerMove} onPointerUp={finishGesture} onPointerCancel={finishGesture} />
                   </div>
                 ))}
               </div>
