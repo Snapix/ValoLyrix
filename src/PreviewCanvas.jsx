@@ -116,7 +116,7 @@ export default function PreviewCanvas({ portrait = true, onTransform }) {
   const applyTransform = (id, patch) => { updateClipPropsLive(id, patch); if (onTransform) onTransform(id, patch); };
   const endGesture = (event) => { pointers.current.delete(event.pointerId); if (!pointers.current.size) { gesture.current = null; commitTransaction(); } };
 
-  return <div className={"preview-canvas-stage " + (portrait ? "portrait" : "landscape")} ref={stageRef} onPointerMove={moveGesture} onPointerUp={endGesture} onPointerCancel={endGesture}>
+  return <div className={"preview-canvas-stage " + (portrait ? "portrait" : "landscape")} ref={stageRef} onPointerDown={(e) => { if (e.pointerType === "touch" && selected && e.target === canvasRef.current) startGesture(e, "move"); }} onPointerMove={moveGesture} onPointerUp={endGesture} onPointerCancel={endGesture}>
     <canvas ref={canvasRef} className="preview-render-canvas" aria-label="Video preview canvas" />
     {selected && <div className="transform-box" style={{ left: x + '%', top: y + '%', width: boxWidth + '%', height: boxHeight + '%', transform: 'translate(-50%,-50%) rotate(' + rotation + 'deg)' }} onPointerDown={(e) => startGesture(e, 'move')}>
       <button className="transform-handle rotate" aria-label="Rotate selected layer" onPointerDown={(e) => startGesture(e, 'rotate')} onPointerMove={moveGesture} onPointerUp={endGesture}>↻</button>
