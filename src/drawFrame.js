@@ -19,7 +19,7 @@ export function drawFrame(ctx,project,time,width,height,cache=new Map()){
    if(time<clip.start||time>=clip.start+clip.duration)continue;
    const p=clip.props||{},isText=track.type==='lyrics'||track.type==='text'||p.mediaType==='text';
    if(p.visible===false)continue;
-   const tr=transformAt(clip,time);if(track.type==='person'&&clip.linkedTo){const parent=project.tracks.flatMap(t=>t.clips).find(c=>c.id===clip.linkedTo);if(parent)Object.assign(tr,transformAt(parent,time))}const transition=transitionAt(clip,time),elapsed=time-clip.start;
+   const linkedPhoto=track.type==='person'&&clip.linkedTo?project.tracks.flatMap(t=>t.clips).find(c=>c.id===clip.linkedTo):null;const tr=transformAt(clip,time);if(linkedPhoto)Object.assign(tr,transformAt(linkedPhoto,time));const transition=transitionAt(linkedPhoto||clip,time),elapsed=time-clip.start;
    let alpha=clamp(Number(tr.opacity??1),0,1),dx=0,dy=0,scale=Number(tr.scale??100)/100;
    if(transition.type==='crossfade')alpha*=transition.progress;
    if(transition.type==='slide')dx=(1-transition.progress)*width*.18;
