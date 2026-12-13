@@ -276,11 +276,12 @@ export const useProjectStore = create(
       name: STORAGE_KEY,
       storage: createJSONStorage(() => indexedDbStorage),
       partialize: (state) => ({ project: state.project, playhead: state.playhead, zoom: state.zoom, past: state.past, future: state.future }),
-      version: 2,
+      version: 3,
       migrate: (persisted) => {
         const demoLabels = new Set(['Background image', 'B-roll', 'First lyric', 'Second lyric', 'Third lyric', 'Music track']);
-        const existing = (persisted?.project?.tracks || []).filter((track) => !(track.clips?.length && track.clips.every((clip) => demoLabels.has(clip.props?.label))));
-        const tracks = [...existing];
+        const existing = (persisted?.project?.tracks || []).filter((track) => !(track.clips?.length && track.clips.every((clip) => demoLabels.has(clip.props?.label)))).map((track) => ({ ...track, type: track.type === 'cutout' ? 'person' : track.type === 'lyrics' ? 'text' : track.type }));
+        const ordered = ['person', 'text', 'media', 'audio', 'camera'];
+        const tracks = ordered.flatMap((type) => existing.filter((track) => track.type === type));
         for (const base of initialProject.tracks) if (!tracks.some((track) => track.type === base.type)) tracks.push(base);
         return { ...persisted, project: { ...initialProject, ...persisted?.project, tracks } };
       },
