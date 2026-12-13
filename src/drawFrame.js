@@ -18,12 +18,13 @@ function prepareProject(project){
  const clipsById=new Map(),tracks=[];
  for(const track of project?.tracks||[]){
   const clips=[...(track.clips||[])].sort((a,b)=>a.start-b.start);
-  let maxSpan=0;
+  let maxDuration=0,maxTransition=0;
   for(const clip of clips){
    clipsById.set(clip.id,clip);
-   maxSpan=Math.max(maxSpan,Number(clip.duration||0)+Number(clip.transitionIn?.duration||clip.props?.transitionIn?.duration||0)+.1);
+   maxDuration=Math.max(maxDuration,Number(clip.duration||0));
+   maxTransition=Math.max(maxTransition,Number(clip.transitionIn?.duration||clip.props?.transitionIn?.duration||0));
   }
-  tracks.push({type:track.type,clips,maxSpan});
+  tracks.push({type:track.type,clips,maxSpan:maxDuration+maxTransition+.1});
  }
  const prepared={tracks:tracks.reverse(),clipsById};
  preparedProjects.set(project,prepared);return prepared;
