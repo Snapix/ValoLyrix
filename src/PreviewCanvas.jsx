@@ -141,8 +141,15 @@ export default function PreviewCanvas({ portrait = true, onTransform }) {
   const endGesture = (event) => { pointers.current.delete(event.pointerId); if (!pointers.current.size) { gesture.current = null; commitTransaction(); } };
 
   return <div className={"preview-canvas-stage " + (portrait ? "portrait" : "landscape")} ref={stageRef} onPointerDown={(e) => { if (e.pointerType === "touch" && selected && e.target === canvasRef.current) startGesture(e, "move"); }} onPointerMove={moveGesture} onPointerUp={endGesture} onPointerCancel={endGesture}>
-    <canvas ref={canvasRef} className="preview-render-canvas" aria-label="Video preview canvas" />
-    {selected && <div className="transform-box" style={{ left: x + '%', top: y + '%', width: boxWidth + '%', height: boxHeight + '%', transform: 'translate(-50%,-50%) rotate(' + rotation + 'deg)' }} onPointerDown={(e) => startGesture(e, 'move')}>
+    <canvas ref={canvasRef} className="preview-render-canvas" role="img" aria-label="Live video preview. Select a layer in the timeline to transform it." />
+    {selected && <div className="transform-box" role="group" tabIndex={0} aria-label="Selected layer transform controls. Use arrow keys to move, Shift plus arrows to scale, and Alt plus arrows to rotate." onKeyDown={(event) => {
+      if (!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key)) return;
+      event.preventDefault();
+      const direction = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : event.key === 'ArrowUp' ? -1 : 1;
+      const patch = event.altKey ? { rotation: rotation + direction * 2 } : event.shiftKey ? { scale: clamp(scale + direction * 2, 10, 400) } : event.key === 'ArrowLeft' || event.key === 'ArrowRight' ? { x: clamp(x + direction, -50, 150) } : { y: clamp(y + direction, -50, 150) };
+      useProjectStore.getState().updateClipProps(selected.id, patch);
+      if (onTransform) onTransform(selected.id, patch);
+    }} style={{ left: x + '%', top: y + '%', width: boxWidth + '%', height: boxHeight + '%', transform: 'translate(-50%,-50%) rotate(' + rotation + 'deg)' }} onPointerDown={(e) => startGesture(e, 'move')}>
       <button className="transform-handle rotate" aria-label="Rotate selected layer" onPointerDown={(e) => startGesture(e, 'rotate')} onPointerMove={moveGesture} onPointerUp={endGesture}>↻</button>
       <button className="transform-handle scale" aria-label="Scale selected layer" onPointerDown={(e) => startGesture(e, 'scale')} onPointerMove={moveGesture} onPointerUp={endGesture}>↗</button>
     </div>}
