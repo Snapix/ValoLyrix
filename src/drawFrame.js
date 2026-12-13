@@ -1,6 +1,6 @@
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const ease=(t,name='linear')=>{t=clamp(t,0,1);if(name==='ease-in')return t*t;if(name==='ease-out')return 1-(1-t)*(1-t);if(name==='ease-in-out')return t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2;return t};
-const baseTransform=(clip)=>clip.transform||clip.props?.transform||{x:clip.props?.x??50,y:clip.props?.y??50,scale:clip.props?.scale??100,rotation:clip.props?.rotation??0,opacity:clip.props?.opacity??1};
+const baseTransform=(clip)=>({...clip.transform,...clip.props,...clip.props?.transform});
 function transformAt(clip,time){
  const base=baseTransform(clip),frames=[...(clip.keyframes||[])].sort((a,b)=>a.time-b.time);
  if(!frames.length)return base;
@@ -31,7 +31,7 @@ export function drawFrame(ctx,project,time,width,height,cache=new Map()){
     const t=clamp(elapsed/Math.max(.01,clip.duration),0,1),motion=clip.motionPreset;
     if(motion==='zoom-in')scale*=1+.18*t;else if(motion==='zoom-out')scale*=1.18-.18*t;else if(motion==='pan-left')dx+=width*.12*(.5-t);else if(motion==='pan-right')dx+=width*.12*(t-.5);else if(motion==='drift'){dx+=Math.sin(t*Math.PI*2)*width*.025;dy+=Math.cos(t*Math.PI*2)*height*.02}
    }
-   const x=(Number(tr.x??50)/100)*width+dx,y=(Number(tr.y??50)/100)*height+dy,rotation=Number(tr.rotation||0)*Math.PI/180;
+   if(track.type==='person'&&clip.linkedTo){const linked=project.tracks.flatMap(t=>t.clips).find(c=>c.id===clip.linkedTo);if(linked){const parent=transformAt(linked,time);tr.x=parent.x;tr.y=parent.y;tr.scale=parent.scale;tr.rotation=parent.rotation;}}\n   const x=(Number(tr.x??50)/100)*width+dx,y=(Number(tr.y??50)/100)*height+dy,rotation=Number(tr.rotation||0)*Math.PI/180;
    ctx.save();ctx.globalAlpha=alpha;
    if(isText){
     const text=String(p.text||p.label||'');if(!text){ctx.restore();continue}
