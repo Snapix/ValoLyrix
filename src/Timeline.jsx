@@ -38,7 +38,7 @@ export default function Timeline() {
   const allClips = useMemo(() => project.tracks.flatMap((track) => track.clips.map((clip) => ({ ...clip, trackId: track.id }))), [project]);
   const selected = allClips.find((clip) => clip.id === selectedClipId);
   const maxTime = allClips.reduce((max, clip) => Math.max(max, clip.start + clip.duration + 5), Math.max(30, playhead + 10));
-  const totalWidth = Math.max(900, maxTime * pps);
+  const totalWidth = Math.max(viewport.width || 900, maxTime * pps);
   const visibleStart = Math.max(0, viewport.left / pps - 1);
   const visibleEnd = (viewport.left + viewport.width) / pps + 1;
   const rulerStep = useMemo(() => { const raw = 72 / pps; const power = Math.pow(10, Math.floor(Math.log10(Math.max(raw, 0.001)))); const normalized = raw / power; return (normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10) * power; }, [pps]);
@@ -209,7 +209,7 @@ export default function Timeline() {
           <button type="button" aria-label="Split selected clip" title="Split selected clip (S)" disabled={!selected || playhead <= selected.start || playhead >= selected.start + selected.duration} onClick={() => selected && splitClip(selected.id, playhead)}><Scissors /></button>
           <button type="button" aria-label="Delete selected clip" title="Delete selected clip" disabled={!selected} onClick={() => selected && deleteClip(selected.id)}><Trash2 /></button>
           <button type="button" aria-label="Zoom timeline out" title="Zoom out" onClick={() => setZoom(zoom / 1.2)}><ZoomOut /></button>
-          <button type="button" aria-label="Fit whole song to timeline" title="Fit whole song" onClick={() => { const node = scrollRef.current; if (node) { const fit = clamp((node.clientWidth - 24) / (maxTime * BASE_PPS), 0.25, 5); setZoom(fit); node.scrollLeft = 0; } }}><span>FIT</span></button>
+          <button type="button" aria-label="Fit whole song to timeline" title="Fit whole song" onClick={() => { const node = scrollRef.current; if (node) { const fit = clamp((node.clientWidth - 24) / (maxTime * BASE_PPS), 0.02, 5); setZoom(fit); node.scrollLeft = 0; } }}><span>FIT</span></button>
           <span>{Math.round(zoom * 100)}%</span>
           <button type="button" aria-label="Zoom timeline in" title="Zoom in" onClick={() => setZoom(zoom * 1.2)}><ZoomIn /></button>
           
