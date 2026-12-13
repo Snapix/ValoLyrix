@@ -1,0 +1,181 @@
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import { Plus, ZoomIn, ZoomOut, Scissors, Trash2, Undo2, Redo2, Layers3 } from 'lucide-react';
+import { useProjectStore } from './projectStore';
+
+const BASE_PPS = 42;
+const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+const formatTime = (seconds) => {
+  const safe = Math.max(0, seconds);
+  return `${String(Math.floor(safe / 60)).padStart(2, '0')}:${String(Math.floor(safe % 60)).padStart(2, '0')}.${String(Math.floor((safe % 1) * 10))}`;
+};
+
+export default function Timeline() {
+  const project = useProjectStore((s) => s.project);
+  const playhead = useProjectStore((s) => s.playhead);
+  const zoom = useProjectStore((s) => s.zoom);
+  const selectedClipId = useProjectStore((s) => s.selectedClipId);
+  const setPlayhead = useProjectStore((s) => s.setPlayhead);
+  const setZoom = useProjectStore((s) => s.setZoom);
+  const selectClip = useProjectStore((s) => s.selectClip);
+  const addClip = useProjectStore((s) => s.addClip);
+  const updateClip = useProjectStore((s) => s.updateClip);
+  const updateClipLive = useProjectStore((s) => s.updateClipLive);
+  const beginTransaction = useProjectStore((s) => s.beginTransaction);
+  const commitTransaction = useProjectStore((s) => s.commitTransaction);
+  const deleteClip = useProjectStore((s) => s.deleteClip);
+  const splitClip = useProjectStore((s) => s.splitClip);
+  const undo = useProjectStore((s) => s.undo);
+  const redo = useProjectStore((s) => s.redo);
+  const past = useProjectStore((s) => s.past);
+  const future = useProjectStore((s) => s.future);
+
+  const scrollRef = useRef(null);
+  const gestureRef = useRef(null);
+  const pointersRef = useRef(new Map());
+  const pinchRef = useRef(null);
+  const pps = BASE_PPS * zoom;
+  const allClips = useMemo(() => project.tracks.flatMap((track) => track.clips.map((clip) => ({ ...clip, trackId: track.id }))), [project]);
+  const selected = allClips.find((clip) => clip.id === selectedClipId);
+  const maxTime = Math.max(30, ...allClips.map((clip) => clip.start + clip.duration + 5), playhead + 10);
+  const totalWidth = Math.max(900, maxTime * pps);
+
+  const seekFromPointer = useCallback((event) => {
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const x = event.clientX - bounds.left + event.currentTarget.scrollLeft;
+    setPlayhead(Math.max(0, x / pps));
+  }, [pps, setPlayhead]);
+
+  const onClipPointerDown = (event, clip, mode) => {
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    selectClip(clip.id);
+    beginTransaction();
+    gestureRef.current = { id: clip.id, mode, startX: event.clientX, originalStart: clip.start, originalDuration: clip.duration, pps };
+  };
+
+  const onClipPointerMove = (event) => {
+    const gesture = gestureRef.current;
+    if (!gesture || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+    const delta = (event.clientX - gesture.startX) / gesture.pps;
+    if (gesture.mode === 'move') {
+      updateClipLive(gesture.id, { start: Math.max(0, gesture.originalStart + delta) });
+    } else if (gesture.mode === 'left') {
+      const nextStart = clamp(gesture.originalStart + delta, 0, gesture.originalStart + gesture.originalDuration - 0.15);
+      updateClipLive(gesture.id, { start: nextStart, duration: gesture.originalDuration + gesture.originalStart - nextStart });
+    } else {
+      updateClipLive(gesture.id, { duration: Math.max(0.15, gesture.originalDuration + delta) });
+    }
+  };
+
+  const finishGesture = (event) => {
+    if (!gestureRef.current) return;
+    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    commitTransaction();
+    gestureRef.current = null;
+  };
+
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      const target = event.target;
+      if (target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return;
+      if (event.code === 'Space') {
+        event.preventDefault();
+        useProjectStore.getState().setPlaying(!useProjectStore.getState().playing);
+      } else if (event.key.toLowerCase() === 's' && selectedClipId) {
+        event.preventDefault();
+        splitClip(selectedClipId, playhead);
+      } else if ((event.key === 'Delete' || event.key === 'Backspace') && selectedClipId) {
+        event.preventDefault();
+        deleteClip(selectedClipId);
+      } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
+        event.preventDefault();
+        if (event.shiftKey) redo(); else undo();
+      } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') {
+        event.preventDefault();
+        redo();
+      } else if (event.key === 'Escape' && gestureRef.current) {
+        useProjectStore.getState().cancelTransaction();
+        gestureRef.current = null;
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedClipId, playhead, splitClip, deleteClip, undo, redo]);
+
+  const onPointerDownViewport = (event) => {
+    pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pointersRef.current.size === 2) {
+      const points = [...pointersRef.current.values()];
+      pinchRef.current = { distance: Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y), zoom };
+    }
+  };
+  const onPointerMoveViewport = (event) => {
+    if (!pointersRef.current.has(event.pointerId)) return;
+    pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pointersRef.current.size === 2 && pinchRef.current) {
+      const points = [...pointersRef.current.values()];
+      const distance = Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
+      if (pinchRef.current.distance > 0) setZoom(pinchRef.current.zoom * distance / pinchRef.current.distance);
+    }
+  };
+  const onPointerUpViewport = (event) => {
+    pointersRef.current.delete(event.pointerId);
+    if (pointersRef.current.size < 2) pinchRef.current = null;
+  };
+
+  return (
+    <section className="timeline timeline-editor">
+      <div className="timelinehead">
+        <b><Layers3 /> TIMELINE <small>{project.tracks.length} tracks · {allClips.length} clips</small></b>
+        <div className="timeline-actions">
+          <button title="Undo (Ctrl+Z)" disabled={!past.length} onClick={undo}><Undo2 /></button>
+          <button title="Redo (Ctrl+Shift+Z)" disabled={!future.length} onClick={redo}><Redo2 /></button>
+          <button title="Split selected clip (S)" disabled={!selected || playhead <= selected.start || playhead >= selected.start + selected.duration} onClick={() => selected && splitClip(selected.id, playhead)}><Scissors /></button>
+          <button title="Delete selected clip" disabled={!selected} onClick={() => selected && deleteClip(selected.id)}><Trash2 /></button>
+          <button title="Zoom out" onClick={() => setZoom(zoom / 1.2)}><ZoomOut /></button>
+          <span>{Math.round(zoom * 100)}%</span>
+          <button title="Zoom in" onClick={() => setZoom(zoom * 1.2)}><ZoomIn /></button>
+          <button title="Add dummy clip" onClick={() => addClip(project.tracks[1]?.id || project.tracks[0]?.id)}><Plus /></button>
+        </div>
+      </div>
+      <div className="timelinebody timeline-editor-body">
+        <div className="tracknames">
+          <div className="rulerlabel">TRACKS</div>
+          {project.tracks.map((track) => <label key={track.id}><span className={`track-type-dot ${track.type}`} />{track.name || track.type}</label>)}
+        </div>
+        <div className="trackscroll timeline-viewport" ref={scrollRef} onPointerDown={onPointerDownViewport} onPointerMove={onPointerMoveViewport} onPointerUp={onPointerUpViewport} onPointerCancel={onPointerUpViewport}>
+          <div className="trackcontent timeline-content" style={{ width: totalWidth, minHeight: 27 + project.tracks.length * 54 }}>
+            <div className="ruler" onClick={seekFromPointer}>
+              {Array.from({ length: Math.ceil(maxTime / 5) + 1 }, (_, index) => <span key={index} style={{ left: index * 5 * pps }}>{formatTime(index * 5)}</span>)}
+            </div>
+            {project.tracks.map((track) => (
+              <div className="lane timeline-lane" key={track.id}>
+                {track.clips.map((clip) => (
+                  <div
+                    key={clip.id}
+                    className={`timeline-clip ${selectedClipId === clip.id ? 'selected' : ''}`}
+                    style={{ left: clip.start * pps, width: Math.max(24, clip.duration * pps), '--clip-tint': clip.props?.color === 'green' ? '#315e4e' : clip.props?.color === 'blue' ? '#344c70' : '#49365f' }}
+                    onPointerDown={(event) => onClipPointerDown(event, clip, 'move')}
+                    onPointerMove={onClipPointerMove}
+                    onPointerUp={finishGesture}
+                    onPointerCancel={finishGesture}
+                    onClick={() => selectClip(clip.id)}
+                    title={`${clip.props?.label || 'Clip'} · ${clip.start.toFixed(2)}s · ${clip.duration.toFixed(2)}s`}
+                  >
+                    <span className="trim-handle left" onPointerDown={(event) => { event.stopPropagation(); onClipPointerDown(event, clip, 'left'); }} onPointerMove={onClipPointerMove} onPointerUp={finishGesture} onPointerCancel={finishGesture} />
+                    <span className="clip-label">{clip.props?.label || 'Clip'}</span>
+                    <span className="trim-handle right" onPointerDown={(event) => { event.stopPropagation(); onClipPointerDown(event, clip, 'right'); }} onPointerMove={onClipPointerMove} onPointerUp={finishGesture} onPointerCancel={finishGesture} />
+                  </div>
+                ))}
+              </div>
+            ))}
+            <div className="timeline-playhead" style={{ left: playhead * pps }} onPointerDown={(event) => { event.stopPropagation(); event.currentTarget.setPointerCapture(event.pointerId); }} onPointerMove={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) { const rect = scrollRef.current?.getBoundingClientRect(); if (rect) setPlayhead(Math.max(0, (event.clientX - rect.left + scrollRef.current.scrollLeft) / pps)); } }} onPointerUp={(event) => event.currentTarget.releasePointerCapture(event.pointerId)}>
+              <span />
+            </div>
+          </div>
+        </div>
+      </div>
+      <footer><span>Drag to move · edge handles to trim · S split · Delete remove · pinch to zoom</span><span>{formatTime(playhead)} / {formatTime(maxTime)}</span></footer>
+    </section>
+  );
+}
