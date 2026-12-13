@@ -24,14 +24,12 @@ export function drawFrame(ctx,project,time,width,height,cache=new Map()){
    if(transition.type==='crossfade')alpha*=transition.progress;
    if(transition.type==='slide')dx=(1-transition.progress)*width*.18;
    if(transition.type==='zoom')scale*=.82+.18*transition.progress;
-   if(clip.motionPreset&&clip.motionPreset!=='none'){
-    const t=clamp(elapsed/Math.max(.01,clip.duration),0,1),motion=clip.motionPreset;
+   const motionPreset=linkedPhoto?.motionPreset||clip.motionPreset;if(motionPreset&&motionPreset!=='none'){
+    const t=clamp(elapsed/Math.max(.01,clip.duration),0,1),motion=motionPreset;
     if(motion==='zoom-in')scale*=1+.18*t;else if(motion==='zoom-out')scale*=1.18-.18*t;
     else if(motion==='pan-left')dx+=width*.12*(.5-t);else if(motion==='pan-right')dx+=width*.12*(t-.5);
     else if(motion==='drift'){dx+=Math.sin(t*Math.PI*2)*width*.025;dy+=Math.cos(t*Math.PI*2)*height*.02}
    }
-   if(track.type==='person'&&clip.linkedTo){const parent=project.tracks.flatMap(t=>t.clips).find(c=>c.id===clip.linkedTo);if(parent){const pt=transformAt(parent,time);for(const k of ['x','y','scale','rotation'])tr[k]=pt[k]}}
-   scale=Number(tr.scale??100)/100;
    const x=Number(tr.x??50)/100*width+dx,y=Number(tr.y??50)/100*height+dy,rotation=Number(tr.rotation||0)*Math.PI/180;
    ctx.save();ctx.globalAlpha=alpha;
    if(isText){
@@ -48,8 +46,6 @@ export function drawFrame(ctx,project,time,width,height,cache=new Map()){
     const fill=p.gradient?ctx.createLinearGradient(-measured/2,0,measured/2,0):null;if(fill){fill.addColorStop(0,p.gradientStart||'#fff');fill.addColorStop(1,p.gradientEnd||'#a78bfa')}
     ctx.fillStyle=fill||p.color||'#fff';if(p.outline){ctx.strokeStyle=p.outlineColor||'#171717';ctx.lineWidth=Number(p.outlineWidth||2)*2;ctx.strokeText(text,0,0,width*.9)}ctx.fillText(text,0,0,width*.9);
     if(mode==='karaoke'){ctx.save();ctx.beginPath();ctx.rect(-measured/2,-fontSize/2,measured*progress,fontSize);ctx.clip();ctx.shadowBlur=0;ctx.fillStyle=p.highlightColor||'#c4b5fd';ctx.fillText(text,0,0,width*.9);ctx.restore()}
-    if(mode==='pop-in'&&progress<.2){ctx.globalAlpha*=clamp(progress/.2,0,1)}
-    if(mode==='fade')ctx.globalAlpha*=clamp(progress/.2,0,1);
    }else{
     const src=clip.src||p.src||p.url;if(!src){ctx.restore();continue}
     let image=cache.get(src);if(!image){image=new Image();image.onload=()=>{};image.src=src;cache.set(src,image)}
