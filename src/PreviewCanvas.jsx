@@ -10,7 +10,8 @@ const easeValue = (t, easing = 'linear') => {
   return x;
 };
 const cameraAt = (tracks, time) => {
-  const frames = tracks.filter((track) => track.type === 'camera').flatMap((track) => track.clips.flatMap((clip) => clip.keyframes || [])).sort((a, b) => a.time - b.time);
+  const activeClip = tracks.filter((track) => track.type === 'camera').flatMap((track) => track.clips).find((clip) => time >= clip.start && time <= clip.start + clip.duration);
+  const frames = (activeClip?.keyframes || []).slice().sort((a, b) => a.time - b.time);
   if (!frames.length || time < frames[0].time || time > frames[frames.length - 1].time) return null;
   let nextIndex = frames.findIndex((frame) => frame.time >= time);
   if (nextIndex <= 0) return frames[0];
