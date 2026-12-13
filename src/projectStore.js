@@ -4,6 +4,8 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 const DB_NAME = 'valolyrix-projects';
 const STORE_NAME = 'documents';
 const STORAGE_KEY = 'valolyrix-timeline-v1';
+let persistTimer = null;
+let persistWaiters = [];
 
 function openDatabase() {
   return new Promise((resolve, reject) => {
@@ -29,17 +31,27 @@ const indexedDbStorage = {
       return null;
     }
   },
-  async setItem(name, value) {
-    try {
-      const db = await openDatabase();
-      await new Promise((resolve, reject) => {
-        const request = db.transaction(STORE_NAME, 'readwrite').objectStore(STORE_NAME).put(value, name);
-        request.onsuccess = () => resolve();
-        request.onerror = () => reject(request.error);
-      });
-    } catch (error) {
-      console.warn('ValoLyrix IndexedDB save failed:', error);
-    }
+  setItem(name, value) {
+    return new Promise((resolve) => {
+      persistWaiters.push(resolve);
+      clearTimeout(persistTimer);
+      persistTimer = setTimeout(async () => {
+        try {
+          const db = await openDatabase();
+          await new Promise((done, reject) => {
+            const request = db.transaction(STORE_NAME, 'readwrite').objectStore(STORE_NAME).put(value, name);
+            request.onsuccess = () => done();
+            request.onerror = () => reject(request.error);
+          });
+        } catch (error) {
+          console.warn('ValoLyrix IndexedDB save failed:', error);
+        } finally {
+          const waiters = persistWaiters;
+          persistWaiters = [];
+          waiters.forEach((done) => done());
+        }
+      }, 350);
+    });
   },
   async removeItem(name) {
     const db = await openDatabase();
