@@ -105,6 +105,13 @@ export const useProjectStore = create(
         return { project: { ...state.project, tracks: [{ id: 'track-media', type: 'media', name: 'Media', clips: media }, ...lyricTracks, audioTrack] } };
       }),
       updateClipPropsLive: (clipId, patch) => set((state) => ({ project: { ...state.project, tracks: state.project.tracks.map((track) => ({ ...track, clips: track.clips.map((clip) => clip.id === clipId ? { ...clip, props: { ...clip.props, ...patch } } : clip) })) } })),
+      patchLyricStyles: (clipIds, patch) => get().transact((project) => {
+        const targets = new Set(clipIds);
+        for (const track of project.tracks) {
+          if (track.type !== 'lyrics') continue;
+          for (const clip of track.clips) if (targets.has(clip.id)) clip.props = { ...clip.props, ...patch };
+        }
+      }),
       updateClipProps: (clipId, patch) => get().transact((project) => {
         for (const track of project.tracks) {
           const clip = track.clips.find((item) => item.id === clipId);
