@@ -9,9 +9,17 @@ const easeValue = (t, easing = 'linear') => {
   if (easing === 'ease-in-out') return x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;
   return x;
 };
+const cameraFramesCache = new WeakMap();
 const cameraAt = (tracks, time) => {
-  const activeClip = tracks.filter((track) => track.type === 'camera').flatMap((track) => track.clips).find((clip) => time >= clip.start && time <= clip.start + clip.duration);
-  const frames = (activeClip?.keyframes || []).slice().sort((a, b) => a.time - b.time);
+  let activeClip = null;
+  for (const track of tracks) {
+    if (track.type !== 'camera') continue;
+    activeClip = track.clips.find((clip) => time >= clip.start && time <= clip.start + clip.duration) || null;
+    if (activeClip) break;
+  }
+  if (!activeClip) return null;
+  let frames = cameraFramesCache.get(activeClip);
+  if (!frames) { frames = (activeClip.keyframes || []).slice().sort((a, b) => a.time - b.time); cameraFramesCache.set(activeClip, frames); }
   if (!frames.length || time < frames[0].time || time > frames[frames.length - 1].time) return null;
   let nextIndex = frames.findIndex((frame) => frame.time >= time);
   if (nextIndex <= 0) return frames[0];
