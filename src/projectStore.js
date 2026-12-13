@@ -87,6 +87,7 @@ export const useProjectStore = create(
       transactionBase: null,
 
       setPlayhead: (playhead) => set({ playhead: Math.max(0, playhead) }),
+      updateProjectSettings: (patch) => get().transact((project) => { Object.assign(project, patch); }),
       syncEditorLayers: (assets, lyrics) => set((state) => {
         const media = assets.map((asset) => ({ id: asset.id, start: Number(asset.start || 0), duration: Math.max(0.05, Number(asset.end ?? 30) - Number(asset.start || 0)), props: { ...asset, label: asset.name, src: asset.url, mediaType: asset.type, x: Number(asset.x ?? 50), y: Number(asset.y ?? 50), scale: Number(asset.scale ?? 100), rotation: Number(asset.rotation ?? 0) }, keyframes: [] }));
         const laneEnds = [];
