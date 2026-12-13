@@ -78,7 +78,7 @@ export function drawFrame(ctx,project,time,width,height,cache=new Map()){
    ctx.save();ctx.globalAlpha=alpha;
    if(isText){
     const original=String(p.text||p.label||'');if(!original){ctx.restore();continue}
-    const progress=clamp(elapsed/Math.max(.001,clip.duration),0,1),mode=p.highlightMode||'karaoke';
+    const progress=clamp(elapsed/Math.max(.001,clip.duration),0,1),mode=p.highlightMode||'fade';
     const text=mode==='typewriter'?original.slice(0,Math.max(1,Math.ceil(original.length*progress))):original;
     if(mode==='pop-in'&&progress<.2)ctx.globalAlpha*=clamp(progress/.2,0,1);if(mode==='fade')ctx.globalAlpha*=clamp(progress/.2,0,1);
     const fontSize=Math.max(12,Number(p.size||54)*2*renderScale*scale);
