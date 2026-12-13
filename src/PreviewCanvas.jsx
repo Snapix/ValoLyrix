@@ -12,8 +12,8 @@ export default function PreviewCanvas({portrait=true,onTransform,audioRef}){
  const tr=selected?getClipTransformAt(selected,playhead):{};
  const x=Number(tr.x??50),y=Number(tr.y??50),scale=Number(tr.scale??100),rotation=Number(tr.rotation??0);
  const isText=selected?.trackType==='lyrics'||selected?.trackType==='text'||selected?.props?.mediaType==='text';
- const boxWidth=isText?Math.max(18,Math.min(90,String(selected?.props?.text||selected?.props?.label||'').length*3.2)):82*scale/100;
- const boxHeight=isText?10*scale/100:82*scale/100;
+ const boxWidth=isText?Math.max(18,Math.min(90,String(selected?.props?.text||selected?.props?.label||'').length*5.2)):82*scale/100;
+ const boxHeight=isText?8*scale/100:82*scale/100;
  useEffect(()=>{
   const canvas=canvasRef.current;if(!canvas)return;
   canvas.width=width;canvas.height=height;
