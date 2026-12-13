@@ -39,7 +39,7 @@ function parseTtml(ttml) {
     };
     let previousSpanEnd = 0;
     for (const span of spans) {
-      if (/\\s/.test(line[2].slice(previousSpanEnd, span.index))) flush();
+      if (/\s/.test(line[2].slice(previousSpanEnd, span.index))) flush();
       previousSpanEnd = span.index + span[0].length;
       const spanAttrs = span[1] || '';
       const raw = decode(String(span[2] || '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ');
