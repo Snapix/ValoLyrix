@@ -58,7 +58,10 @@ export default function Timeline() {
     const gesture = gestureRef.current;
     if (!gesture || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
     const delta = (event.clientX - gesture.startX) / gesture.pps;
-    if (gesture.mode === 'move') {
+    if (gesture.mode === 'keyframe') {
+      const nextTime = clamp(gesture.originalTime + delta, gesture.clipStart, gesture.clipEnd);
+      updateClipLive(gesture.id, { keyframes: gesture.frames.map((frame) => frame.id === gesture.keyframeId ? { ...frame, time: nextTime } : frame).sort((a, b) => a.time - b.time) });
+    } else if (gesture.mode === 'move') {
       updateClipLive(gesture.id, { start: Math.max(0, gesture.originalStart + delta) });
     } else if (gesture.mode === 'left') {
       const nextStart = clamp(gesture.originalStart + delta, 0, gesture.originalStart + gesture.originalDuration - 0.15);
@@ -66,6 +69,13 @@ export default function Timeline() {
     } else {
       updateClipLive(gesture.id, { duration: Math.max(0.15, gesture.originalDuration + delta) });
     }
+  };
+
+  const onKeyframePointerDown = (event, clip, frame) => {
+    event.stopPropagation(); event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    selectClip(clip.id); beginTransaction();
+    gestureRef.current = { id: clip.id, mode: 'keyframe', keyframeId: frame.id, originalTime: frame.time, clipStart: clip.start, clipEnd: clip.start + clip.duration, frames: clip.keyframes || [], startX: event.clientX, pps };
   };
 
   const finishGesture = (event) => {
@@ -166,6 +176,7 @@ export default function Timeline() {
                   >
                     <span className="trim-handle left" onPointerDown={(event) => { event.stopPropagation(); onClipPointerDown(event, clip, 'left'); }} onPointerMove={onClipPointerMove} onPointerUp={finishGesture} onPointerCancel={finishGesture} />
                     <span className="clip-label">{clip.props?.label || 'Clip'}</span>
+                    {clip.keyframes?.map((frame) => <button key={frame.id} className="timeline-keyframe" title={'Keyframe · ' + frame.time.toFixed(2) + 's · ' + Number(frame.zoom || 1).toFixed(2) + '×'} style={{ left: (((frame.time - clip.start) / Math.max(.001, clip.duration)) * 100) + '%' }} onPointerDown={(event) => onKeyframePointerDown(event, clip, frame)} onPointerMove={onClipPointerMove} onPointerUp={finishGesture} onPointerCancel={finishGesture} />)}
                     <span className="trim-handle right" onPointerDown={(event) => { event.stopPropagation(); onClipPointerDown(event, clip, 'right'); }} onPointerMove={onClipPointerMove} onPointerUp={finishGesture} onPointerCancel={finishGesture} />
                   </div>
                 ))}
