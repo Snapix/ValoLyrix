@@ -2,46 +2,58 @@ export const makeWordId = () => globalThis.crypto?.randomUUID?.() ?? `word-${Dat
 
 export function parseLrc(raw, fallbackDuration = 180) {
   const rows = [];
+  const plainRows = [];
   const lines = String(raw || '').replace(/\uFEFF/g, '').split(/\r?\n/);
   let lineIndex = 0;
+  const seconds = (match) => Number(match[1]) * 60 + Number(match[2].replace(',', '.'));
   for (const line of lines) {
     const stamps = [...line.matchAll(/\[(\d{1,2}):(\d{2}(?:[.,]\d{1,3})?)\]/g)];
-    const text = line.replace(/\[[^\]]+\]/g, '').trim();
-    if (!text || /^\[(ar|ti|al|by|re|ve|length|offset):/i.test(line)) continue;
-    const words = text.split(/\s+/).filter(Boolean);
-    if (stamps.length) {
-      for (const stamp of stamps) rows.push({ start: Number(stamp[1]) * 60 + Number(stamp[2].replace(',', '.')), text, words, lineId: `lrc-${lineIndex}` });
-    } else {
-      rows.push({ start: null, text, words, lineId: `lrc-${lineIndex}` });
+    if (/^\[(ar|ti|al|by|re|ve|length|offset):/i.test(line)) continue;
+    const lineId = 'lrc-' + lineIndex++;
+    const inline = [...line.matchAll(/<(\d{1,2}):(\d{2}(?:[.,]\d{1,3})?)>/g)];
+    if (inline.length) {
+      inline.forEach((stamp, index) => {
+        const start = seconds(stamp);
+        const segment = line.slice(stamp.index + stamp[0].length, inline[index + 1]?.index ?? line.length).replace(/\[[^\]]+\]/g, '').trim();
+        const tokens = segment.split(/\s+/).filter(Boolean);
+        const end = inline[index + 1] ? seconds(inline[index + 1]) : start + Math.max(0.25, tokens.length * 0.35);
+        tokens.forEach((text, wordIndex) => rows.push({
+          text, start: start + (end - start) * wordIndex / tokens.length,
+          end: start + (end - start) * (wordIndex + 1) / tokens.length, lineId,
+        }));
+      });
+      continue;
     }
-    lineIndex++;
+    const text = line.replace(/\[[^\]]+\]/g, '').trim();
+    const words = text.split(/\s+/).filter(Boolean);
+    if (!words.length) continue;
+    if (stamps.length) {
+      for (const stamp of stamps) rows.push({ start: seconds(stamp), words, lineId });
+    } else plainRows.push({ words, lineId });
   }
-  rows.sort((a, b) => (a.start ?? Infinity) - (b.start ?? Infinity));
-  const timed = rows.filter((r) => Number.isFinite(r.start));
-  if (!timed.length) {
-    const plain = rows.filter((r) => r.words?.length);
-    const totalWords = plain.reduce((n, r) => n + r.words.length, 0);
-    if (!totalWords) return [];
-    const step = fallbackDuration / totalWords;
-    let cursor = 0;
-    return plain.flatMap((row) => row.words.map((text) => {
-      const start = cursor; cursor += step;
-      return { text, start, end: cursor, lineId: row.lineId };
-    }));
+  rows.sort((a, b) => a.start - b.start);
+  const timed = rows.filter((row) => Number.isFinite(row.start));
+  if (timed.length) {
+    return timed.flatMap((row, index) => {
+      if (row.text) return [{ text: row.text, start: row.start, end: row.end, lineId: row.lineId }];
+      const next = timed[index + 1]?.start;
+      const lineEnd = Number.isFinite(next) && next > row.start ? next : row.start + Math.max(1.8, row.words.length * 0.42);
+      const span = Math.max(0.1, lineEnd - row.start);
+      return row.words.map((text, wordIndex) => ({
+        text, start: row.start + span * wordIndex / row.words.length,
+        end: row.start + span * (wordIndex + 1) / row.words.length, lineId: row.lineId,
+      }));
+    });
   }
-  return timed.flatMap((row, index) => {
-    const next = timed[index + 1]?.start;
-    const lineEnd = Number.isFinite(next) && next > row.start ? next : row.start + Math.max(1.8, row.words.length * 0.42);
-    const span = Math.max(0.1, lineEnd - row.start);
-    return row.words.map((text, wordIndex) => ({
-      text,
-      start: row.start + span * wordIndex / row.words.length,
-      end: row.start + span * (wordIndex + 1) / row.words.length,
-      lineId: row.lineId,
-    }));
-  });
+  const totalWords = plainRows.reduce((count, row) => count + row.words.length, 0);
+  if (!totalWords) return [];
+  const step = fallbackDuration / totalWords;
+  let cursor = 0;
+  return plainRows.flatMap((row) => row.words.map((text) => {
+    const start = cursor; cursor += step;
+    return { text, start, end: cursor, lineId: row.lineId };
+  }));
 }
-
 export function parseTimedLines(lines = []) {
   const rows = Array.isArray(lines) ? lines : lines?.lyrics || lines?.lines || lines?.content || [];
   const valid = rows.map((line, index) => {
