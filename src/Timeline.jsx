@@ -81,7 +81,8 @@ export default function Timeline() {
       if (target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return;
       if (event.code === 'Space') {
         event.preventDefault();
-        useProjectStore.getState().setPlaying(!useProjectStore.getState().playing);\n        window.dispatchEvent(new CustomEvent('valolyrix:toggle-playback'));
+        useProjectStore.getState().setPlaying(!useProjectStore.getState().playing);
+        window.dispatchEvent(new CustomEvent('valolyrix:toggle-playback'));
       } else if (event.key.toLowerCase() === 's' && selectedClipId) {
         event.preventDefault();
         splitClip(selectedClipId, playhead);
