@@ -264,3 +264,15 @@ body{height:100%;overflow:hidden}
 @keyframes import-spin{to{transform:rotate(360deg)}}
 @keyframes import-progress{from{transform:translateX(-110%)}to{transform:translateX(210%)}}
 @media(max-width:560px){.import-dialog{width:min(100%,360px);padding:25px 19px 19px;border-radius:13px}.import-dialog-close{width:42px;height:42px}}
+
+/* Timeline density: suppress unreadable clip chrome at low pixel widths */
+.timeline-clip{box-sizing:border-box;min-width:0;max-width:none}
+.timeline-clip-no-label .clip-label{display:none}
+.timeline-clip-tiny{border-color:transparent!important;border-radius:1px!important;box-shadow:none!important;outline:none!important}
+.timeline-clip-tiny.selected{border-color:transparent!important;outline:none!important;box-shadow:none!important}
+.timeline-line-summary{background:linear-gradient(90deg,#49365f,#665080);border:1px solid #9d83c5;border-radius:4px;box-shadow:none}
+.timeline-line-summary .clip-label{font-size:9px;font-weight:600;padding:0 5px}
+.timeline-actions button[aria-label="Fit whole song to timeline"]{min-width:34px;padding:4px 5px;border:1px solid #51436b;color:#d8cfee;font-size:8px}
+.timeline-actions button[aria-label="Fit whole song to timeline"] span{min-width:0;font:700 8px 'DM Mono';letter-spacing:.3px}
+.timeline-editor .ruler{position:relative;overflow:hidden}
+.timeline-editor .ruler>span{transform:translateX(0);white-space:nowrap}
