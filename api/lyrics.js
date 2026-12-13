@@ -15,27 +15,60 @@ function toSeconds(value) {
 
 function parseTtml(ttml) {
   const words = [];
-  const lineMatches = [...String(ttml || '').matchAll(/<p\b([^>]*)>([\s\S]*?)<\/p>/gi)];
-  lineMatches.forEach((line, lineIndex) => {
-    const lineId = line[1].match(/(?:xml:id|id)=["']([^"']+)/i)?.[1] || `apple-${lineIndex}`;
-    const spans = [...line[2].matchAll(/<span\b([^>]*)>([\s\S]*?)<\/span>/gi)];
-    const parts = spans.length ? spans : [{ 1: line[1], 2: line[2] }];
-    for (const span of parts) {
+  const lines = [...String(ttml || '').matchAll(/<p\\b([^>]*)>([\\s\\S]*?)<\\/p>/gi)];
+  lines.forEach((line, lineIndex) => {
+    const lineAttrs = line[1] || '';
+    const lineId = lineAttrs.match(/(?:xml:id|id)=["']([^"']+)/i)?.[1] || `apple-${lineIndex}`;
+    const spans = [...line[2].matchAll(/<span\\b([^>]*)>([\\s\\S]*?)<\\/span>/gi)];
+    const lineStart = toSeconds(lineAttrs.match(/(?:begin|start)=["']([^"']+)/i)?.[1]);
+    const lineEnd = toSeconds(lineAttrs.match(/end=["']([^"']+)/i)?.[1]);
+    if (!spans.length) {
+      const plain = decode(line[2].replace(/<[^>]+>/g, ' ')).trim();
+      const tokens = plain.split(/\\s+/).filter(Boolean);
+      if (tokens.length && lineStart != null && lineEnd != null && lineEnd > lineStart) {
+        tokens.forEach((text, index) => words.push({ text, start: lineStart + (lineEnd - lineStart) * index / tokens.length, end: lineStart + (lineEnd - lineStart) * (index + 1) / tokens.length, lineId }));
+      }
+      return;
+    }
+    let pending = '';
+    let pendingStart = null;
+    let pendingEnd = null;
+    const flush = () => {
+      if (pending.trim() && pendingStart != null && pendingEnd != null && pendingEnd > pendingStart) {
+        words.push({ text: pending.trim(), start: pendingStart, end: pendingEnd, lineId });
+      }
+      pending = ''; pendingStart = null; pendingEnd = null;
+    };
+    for (const span of spans) {
       const attrs = span[1] || '';
-      const text = decode(String(span[2] || '').replace(/<[^>]+>/g, '').trim());
+      const raw = decode(String(span[2] || '').replace(/<[^>]+>/g, ' ')).replace(/\\s+/g, ' ');
       const begin = attrs.match(/(?:begin|start)=["']([^"']+)/i)?.[1];
-      const end = attrs.match(/end=["']([^"']+)/i)?.[1];
+      const finish = attrs.match(/end=["']([^"']+)/i)?.[1];
       const dur = attrs.match(/dur=["']([^"']+)/i)?.[1];
-      const start = toSeconds(begin);
-      const finish = toSeconds(end) ?? (start == null ? null : start + (toSeconds(dur) ?? 0.28));
-      if (text && start != null && finish != null && finish > start) {
-        text.split(/\s+/).filter(Boolean).forEach((token) => words.push({ text: token, start, end: finish, lineId }));
+      const start = toSeconds(begin) ?? lineStart;
+      const end = toSeconds(finish) ?? (start == null ? null : start + (toSeconds(dur) ?? 0.28));
+      if (!raw.trim() || start == null || end == null || end <= start) continue;
+      const pieces = raw.match(/\\S+\\s*/g) || [];
+      const tokens = pieces.map((piece) => piece.trim()).filter(Boolean);
+      const spanDuration = end - start;
+      let cursor = 0;
+      for (let index = 0; index < pieces.length; index++) {
+        const piece = pieces[index];
+        const token = piece.trim();
+        if (!token) continue;
+        const tokenStart = start + spanDuration * cursor / Math.max(1, tokens.length);
+        cursor++;
+        const tokenEnd = start + spanDuration * cursor / Math.max(1, tokens.length);
+        if (pendingStart == null) pendingStart = tokenStart;
+        pending += token;
+        pendingEnd = tokenEnd;
+        if (/\\s$/.test(piece)) flush();
       }
     }
+    flush();
   });
   return words;
 }
-
 function parseZarz(data) {
   const ttml = data?.ttmlContent || data?.ttml || data?.data?.ttmlContent;
   if (ttml) {
