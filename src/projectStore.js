@@ -77,7 +77,7 @@ const initialProject = {
   fps: 30,
   tracks: [
     { id: 'track-media', type: 'media', name: 'Background', clips: [] },
-    { id: 'track-lyrics-1', type: 'lyrics', name: 'Lyrics', clips: [] },
+    { id: 'track-lyrics-1', type: 'text', name: 'Lyrics', clips: [] },
     { id: 'track-cutout', type: 'cutout', name: 'Cutout', clips: [] },
     { id: 'track-camera', type: 'camera', name: 'Camera', clips: [] },
     { id: 'track-audio', type: 'audio', name: 'Audio', clips: [] },
@@ -120,7 +120,7 @@ export const useProjectStore = create(
           laneEnds[lane] = Math.max(laneEnds[lane], end);
           lanes[lane].push({ id: word.id, start, duration: end - start, src: null, transform: { x: Number(word.x ?? 50), y: Number(word.y ?? 53), scale: Number(word.scale ?? 100), rotation: Number(word.rotation ?? 0), opacity: Number(word.opacity ?? 1) }, keyframes: word.keyframes || [], transitionIn: word.transitionIn || { type: 'cut', duration: 0 }, motionPreset: word.motionPreset || 'none', layerMode: 'text', props: { ...word, label: word.text, mediaType: 'text' } });
         }
-        const textTracks = lanes.map((clips, index) => ({ id: `track-text-${index + 1}`, type: 'lyrics', name: lanes.length > 1 ? `Text ${index + 1}` : 'Text', clips }));
+        const textTracks = lanes.map((clips, index) => ({ id: `track-text-${index + 1}`, type: 'text', name: lanes.length > 1 ? `Text ${index + 1}` : 'Text', clips }));
         const audioTracks = song?.url ? [{ id: 'track-audio', type: 'audio', name: 'Audio', clips: [{ id: song.id || 'audio-main', start: 0, duration: Number(song.duration || 35), src: song.url, props: { label: song.title || song.name || 'Song', mediaType: 'audio', src: song.url }, transform: {}, keyframes: [], transitionIn: { type: 'cut', duration: 0 }, layerMode: 'audio' }] }] : [];
         return { project: { ...state.project, tracks: [
           { id: 'track-person', type: 'person', name: 'Person', clips: people },
@@ -130,7 +130,7 @@ export const useProjectStore = create(
         ] } };
       }),
       addAutoZoom: (lineId, config = {}) => {
-        const words = get().project.tracks.filter((track) => track.type === 'lyrics').flatMap((track) => track.clips).filter((clip) => clip.props?.lineId === lineId).sort((a, b) => a.start - b.start);
+        const words = get().project.tracks.filter((track) => track.type === 'text' || track.type === 'lyrics').flatMap((track) => track.clips).filter((clip) => clip.props?.lineId === lineId).sort((a, b) => a.start - b.start);
         if (!words.length) return null;
         const start = words[0].start, end = Math.max(...words.map((clip) => clip.start + clip.duration));
         const zoomOutTime = Math.min(Math.max(0.1, Number(config.zoomOutTime ?? 0.5)), Math.max(0.1, end - start));
@@ -164,7 +164,7 @@ export const useProjectStore = create(
       patchLyricStyles: (clipIds, patch) => get().transact((project) => {
         const targets = new Set(clipIds);
         for (const track of project.tracks) {
-          if (track.type !== 'lyrics') continue;
+          if (track.type !== 'text' && track.type !== 'lyrics') continue;
           for (const clip of track.clips) if (targets.has(clip.id)) clip.props = { ...clip.props, ...patch };
         }
       }),
