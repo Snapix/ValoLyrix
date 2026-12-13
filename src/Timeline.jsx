@@ -17,7 +17,6 @@ export default function Timeline() {
   const setPlayhead = useProjectStore((s) => s.setPlayhead);
   const setZoom = useProjectStore((s) => s.setZoom);
   const selectClip = useProjectStore((s) => s.selectClip);
-  const addClip = useProjectStore((s) => s.addClip);
   const updateClip = useProjectStore((s) => s.updateClip);
   const updateClipLive = useProjectStore((s) => s.updateClipLive);
   const beginTransaction = useProjectStore((s) => s.beginTransaction);
@@ -136,7 +135,7 @@ export default function Timeline() {
   };
 
   return (
-    <section className="timeline timeline-editor">
+    <section className="timeline timeline-editor" aria-label="Project timeline">
       <div className="timelinehead">
         <b><Layers3 /> TIMELINE <small>{project.tracks.length} tracks · {allClips.length} clips</small></b>
         <div className="timeline-actions">
@@ -147,7 +146,7 @@ export default function Timeline() {
           <button title="Zoom out" onClick={() => setZoom(zoom / 1.2)}><ZoomOut /></button>
           <span>{Math.round(zoom * 100)}%</span>
           <button title="Zoom in" onClick={() => setZoom(zoom * 1.2)}><ZoomIn /></button>
-          <button title="Add dummy clip" onClick={() => addClip(project.tracks[1]?.id || project.tracks[0]?.id)}><Plus /></button>
+          
         </div>
       </div>
       <div className="timelinebody timeline-editor-body">
@@ -157,9 +156,10 @@ export default function Timeline() {
         </div>
         <div className="trackscroll timeline-viewport" ref={scrollRef} onPointerDown={onPointerDownViewport} onPointerMove={onPointerMoveViewport} onPointerUp={onPointerUpViewport} onPointerCancel={onPointerUpViewport}>
           <div className="trackcontent timeline-content" style={{ width: totalWidth, minHeight: 27 + project.tracks.length * 54 }}>
-            <div className="ruler" onClick={seekFromPointer}>
+            <div className="ruler" role="slider" tabIndex={0} aria-label="Timeline playhead" aria-valuemin={0} aria-valuemax={Math.ceil(maxTime)} aria-valuenow={Math.round(playhead)} onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); setPlayhead(Math.max(0, playhead + (event.key === "ArrowRight" ? 0.1 : -0.1))); } }} onClick={seekFromPointer}>
               {Array.from({ length: Math.ceil(maxTime / 5) + 1 }, (_, index) => <span key={index} style={{ left: index * 5 * pps }}>{formatTime(index * 5)}</span>)}
             </div>
+            {allClips.length === 0 && <div className="timeline-empty" role="status"><b>Timeline is empty</b><span>Import audio, add images, or upload lyrics to start building your video.</span></div>}
             {project.tracks.map((track) => (
               <div className="lane timeline-lane" key={track.id}>
                 {track.clips.map((clip) => (
@@ -172,11 +172,14 @@ export default function Timeline() {
                     onPointerUp={finishGesture}
                     onPointerCancel={finishGesture}
                     onClick={() => selectClip(clip.id)}
+                    onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); selectClip(clip.id); } if ((event.key === 'Delete' || event.key === 'Backspace') && clip.id === selectedClipId) { event.preventDefault(); deleteClip(clip.id); } }}
+                    role="button" tabIndex={0}
+                    aria-label={`${track.name || track.type}: ${clip.props?.label || 'clip'}, starts at ${formatTime(clip.start)}`}
                     title={`${clip.props?.label || 'Clip'} · ${clip.start.toFixed(2)}s · ${clip.duration.toFixed(2)}s`}
                   >
                     <span className="trim-handle left" onPointerDown={(event) => { event.stopPropagation(); onClipPointerDown(event, clip, 'left'); }} onPointerMove={onClipPointerMove} onPointerUp={finishGesture} onPointerCancel={finishGesture} />
                     <span className="clip-label">{clip.props?.label || 'Clip'}</span>
-                    {clip.keyframes?.map((frame) => <button key={frame.id} className="timeline-keyframe" title={'Keyframe · ' + frame.time.toFixed(2) + 's · ' + Number(frame.zoom || 1).toFixed(2) + '×'} style={{ left: (((frame.time - clip.start) / Math.max(.001, clip.duration)) * 100) + '%' }} onPointerDown={(event) => onKeyframePointerDown(event, clip, frame)} onPointerMove={onClipPointerMove} onPointerUp={finishGesture} onPointerCancel={finishGesture} />)}
+                    {clip.keyframes?.map((frame) => <button key={frame.id} type="button" className="timeline-keyframe" aria-label={`Keyframe at ${formatTime(frame.time)}, zoom ${Number(frame.zoom || 1).toFixed(2)} times`} onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); useProjectStore.getState().updateKeyframe(clip.id, frame.id, { time: clamp(frame.time + (event.key === "ArrowRight" ? 0.1 : -0.1), clip.start, clip.start + clip.duration) }); } }} title={'Keyframe · ' + frame.time.toFixed(2) + 's · ' + Number(frame.zoom || 1).toFixed(2) + '×'} style={{ left: (((frame.time - clip.start) / Math.max(.001, clip.duration)) * 100) + '%' }} onPointerDown={(event) => onKeyframePointerDown(event, clip, frame)} onPointerMove={onClipPointerMove} onPointerUp={finishGesture} onPointerCancel={finishGesture} />)}
                     <span className="trim-handle right" onPointerDown={(event) => { event.stopPropagation(); onClipPointerDown(event, clip, 'right'); }} onPointerMove={onClipPointerMove} onPointerUp={finishGesture} onPointerCancel={finishGesture} />
                   </div>
                 ))}
