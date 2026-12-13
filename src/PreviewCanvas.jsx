@@ -35,7 +35,7 @@ export default function PreviewCanvas({ portrait = true, onTransform }) {
   const width = portrait ? 1080 : 1920;
   const height = portrait ? 1920 : 1080;
   const clips = project.tracks.flatMap((track) => track.clips.map((clip) => ({ ...clip, trackType: track.type })));
-  const selected = clips.find((clip) => clip.id === selectedClipId && playhead >= clip.start && playhead < clip.start + clip.duration);
+  const selected = clips.find((clip) => clip.id === selectedClipId && clip.trackType !== 'camera' && playhead >= clip.start && playhead < clip.start + clip.duration);
   const props = selected?.props || {};
   const x = Number(props.x ?? 50), y = Number(props.y ?? 50), scale = Number(props.scale ?? 100), rotation = Number(props.rotation || 0);
   const isText = props.mediaType === 'text' || selected?.trackType === 'lyrics';
@@ -57,6 +57,7 @@ export default function PreviewCanvas({ portrait = true, onTransform }) {
       last = stamp;
       ctx.fillStyle = '#11131a';
       ctx.fillRect(0, 0, width, height);
+      ctx.save();
       const camera = cameraAt(useProjectStore.getState().project.tracks, useProjectStore.getState().playhead);
       if (camera && camera.zoom > 1.001) {
         const focusX = Number(camera.x ?? 50) / 100 * width, focusY = Number(camera.y ?? 50) / 100 * height;
@@ -143,6 +144,7 @@ export default function PreviewCanvas({ portrait = true, onTransform }) {
       ctx.save(); ctx.strokeStyle = '#ffffff55'; ctx.lineWidth = 2; ctx.setLineDash([12, 10]);
       ctx.strokeRect(width * 0.1, height * 0.1, width * 0.8, height * 0.8);
       ctx.strokeStyle = '#ffffff24'; ctx.strokeRect(width * 0.05, height * 0.05, width * 0.9, height * 0.9); ctx.restore();
+      ctx.restore();
       raf = requestAnimationFrame(draw);
     };
     raf = requestAnimationFrame(draw);
