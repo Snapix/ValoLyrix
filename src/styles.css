@@ -108,3 +108,10 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .inspector section .micro{margin:7px 0 0}
 .inspector .colorfield{height:30px}
 @media(max-width:900px){.context-tabs button{min-height:40px}.scope-toggle button{min-height:40px}.look-grid button{min-height:72px}}
+
+.timeline-keyframe{position:absolute;z-index:5;top:50%;width:11px;height:11px;padding:0;transform:translate(-50%,-50%) rotate(45deg);border:1px solid #fff;border-radius:2px;background:#c4b5fd;box-shadow:0 0 0 2px #5d477f,0 0 8px #c4b5fd;cursor:ew-resize;touch-action:none}
+.timeline-keyframe:hover{background:#fff;box-shadow:0 0 0 3px #a78bfa,0 0 12px #c4b5fd}
+.timeline-clip:has(.timeline-keyframe){background:linear-gradient(90deg,#4b3a69,#6d5791);border-color:#b9a2e8}
+.extract-progress{height:5px;margin-top:9px;overflow:hidden;border-radius:9px;background:#34303e}
+.extract-progress span{display:block;height:100%;border-radius:9px;background:linear-gradient(90deg,#8b5cf6,#c4b5fd);transition:width .18s ease}
+@media(pointer:coarse){.timeline-keyframe{width:15px;height:15px}}
