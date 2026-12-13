@@ -102,13 +102,18 @@ export const useProjectStore = create(
       setPlayhead: (playhead) => set({ playhead: Math.max(0, playhead) }),
       updateProjectSettings: (patch) => get().transact((project) => { Object.assign(project, patch); }),
       syncEditorLayers: (assets, lyrics, song) => set((state) => {
-        const makeMediaClip = (asset) => ({
-          id: asset.id, start: Number(asset.start || 0), duration: Math.max(0.05, Number(asset.end ?? 30) - Number(asset.start || 0)),
-          src: asset.url, transform: { x: Number(asset.x ?? 50), y: Number(asset.y ?? 50), scale: Number(asset.scale ?? 100), rotation: Number(asset.rotation ?? 0), opacity: Number(asset.opacity ?? 1) },
-          keyframes: asset.keyframes || [], transitionIn: asset.transitionIn || { type: 'cut', duration: 0, easing: 'linear' },
-          motionPreset: asset.motionPreset || 'none', layerMode: asset.layerMode || 'cover',
-          linkedTo: asset.parentId || null, props: { ...asset, label: asset.name, src: asset.url, mediaType: asset.type === 'subject' ? 'subject' : 'image' },
-        });
+        const makeMediaClip = (asset) => {
+          const linked = asset.parentId ? assets.find((item) => item.id === asset.parentId) : null;
+          const source = linked || asset;
+          const start = Number(source.start || 0);
+          return {
+            id: asset.id, start, duration: Math.max(0.05, Number(source.end ?? 30) - start),
+            src: asset.url, transform: { x: Number(source.x ?? 50), y: Number(source.y ?? 50), scale: Number(source.scale ?? 100), rotation: Number(source.rotation ?? 0), opacity: Number(source.opacity ?? 1) },
+            keyframes: source.keyframes || [], transitionIn: source.transitionIn || { type: 'cut', duration: 0, easing: 'linear' },
+            motionPreset: source.motionPreset || 'none', layerMode: source.layerMode || 'cover',
+            linkedTo: asset.parentId || null, props: { ...asset, x: source.x, y: source.y, scale: source.scale, rotation: source.rotation, opacity: source.opacity, label: asset.name, src: asset.url, mediaType: asset.type === 'subject' ? 'subject' : 'image' },
+          };
+        };
         const media = assets.filter((asset) => asset.type === 'image').map(makeMediaClip);
         const people = assets.filter((asset) => asset.type === 'subject').map(makeMediaClip);
         const laneEnds = [], lanes = [];
