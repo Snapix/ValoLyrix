@@ -32,6 +32,7 @@ export default function PreviewCanvas({ portrait = true, onTransform }) {
   const canvasRef = useRef(null);
   const stageRef = useRef(null);
   const imageCache = useRef(new Map());
+  const videoCache = useRef(new Map());
   const gesture = useRef(null);
   const pointers = useRef(new Map());
   const project = useProjectStore((s) => s.project);
@@ -96,9 +97,21 @@ export default function PreviewCanvas({ portrait = true, onTransform }) {
           ctx.restore();continue;
         }
         const src=p.src||p.url;if(!src||!['image','subject','video'].includes(p.mediaType))continue;
-        let image=imageCache.current.get(src);if(!image){image=new Image();image.onload=scheduleDraw;image.onerror=scheduleDraw;image.src=src;imageCache.current.set(src,image);}
-        if(!image.complete||!image.naturalWidth)continue;
-        const s=Number(p.scale??100)/100,px=Number(p.x??50)/100*width,py=Number(p.y??50)/100*height,fit=p.mediaType==='subject'?Math.min(width/image.width,height/image.height):Math.max(width/image.width,height/image.height),w=image.width*fit*s,h=image.height*fit*s;
+        let image;
+        if(p.mediaType==='video'){
+          let video=videoCache.current.get(src);
+          if(!video){video=document.createElement('video');video.muted=true;video.playsInline=true;video.preload='auto';video.onloadeddata=scheduleDraw;video.onerror=scheduleDraw;video.src=src;video.load();videoCache.current.set(src,video);}
+          const targetTime=Math.max(0,now-clip.start);
+          if(Number.isFinite(video.duration)&&Math.abs(video.currentTime-targetTime)>.25){try{video.currentTime=Math.min(targetTime,Math.max(0,video.duration-.04));}catch(_){}}
+          if(current.playing&&video.paused)video.play().catch(()=>{});else if(!current.playing&&!video.paused)video.pause();
+          if(video.readyState<2||!video.videoWidth)continue;
+          image=video;
+        }else{
+          image=imageCache.current.get(src);
+          if(!image){image=new Image();image.onload=scheduleDraw;image.onerror=scheduleDraw;image.src=src;imageCache.current.set(src,image);}
+          if(!image.complete||!image.naturalWidth)continue;
+        }
+        const iw=image.videoWidth||image.width,ih=image.videoHeight||image.height,s=Number(p.scale??100)/100,px=Number(p.x??50)/100*width,py=Number(p.y??50)/100*height,fit=p.mediaType==='subject'?Math.min(width/iw,height/ih):Math.max(width/iw,height/ih),w=iw*fit*s,h=ih*fit*s;
         ctx.save();ctx.translate(px,py);ctx.rotate((Number(p.rotation)||0)*Math.PI/180);ctx.globalAlpha=Number(p.opacity??1);ctx.filter=Number(p.blur||0)>0?'blur('+Number(p.blur)+'px)':'none';ctx.drawImage(image,-w/2,-h/2,w,h);ctx.filter='none';ctx.restore();
       }
       ctx.save();ctx.strokeStyle='#ffffff55';ctx.lineWidth=2;ctx.setLineDash([12,10]);ctx.strokeRect(width*.1,height*.1,width*.8,height*.8);ctx.strokeStyle='#ffffff24';ctx.strokeRect(width*.05,height*.05,width*.9,height*.9);ctx.restore();ctx.restore();
@@ -107,7 +120,7 @@ export default function PreviewCanvas({ portrait = true, onTransform }) {
     function scheduleDraw(){if(!disposed&&!raf)raf=requestAnimationFrame(draw);}
     const unsubscribe=useProjectStore.subscribe((next,previous)=>{if(next.project!==previous.project||next.playhead!==previous.playhead||next.selectedClipId!==previous.selectedClipId){if(!next.playing)scheduleDraw();}if(next.playing&&!previous.playing)scheduleDraw();});
     scheduleDraw();
-    return()=>{disposed=true;unsubscribe();if(raf)cancelAnimationFrame(raf);};
+    return()=>{disposed=true;unsubscribe();if(raf)cancelAnimationFrame(raf);for(const video of videoCache.current.values()){video.pause();video.removeAttribute('src');video.load();}videoCache.current.clear();};
   }, [width, height]);
 
   const startGesture = (event, mode) => {
