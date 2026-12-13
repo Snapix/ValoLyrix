@@ -112,7 +112,8 @@ export default function Timeline() {
 
   const onClipPointerMove = (event) => {
     const gesture = gestureRef.current;
-    if (!gesture || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+    const clipElement = event.currentTarget.closest('.timeline-clip') || event.currentTarget;
+    if (!gesture || !clipElement.hasPointerCapture(event.pointerId)) return;
     const delta = (event.clientX - gesture.startX) / gesture.pps;
     if (gesture.mode === 'keyframe') {
       const nextTime = clamp(gesture.originalTime + delta, gesture.clipStart, gesture.clipEnd);
@@ -245,7 +246,7 @@ export default function Timeline() {
                   >
                     {!clip._lineSummary && clip.duration * pps >= 32 && <span className="trim-handle left" onPointerDown={(event) => { event.stopPropagation(); onClipPointerDown(event, clip, 'left'); }} onPointerMove={onClipPointerMove} onPointerUp={finishGesture} onPointerCancel={finishGesture} />}
                     {clip.duration * pps >= 58 && <span className="clip-label">{clip.props?.label || 'Clip'}</span>}
-                    {!clip._lineSummary && clip.keyframes?.map((frame) => <button key={frame.id} type="button" className="timeline-keyframe" aria-label={`Keyframe at ${formatTime(frame.time)}, zoom ${Number(frame.zoom || 1).toFixed(2)} times`} onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); event.stopPropagation(); useProjectStore.getState().updateKeyframe(clip.id, frame.id, { time: clamp(frame.time + (event.key === "ArrowRight" ? 0.1 : -0.1), clip.start, clip.start + clip.duration) }); } }} title={'Keyframe · ' + frame.time.toFixed(2) + 's · ' + Number(frame.zoom || 1).toFixed(2) + '×'} style={{ left: (((frame.time - clip.start) / Math.max(.001, clip.duration)) * 100) + '%' }} onPointerDown={(event) => onKeyframePointerDown(event, clip, frame)} onPointerMove={onClipPointerMove} onPointerUp={finishGesture} onPointerCancel={finishGesture} />)}
+                    {!clip._lineSummary && clip.keyframes?.map((frame) => <button key={frame.id} type="button" className="timeline-keyframe" aria-label={`Keyframe at ${formatTime(frame.time)}: position ${Math.round(frame.x??50)}, ${Math.round(frame.y??50)}, scale ${Math.round(frame.scale??100)} percent, rotation ${Math.round(frame.rotation??0)} degrees, opacity ${Math.round((frame.opacity??1)*100)} percent`} onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); event.stopPropagation(); useProjectStore.getState().updateKeyframe(clip.id, frame.id, { time: clamp(frame.time + (event.key === "ArrowRight" ? 0.1 : -0.1), clip.start, clip.start + clip.duration) }); } }} title={'Keyframe · ' + frame.time.toFixed(2) + 's · ' + (frame.easing || 'ease-in-out')} style={{ left: (((frame.time - clip.start) / Math.max(.001, clip.duration)) * 100) + '%' }} onPointerDown={(event) => onKeyframePointerDown(event, clip, frame)} onPointerMove={onClipPointerMove} onPointerUp={finishGesture} onPointerCancel={finishGesture} />)}
                     {!clip._lineSummary && clip.duration * pps >= 32 && <span className="trim-handle right" onPointerDown={(event) => { event.stopPropagation(); onClipPointerDown(event, clip, 'right'); }} onPointerMove={onClipPointerMove} onPointerUp={finishGesture} onPointerCancel={finishGesture} />}
                   </div>
                 ))}
