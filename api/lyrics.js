@@ -37,7 +37,10 @@ function parseTtml(ttml) {
       if (pending.trim() && pendingStart != null && pendingEnd != null && pendingEnd > pendingStart) words.push({ text: pending.trim(), start: pendingStart, end: pendingEnd, lineId });
       pending = ''; pendingStart = null; pendingEnd = null;
     };
+    let previousSpanEnd = 0;
     for (const span of spans) {
+      if (/\\s/.test(line[2].slice(previousSpanEnd, span.index))) flush();
+      previousSpanEnd = span.index + span[0].length;
       const spanAttrs = span[1] || '';
       const raw = decode(String(span[2] || '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ');
       const begin = spanAttrs.match(/(?:begin|start)=["']([^"']+)/i)?.[1];
