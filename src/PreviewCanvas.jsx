@@ -53,7 +53,7 @@ export default function PreviewCanvas({portrait=true,onTransform,audioRef}){
   gesture.current={mode,sx:event.clientX,sy:event.clientY,x,y,scale,rotation,w:rect.width,h:rect.height};
  };
  const move=event=>{
-  const g=gesture.current;if(!g||!event.currentTarget.hasPointerCapture?.(event.pointerId))return;
+  const g=gesture.current;if(!g||!(event.currentTarget.hasPointerCapture?.(event.pointerId)||event.target.hasPointerCapture?.(event.pointerId)))return;
   const dx=(event.clientX-g.sx)/Math.max(1,g.w)*100,dy=(event.clientY-g.sy)/Math.max(1,g.h)*100;
   if(g.mode==='move')patch({x:clamp(g.x+dx,-50,150),y:clamp(g.y+dy,-50,150)});
   if(g.mode==='scale')patch({scale:clamp(g.scale+dx*2,10,400)});
