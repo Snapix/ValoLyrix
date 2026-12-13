@@ -245,3 +245,22 @@ body{height:100%;overflow:hidden}
   .transport .play{width:40px;height:40px;min-width:40px;min-height:40px}
   .transport>div>span{font-size:7px}
 }
+
+/* Import status dialog: bounded, dismissible and scroll-safe */
+.import-dialog-backdrop{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:20px;background:rgba(5,5,9,.72);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.import-dialog{position:relative;width:min(100%,390px);max-height:min(80dvh,480px);overflow:auto;padding:28px 24px 22px;border:1px solid #393545;border-radius:15px;background:#17161f;color:#f4f1fa;box-shadow:0 24px 80px #0009;text-align:center}
+.import-dialog-close{position:absolute;top:8px;right:10px;width:36px;height:36px;border:0;border-radius:8px;background:transparent;color:#c9c4d4;font-size:26px;line-height:1;cursor:pointer}
+.import-dialog-indicator{width:42px;height:42px;margin:0 auto 13px;display:grid;place-items:center;border-radius:50%;background:#292337;color:#c4b5fd;font-size:23px;font-weight:700}
+.import-dialog-indicator.loading svg{width:22px;height:22px;animation:import-spin 1s linear infinite}
+.import-dialog-indicator.success{background:#183126;color:#9be0b4}
+.import-dialog-indicator.error{background:#382126;color:#ffb2b2}
+.import-dialog h2{margin:0 0 8px;font-size:17px}
+.import-dialog p{margin:0;color:#b8b4c2;font-size:12px;line-height:1.55;overflow-wrap:anywhere}
+.import-dialog-progress{height:3px;margin:20px 8px 0;overflow:hidden;border-radius:9px;background:#393545}
+.import-dialog-progress span{display:block;width:35%;height:100%;border-radius:9px;background:#a78bfa;animation:import-progress 1.25s ease-in-out infinite alternate}
+.import-dialog-actions{display:flex;justify-content:center;gap:9px;margin-top:20px}
+.import-dialog-actions button{min-width:92px;min-height:38px;padding:8px 14px;border:1px solid #5c4b79;border-radius:8px;background:#292337;color:#eee7ff;font-size:12px;cursor:pointer}
+.import-dialog-actions button+button{background:#22212a;border-color:#46424f;color:#ddd}
+@keyframes import-spin{to{transform:rotate(360deg)}}
+@keyframes import-progress{from{transform:translateX(-110%)}to{transform:translateX(210%)}}
+@media(max-width:560px){.import-dialog{width:min(100%,360px);padding:25px 19px 19px;border-radius:13px}.import-dialog-close{width:42px;height:42px}}
