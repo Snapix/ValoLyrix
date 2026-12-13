@@ -13,7 +13,7 @@ export default function PreviewCanvas({ portrait = true }) {
   const playhead = useProjectStore((s) => s.playhead);
   const playing = useProjectStore((s) => s.playing);
   const selectedClipId = useProjectStore((s) => s.selectedClipId);
-  const updateClipProps = useProjectStore((s) => s.updateClipProps);
+  const updateClipPropsLive = useProjectStore((s) => s.updateClipPropsLive);\n  const beginTransaction = useProjectStore((s) => s.beginTransaction);\n  const commitTransaction = useProjectStore((s) => s.commitTransaction);
   const width = portrait ? 1080 : 1920;
   const height = portrait ? 1920 : 1080;
   const clips = project.tracks.flatMap((track) => track.clips.map((clip) => ({ ...clip, trackType: track.type })));
@@ -90,7 +90,7 @@ export default function PreviewCanvas({ portrait = true }) {
     event.currentTarget.setPointerCapture(event.pointerId);
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     const rect = stageRef.current.getBoundingClientRect();
-    gesture.current = { id: selected.id, mode, sx: event.clientX, sy: event.clientY, x, y, scale, rotation, width: rect.width, height: rect.height, initialDistance: 0, initialAngle: 0 };
+    if (!gesture.current) beginTransaction();\n    gesture.current = { id: selected.id, mode, sx: event.clientX, sy: event.clientY, x, y, scale, rotation, width: rect.width, height: rect.height, initialDistance: 0, initialAngle: 0 };
   };
   const moveGesture = (event) => {
     const g = gesture.current;
@@ -101,7 +101,7 @@ export default function PreviewCanvas({ portrait = true }) {
       const distance = Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
       const angle = Math.atan2(points[1].y - points[0].y, points[1].x - points[0].x) * 180 / Math.PI;
       if (!g.initialDistance) { g.initialDistance = distance; g.initialAngle = angle; g.initialScale = g.scale; g.initialRotation = g.rotation; }
-      updateClipProps(g.id, { scale: clamp(g.initialScale * distance / Math.max(1, g.initialDistance), 10, 400), rotation: g.initialRotation + angle - g.initialAngle });
+      updateClipPropsLive(g.id, { scale: clamp(g.initialScale * distance / Math.max(1, g.initialDistance), 10, 400), rotation: g.initialRotation + angle - g.initialAngle });
       return;
     }
     const dx = (event.clientX - g.sx) / g.width * 100;
@@ -110,7 +110,7 @@ export default function PreviewCanvas({ portrait = true }) {
     if (g.mode === 'scale') updateClipProps(g.id, { scale: clamp(g.scale + dx * 2, 10, 400) });
     if (g.mode === 'rotate') updateClipProps(g.id, { rotation: g.rotation + dx * 3 });
   };
-  const endGesture = (event) => { pointers.current.delete(event.pointerId); if (!pointers.current.size) gesture.current = null; };
+  const endGesture = (event) => { pointers.current.delete(event.pointerId); if (!pointers.current.size) { gesture.current = null; commitTransaction(); } };
 
   return <div className="preview-canvas-stage" ref={stageRef} onPointerMove={moveGesture} onPointerUp={endGesture} onPointerCancel={endGesture}>
     <canvas ref={canvasRef} className="preview-render-canvas" aria-label="Video preview canvas" />
