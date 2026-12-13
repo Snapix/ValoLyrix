@@ -127,6 +127,7 @@ export const useProjectStore = create(
           ...textTracks,
           { id: 'track-media', type: 'media', name: 'Media', clips: media },
           ...audioTracks,
+          ...(cameraTrack ? [cameraTrack] : []),
         ] } };
       }),
       addAutoZoom: (lineId, config = {}) => {
