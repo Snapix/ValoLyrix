@@ -174,7 +174,7 @@ export const useProjectStore = create(
           if (clip) clip.props = { ...clip.props, ...patch };
         }
       }),
-      setZoom: (zoom) => set({ zoom: Math.max(0.25, Math.min(5, zoom)) }),
+      setZoom: (zoom) => set({ zoom: Math.max(0.02, Math.min(5, zoom)) }),
       setPlaying: (playing) => set({ playing }),
       selectClip: (selectedClipId) => set({ selectedClipId }),
 
