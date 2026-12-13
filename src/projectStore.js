@@ -64,9 +64,11 @@ const initialProject = {
   aspect: '9:16',
   fps: 30,
   tracks: [
-    { id: 'track-media', type: 'media', name: 'Media', clips: [makeClip('Background image', 1, 8, 'violet'), makeClip('B-roll', 11, 5, 'blue')] },
-    { id: 'track-lyrics', type: 'lyrics', name: 'Lyrics', clips: [makeClip('First lyric', 2, 2.2, 'purple'), makeClip('Second lyric', 4.6, 2.4, 'purple'), makeClip('Third lyric', 7.4, 2, 'purple')] },
-    { id: 'track-audio', type: 'audio', name: 'Audio', clips: [makeClip('Music track', 0, 18, 'green')] },
+    { id: 'track-media', type: 'media', name: 'Background', clips: [] },
+    { id: 'track-lyrics-1', type: 'lyrics', name: 'Lyrics', clips: [] },
+    { id: 'track-cutout', type: 'cutout', name: 'Cutout', clips: [] },
+    { id: 'track-camera', type: 'camera', name: 'Camera', clips: [] },
+    { id: 'track-audio', type: 'audio', name: 'Audio', clips: [] },
   ],
 };
 
@@ -256,7 +258,8 @@ export const useProjectStore = create(
       name: STORAGE_KEY,
       storage: createJSONStorage(() => indexedDbStorage),
       partialize: (state) => ({ project: state.project, playhead: state.playhead, zoom: state.zoom, past: state.past, future: state.future }),
-      version: 1,
+      version: 2,
+      migrate: (persisted) => ({ ...persisted, project: { ...initialProject, ...persisted?.project, tracks: (persisted?.project?.tracks || initialProject.tracks).filter((track) => !track.clips?.every((clip) => ['Background image', 'B-roll', 'First lyric', 'Second lyric', 'Third lyric', 'Music track'].includes(clip.props?.label))) } }),
     },
   ),
 );
