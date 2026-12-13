@@ -9,10 +9,7 @@ async function getClient() {
   })();
   return clientPromise;
 }
-function toSeconds(value) {
-  const n = Number(value || 0);
-  return n > 1000 ? n / 1000 : n;
-}
+function toSeconds(value) { return Number(value || 0) / 1000; }
 function normalise(lines) {
   const rows = Array.isArray(lines) ? lines : lines?.lyrics || lines?.lines || lines?.content || [];
   return rows.flatMap((line, index) => {
