@@ -45,7 +45,7 @@ export default function Timeline() {
   const compactLines = pps < 15;
   const visibleClips = useMemo(() => new Map(project.tracks.map((track) => {
     const visible = track.clips.filter((clip) => clip.start + clip.duration >= visibleStart && clip.start <= visibleEnd);
-    if (!compactLines || track.type !== 'lyrics') return [track.id, visible];
+    if (!compactLines || track.type !== 'lyrics' && track.type !== 'text') return [track.id, visible];
     const grouped = new Map();
     for (const clip of visible) {
       const key = clip.props?.lineId || clip.id;
