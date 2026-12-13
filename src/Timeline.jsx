@@ -73,7 +73,7 @@ export default function Timeline() {
 
   const onKeyframePointerDown = (event, clip, frame) => {
     event.stopPropagation(); event.preventDefault();
-    event.currentTarget.setPointerCapture(event.pointerId);
+    event.currentTarget.closest('.timeline-clip')?.setPointerCapture(event.pointerId);
     selectClip(clip.id); beginTransaction();
     gestureRef.current = { id: clip.id, mode: 'keyframe', keyframeId: frame.id, originalTime: frame.time, clipStart: clip.start, clipEnd: clip.start + clip.duration, frames: clip.keyframes || [], startX: event.clientX, pps };
   };
