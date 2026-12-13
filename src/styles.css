@@ -276,3 +276,13 @@ body{height:100%;overflow:hidden}
 .timeline-actions button[aria-label="Fit whole song to timeline"] span{min-width:0;font:700 8px 'DM Mono';letter-spacing:.3px}
 .timeline-editor .ruler{position:relative;overflow:hidden}
 .timeline-editor .ruler>span{transform:translateX(0);white-space:nowrap}
+
+/* Guided import summary and keyframe easing controls */
+.import-summary{grid-column:1/-1;width:min(100%,620px);margin:4px auto 0;padding:17px;border:1px solid #3a3547;border-radius:12px;background:#15151d;color:#eee}
+.import-summary h3{margin:0 0 7px;font-size:14px}.import-summary>p{font-size:11px;color:#b8b4c2;line-height:1.5}
+.import-summary>div{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0}
+.import-summary>div span{display:flex;flex-direction:column;gap:4px;padding:10px 6px;border:1px solid #302d3a;border-radius:7px;background:#1b1a23;text-align:center}
+.import-summary>div b{font-size:17px;color:#e4dcff}.import-summary>div small{font-size:9px;color:#9792a3}
+.import-summary>.preset-save{min-height:42px;margin-top:6px}
+.preset-row select.field{max-width:112px;min-width:92px;height:32px;padding:4px;font-size:9px}
+@media(max-width:560px){.import-summary{padding:13px}.import-summary>div b{font-size:15px}}
