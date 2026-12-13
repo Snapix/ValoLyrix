@@ -89,21 +89,59 @@ export const useProjectStore = create(
       setPlayhead: (playhead) => set({ playhead: Math.max(0, playhead) }),
       updateProjectSettings: (patch) => get().transact((project) => { Object.assign(project, patch); }),
       syncEditorLayers: (assets, lyrics) => set((state) => {
-        const media = assets.map((asset) => ({ id: asset.id, start: Number(asset.start || 0), duration: Math.max(0.05, Number(asset.end ?? 30) - Number(asset.start || 0)), props: { ...asset, label: asset.name, src: asset.url, mediaType: asset.type, x: Number(asset.x ?? 50), y: Number(asset.y ?? 50), scale: Number(asset.scale ?? 100), rotation: Number(asset.rotation ?? 0) }, keyframes: [] }));
-        const laneEnds = [];
-        const lanes = [];
-        const orderedWords = [...lyrics].sort((a, b) => Number(a.start || 0) - Number(b.start || 0));
-        for (const word of orderedWords) {
-          const start = Number(word.start || 0);
-          const end = Math.max(start + 0.05, Number(word.end || start + 0.25));
+        const backgrounds = assets.filter((asset) => asset.type !== 'subject').map((asset) => ({
+          id: asset.id, start: Number(asset.start || 0), duration: Math.max(0.05, Number(asset.end ?? 30) - Number(asset.start || 0)),
+          props: { ...asset, label: asset.name, src: asset.url, mediaType: asset.type === 'video' ? 'video' : 'image', x: Number(asset.x ?? 50), y: Number(asset.y ?? 50), scale: Number(asset.scale ?? 100), rotation: Number(asset.rotation ?? 0) }, keyframes: [],
+        }));
+        const cutouts = assets.filter((asset) => asset.type === 'subject').map((asset) => ({
+          id: asset.id, start: Number(asset.start || 0), duration: Math.max(0.05, Number(asset.end ?? 30) - Number(asset.start || 0)),
+          props: { ...asset, label: asset.name, src: asset.url, mediaType: 'subject', x: Number(asset.x ?? 50), y: Number(asset.y ?? 50), scale: Number(asset.scale ?? 100), rotation: Number(asset.rotation ?? 0) }, keyframes: [],
+        }));
+        const laneEnds = [], lanes = [];
+        for (const word of [...lyrics].sort((a, b) => Number(a.start || 0) - Number(b.start || 0))) {
+          const start = Number(word.start || 0), end = Math.max(start + 0.05, Number(word.end || start + 0.25));
           let lane = laneEnds.findIndex((lastEnd) => lastEnd <= start + 0.001);
           if (lane < 0) { lane = laneEnds.length; laneEnds.push(0); lanes.push([]); }
           laneEnds[lane] = Math.max(laneEnds[lane], end);
           lanes[lane].push({ id: word.id, start, duration: end - start, props: { ...word, label: word.text, mediaType: 'text', x: Number(word.x ?? 50), y: Number(word.y ?? 53), scale: Number(word.scale ?? 100), rotation: Number(word.rotation ?? 0) }, keyframes: [] });
         }
         const lyricTracks = lanes.map((clips, index) => ({ id: `track-lyrics-${index + 1}`, type: 'lyrics', name: lanes.length > 1 ? `Lyrics ${index + 1}` : 'Lyrics', clips }));
+        const cameraTrack = state.project.tracks.find((track) => track.type === 'camera') || { id: 'track-camera', type: 'camera', name: 'Camera', clips: [] };
         const audioTrack = state.project.tracks.find((track) => track.type === 'audio') || { id: 'track-audio', type: 'audio', name: 'Audio', clips: [] };
-        return { project: { ...state.project, tracks: [{ id: 'track-media', type: 'media', name: 'Media', clips: media }, ...lyricTracks, audioTrack] } };
+        return { project: { ...state.project, tracks: [
+          { id: 'track-media', type: 'media', name: 'Background', clips: backgrounds },
+          ...lyricTracks,
+          { id: 'track-cutout', type: 'cutout', name: 'Cutout', clips: cutouts },
+          cameraTrack, audioTrack,
+        ] } };
+      }),
+      addAutoZoom: (lineId, config = {}) => {
+        const words = get().project.tracks.filter((track) => track.type === 'lyrics').flatMap((track) => track.clips).filter((clip) => clip.props?.lineId === lineId).sort((a, b) => a.start - b.start);
+        if (!words.length) return null;
+        const start = words[0].start, end = Math.max(...words.map((clip) => clip.start + clip.duration));
+        const zoomOutTime = Math.min(Math.max(0.1, Number(config.zoomOutTime ?? 0.5)), Math.max(0.1, end - start));
+        const intensity = Math.max(1.05, Math.min(3, Number(config.intensity ?? 1.35)));
+        const keyframes = [
+          { id: makeId(), time: start, zoom: 1, x: Number(words[0].props?.x ?? 50), y: Number(words[0].props?.y ?? 53), easing: config.easing || 'ease-in-out' },
+          { id: makeId(), time: Math.min(end, start + 0.25), zoom: intensity, x: Number(words[0].props?.x ?? 50), y: Number(words[0].props?.y ?? 53), easing: config.easing || 'ease-in-out' },
+          { id: makeId(), time: Math.max(start, end - zoomOutTime), zoom: intensity, x: Number(words[0].props?.x ?? 50), y: Number(words[0].props?.y ?? 53), easing: config.easing || 'ease-in-out' },
+          { id: makeId(), time: end, zoom: 1, x: 50, y: 50, easing: config.easing || 'ease-in-out' },
+        ];
+        const id = makeId();
+        get().transact((project) => {
+          let track = project.tracks.find((item) => item.type === 'camera');
+          if (!track) { track = { id: 'track-camera', type: 'camera', name: 'Camera', clips: [] }; project.tracks.push(track); }
+          track.clips = track.clips.filter((clip) => clip.props?.lineId !== lineId);
+          track.clips.push({ id, start, duration: end - start, props: { label: 'Auto zoom · ' + lineId, lineId, intensity, easing: config.easing || 'ease-in-out', zoomOutTime }, keyframes });
+        });
+        set({ selectedClipId: id });
+        return id;
+      },
+      updateKeyframe: (clipId, keyframeId, patch) => get().transact((project) => {
+        for (const track of project.tracks) {
+          const clip = track.clips.find((item) => item.id === clipId);
+          if (clip) clip.keyframes = (clip.keyframes || []).map((frame) => frame.id === keyframeId ? { ...frame, ...patch } : frame).sort((a, b) => a.time - b.time);
+        }
       }),
       updateClipPropsLive: (clipId, patch) => set((state) => ({ project: { ...state.project, tracks: state.project.tracks.map((track) => ({ ...track, clips: track.clips.map((clip) => clip.id === clipId ? { ...clip, props: { ...clip.props, ...patch } } : clip) })) } })),
       patchLyricStyles: (clipIds, patch) => get().transact((project) => {
