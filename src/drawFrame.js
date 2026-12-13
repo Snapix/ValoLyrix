@@ -19,7 +19,7 @@ export function drawFrame(ctx,project,time,width,height,cache=new Map()){
    if(time<clip.start||time>=clip.start+clip.duration)continue;
    const p=clip.props||{},isText=track.type==='lyrics'||track.type==='text'||p.mediaType==='text';
    if(p.visible===false)continue;
-   const tr=transformAt(clip,time),transition=transitionAt(clip,time),elapsed=time-clip.start;
+   const tr=transformAt(clip,time);if(track.type==='person'&&clip.linkedTo){const parent=project.tracks.flatMap(t=>t.clips).find(c=>c.id===clip.linkedTo);if(parent)Object.assign(tr,transformAt(parent,time))}const transition=transitionAt(clip,time),elapsed=time-clip.start;
    let alpha=clamp(Number(tr.opacity??1),0,1),dx=0,dy=0,scale=Number(tr.scale??100)/100;
    if(transition.type==='crossfade')alpha*=transition.progress;
    if(transition.type==='slide')dx=(1-transition.progress)*width*.18;
@@ -37,7 +37,7 @@ export function drawFrame(ctx,project,time,width,height,cache=new Map()){
    if(isText){
     const original=String(p.text||p.label||'');if(!original){ctx.restore();continue}
     const progress=clamp(elapsed/Math.max(.001,clip.duration),0,1),mode=p.highlightMode||'karaoke';
-    const text=mode==='typewriter'?original.slice(0,Math.max(1,Math.ceil(original.length*progress))):original;
+    const text=mode==='typewriter'?original.slice(0,Math.max(1,Math.ceil(original.length*progress))):original;if(mode==='pop-in'&&progress<.2)alpha*=clamp(progress/.2,0,1);if(mode==='fade')alpha*=clamp(progress/.2,0,1);ctx.globalAlpha=alpha;
     const fontSize=Math.max(18,Number(p.size||54)*2*scale);
     ctx.translate(x,y);ctx.rotate(rotation);ctx.font=String(p.weight||800)+' '+fontSize+'px "'+(p.font||'Inter')+'"';ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';
     const measured=ctx.measureText(text).width,pad=['glass','blur','translucent'].includes(p.style)?34:0,boxW=Math.min(width*.95,measured+pad*2),boxH=Math.max(42,fontSize*1.1)+(pad?24:0),radius=Math.min(26,boxH*.22);
