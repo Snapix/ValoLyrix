@@ -39,8 +39,8 @@ export default function Timeline() {
   const selected = allClips.find((clip) => clip.id === selectedClipId);
   const maxTime = allClips.reduce((max, clip) => Math.max(max, clip.start + clip.duration + 5), Math.max(30, playhead + 10));
   const totalWidth = Math.max(viewport.width || 900, maxTime * pps);
-  const visibleStart = Math.max(0, viewport.left / pps - 1);
-  const visibleEnd = (viewport.left + viewport.width) / pps + 1;
+  const visibleStart = Math.max(0, viewport.left / pps);
+  const visibleEnd = (viewport.left + viewport.width) / pps;
   const rulerStep = useMemo(() => { const raw = 72 / pps; const power = Math.pow(10, Math.floor(Math.log10(Math.max(raw, 0.001)))); const normalized = raw / power; return (normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10) * power; }, [pps]);
   const compactLines = pps < 15;
   const visibleClips = useMemo(() => new Map(project.tracks.map((track) => {
