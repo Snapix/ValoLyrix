@@ -121,12 +121,15 @@ export const useProjectStore = create(
         const start = words[0].start, end = Math.max(...words.map((clip) => clip.start + clip.duration));
         const zoomOutTime = Math.min(Math.max(0.1, Number(config.zoomOutTime ?? 0.5)), Math.max(0.1, end - start));
         const intensity = Math.max(1.05, Math.min(3, Number(config.intensity ?? 1.35)));
-        const keyframes = [
-          { id: makeId(), time: start, zoom: 1, x: Number(words[0].props?.x ?? 50), y: Number(words[0].props?.y ?? 53), easing: config.easing || 'ease-in-out' },
-          { id: makeId(), time: Math.min(end, start + 0.25), zoom: intensity, x: Number(words[0].props?.x ?? 50), y: Number(words[0].props?.y ?? 53), easing: config.easing || 'ease-in-out' },
-          { id: makeId(), time: Math.max(start, end - zoomOutTime), zoom: intensity, x: Number(words[0].props?.x ?? 50), y: Number(words[0].props?.y ?? 53), easing: config.easing || 'ease-in-out' },
-          { id: makeId(), time: end, zoom: 1, x: 50, y: 50, easing: config.easing || 'ease-in-out' },
-        ];
+        const focusX = Number(words[0].props?.x ?? 50), focusY = Number(words[0].props?.y ?? 53);
+        const easing = config.easing || 'ease-in-out';
+        const duration = end - start;
+        const zoomInAt = start + Math.min(0.25, duration * 0.3);
+        const zoomOutAt = Math.max(zoomInAt, end - Math.min(zoomOutTime, duration * 0.6));
+        const frame = (time, zoom) => ({ id: makeId(), time, zoom, x: focusX, y: focusY, easing });
+        const keyframes = duration < 0.4
+          ? [frame(start, 1), frame(start + duration * 0.5, intensity), frame(end, 1)]
+          : [frame(start, 1), frame(zoomInAt, intensity), frame(zoomOutAt, intensity), frame(end, 1)];
         const id = makeId();
         get().transact((project) => {
           let track = project.tracks.find((item) => item.type === 'camera');
