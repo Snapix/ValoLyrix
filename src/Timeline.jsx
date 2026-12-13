@@ -1,264 +1,55 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Plus, ZoomIn, ZoomOut, Scissors, Trash2, Undo2, Redo2, Layers3 } from 'lucide-react';
-import { useProjectStore } from './projectStore';
-
-const BASE_PPS = 42;
-const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
-const formatTime = (seconds) => {
-  const safe = Math.max(0, seconds);
-  return `${String(Math.floor(safe / 60)).padStart(2, '0')}:${String(Math.floor(safe % 60)).padStart(2, '0')}.${String(Math.floor((safe % 1) * 10))}`;
-};
-
-export default function Timeline() {
-  const project = useProjectStore((s) => s.project);
-  const playhead = useProjectStore((s) => s.playhead);
-  const zoom = useProjectStore((s) => s.zoom);
-  const selectedClipId = useProjectStore((s) => s.selectedClipId);
-  const setPlayhead = useProjectStore((s) => s.setPlayhead);
-  const setZoom = useProjectStore((s) => s.setZoom);
-  const selectClip = useProjectStore((s) => s.selectClip);
-  const updateClip = useProjectStore((s) => s.updateClip);
-  const updateClipLive = useProjectStore((s) => s.updateClipLive);
-  const beginTransaction = useProjectStore((s) => s.beginTransaction);
-  const commitTransaction = useProjectStore((s) => s.commitTransaction);
-  const deleteClip = useProjectStore((s) => s.deleteClip);
-  const splitClip = useProjectStore((s) => s.splitClip);
-  const undo = useProjectStore((s) => s.undo);
-  const redo = useProjectStore((s) => s.redo);
-  const past = useProjectStore((s) => s.past);
-  const future = useProjectStore((s) => s.future);
-
-  const scrollRef = useRef(null);
-  const previousLyricCount = useRef(0);
-  const gestureRef = useRef(null);
-  const pointersRef = useRef(new Map());
-  const pinchRef = useRef(null);
-  const [viewport, setViewport] = useState({ left: 0, width: 900 });
-  const pps = BASE_PPS * zoom;
-  const allClips = useMemo(() => project.tracks.flatMap((track) => track.clips.map((clip) => ({ ...clip, trackId: track.id }))), [project]);
-  const selected = allClips.find((clip) => clip.id === selectedClipId);
-  const maxTime = allClips.reduce((max, clip) => Math.max(max, clip.start + clip.duration + 5), Math.max(30, playhead + 10));
-  const totalWidth = Math.max(viewport.width || 900, maxTime * pps);
-  const visibleStart = Math.max(0, viewport.left / pps);
-  const visibleEnd = (viewport.left + viewport.width) / pps;
-  const rulerStep = useMemo(() => { const raw = 72 / pps; const power = Math.pow(10, Math.floor(Math.log10(Math.max(raw, 0.001)))); const normalized = raw / power; return (normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10) * power; }, [pps]);
-  const compactLines = pps < 34;
-  const visibleClips = useMemo(() => new Map(project.tracks.map((track) => {
-    const visible = track.clips.filter((clip) => clip.start + clip.duration >= visibleStart && clip.start <= visibleEnd);
-    if (!compactLines || track.type !== 'lyrics' && track.type !== 'text') return [track.id, visible];
-    const grouped = new Map();
-    for (const clip of visible) {
-      const key = clip.props?.lineId || clip.id;
-      const group = grouped.get(key) || [];
-      group.push(clip); grouped.set(key, group);
-    }
-    return [track.id, [...grouped.values()].map((words) => {
-      if (words.length === 1) return words[0];
-      const start = Math.min(...words.map((word) => word.start));
-      const end = Math.max(...words.map((word) => word.start + word.duration));
-      return { ...words[0], id: words[0].id, start, duration: end - start, _lineSummary: true, _wordIds: words.map((word) => word.id), props: { ...words[0].props, label: words.map((word) => word.props?.label || '').filter(Boolean).join(' ') } };
-    })];
-  })), [project, visibleStart, visibleEnd, compactLines]);
-  useEffect(() => {
-    const node = scrollRef.current;
-    if (!node) return;
-    const update = () => setViewport({ left: node.scrollLeft, width: node.clientWidth || 900 });
-    update();
-    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null;
-    observer?.observe(node);
-    return () => observer?.disconnect();
-  }, []);
-
-  // On first lyric arrival, position the timeline at the first line.
-  useEffect(() => {
-    const lyricClips = project.tracks.filter((track) => track.type === 'lyrics' || track.type === 'text').flatMap((track) => track.clips);
-    if (lyricClips.length && previousLyricCount.current === 0) {
-      const first = lyricClips.reduce((a, b) => a.start <= b.start ? a : b);
-      setPlayhead(first.start);
-      requestAnimationFrame(() => {
-        const node = scrollRef.current;
-        if (node) { node.scrollLeft = Math.max(0, first.start * pps - 24); setViewport({ left: node.scrollLeft, width: node.clientWidth || 900 }); }
-      });
-    }
-    previousLyricCount.current = lyricClips.length;
-  }, [project.tracks, pps, setPlayhead]);
-
-  // Keep the playhead in view without constantly recentering a user-controlled scroll.
-  useEffect(() => {
-    const node = scrollRef.current;
-    if (!node || !node.clientWidth) return;
-    const x = playhead * pps;
-    const left = node.scrollLeft, right = left + node.clientWidth;
-    const margin = Math.min(72, node.clientWidth * 0.12);
-    if (x < left + margin) node.scrollLeft = Math.max(0, x - margin);
-    else if (x > right - margin) node.scrollLeft = x - node.clientWidth + margin;
-  }, [playhead, pps]);
-
-  const seekFromPointer = useCallback((event) => {
-    const bounds = event.currentTarget.getBoundingClientRect();
-    const x = event.clientX - bounds.left + (scrollRef.current?.scrollLeft || 0);
-    setPlayhead(Math.max(0, x / pps));
-  }, [pps, setPlayhead]);
-
-  const onClipPointerDown = (event, clip, mode) => {
-    if (clip._lineSummary) { event.stopPropagation(); selectClip(clip.id); return; }
-    event.stopPropagation();
-    const clipElement = event.currentTarget.closest('.timeline-clip') || event.currentTarget;
-    clipElement.setPointerCapture(event.pointerId);
-    selectClip(clip.id);
-    beginTransaction();
-    gestureRef.current = { id: clip.id, mode, startX: event.clientX, originalStart: clip.start, originalDuration: clip.duration, pps };
-  };
-
-  const onClipPointerMove = (event) => {
-    const gesture = gestureRef.current;
-    const clipElement = event.currentTarget.closest('.timeline-clip') || event.currentTarget;
-    if (!gesture || !clipElement.hasPointerCapture(event.pointerId)) return;
-    const delta = (event.clientX - gesture.startX) / gesture.pps;
-    if (gesture.mode === 'keyframe') {
-      const nextTime = clamp(gesture.originalTime + delta, gesture.clipStart, gesture.clipEnd);
-      updateClipLive(gesture.id, { keyframes: gesture.frames.map((frame) => frame.id === gesture.keyframeId ? { ...frame, time: nextTime } : frame).sort((a, b) => a.time - b.time) });
-    } else if (gesture.mode === 'move') {
-      updateClipLive(gesture.id, { start: Math.max(0, gesture.originalStart + delta) });
-    } else if (gesture.mode === 'left') {
-      const nextStart = clamp(gesture.originalStart + delta, 0, gesture.originalStart + gesture.originalDuration - 0.15);
-      updateClipLive(gesture.id, { start: nextStart, duration: gesture.originalDuration + gesture.originalStart - nextStart });
-    } else {
-      updateClipLive(gesture.id, { duration: Math.max(0.15, gesture.originalDuration + delta) });
-    }
-  };
-
-  const onKeyframePointerDown = (event, clip, frame) => {
-    event.stopPropagation(); event.preventDefault();
-    event.currentTarget.closest('.timeline-clip')?.setPointerCapture(event.pointerId);
-    selectClip(clip.id); beginTransaction();
-    gestureRef.current = { id: clip.id, mode: 'keyframe', keyframeId: frame.id, originalTime: frame.time, clipStart: clip.start, clipEnd: clip.start + clip.duration, frames: clip.keyframes || [], startX: event.clientX, pps };
-  };
-
-  const finishGesture = (event) => {
-    if (!gestureRef.current) return;
-    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-    commitTransaction();
-    gestureRef.current = null;
-  };
-
-  useEffect(() => {
-    const onKeyDown = (event) => {
-      const target = event.target;
-      if (target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || (target.tagName === 'BUTTON' && !target.classList.contains('timeline-keyframe')))) return;
-      if (event.code === 'Space') {
-        event.preventDefault();
-        useProjectStore.getState().setPlaying(!useProjectStore.getState().playing);
-        window.dispatchEvent(new CustomEvent('valolyrix:toggle-playback'));
-      } else if (event.key.toLowerCase() === 's' && selectedClipId) {
-        event.preventDefault();
-        splitClip(selectedClipId, playhead);
-      } else if ((event.key === 'Delete' || event.key === 'Backspace') && selectedClipId) {
-        event.preventDefault();
-        deleteClip(selectedClipId);
-      } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
-        event.preventDefault();
-        if (event.shiftKey) redo(); else undo();
-      } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') {
-        event.preventDefault();
-        redo();
-      } else if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && selectedClipId) {
-        const clip = useProjectStore.getState().project.tracks.flatMap((track) => track.clips).find((item) => item.id === selectedClipId);
-        if (clip) {
-          event.preventDefault();
-          const delta = event.key === 'ArrowRight' ? 0.1 : -0.1;
-          if (event.shiftKey) updateClip(clip.id, { duration: Math.max(0.15, clip.duration + delta) });
-          else updateClip(clip.id, { start: Math.max(0, clip.start + delta) });
-        }
-      } else if (event.key === 'Escape' && gestureRef.current) {
-        useProjectStore.getState().cancelTransaction();
-        gestureRef.current = null;
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedClipId, playhead, splitClip, deleteClip, undo, redo, updateClip]);
-
-  const onPointerDownViewport = (event) => {
-    pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    if (pointersRef.current.size === 2) {
-      const points = [...pointersRef.current.values()];
-      pinchRef.current = { distance: Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y), zoom };
-    }
-  };
-  const onPointerMoveViewport = (event) => {
-    if (!pointersRef.current.has(event.pointerId)) return;
-    pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    if (pointersRef.current.size === 2 && pinchRef.current) {
-      const points = [...pointersRef.current.values()];
-      const distance = Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
-      if (pinchRef.current.distance > 0) setZoom(pinchRef.current.zoom * distance / pinchRef.current.distance);
-    }
-  };
-  const onPointerUpViewport = (event) => {
-    pointersRef.current.delete(event.pointerId);
-    if (pointersRef.current.size < 2) pinchRef.current = null;
-  };
-
-  return (
-    <section className="timeline timeline-editor" aria-label="Project timeline">
-      <div className="timelinehead">
-        <b><Layers3 /> TIMELINE <small>{project.tracks.length} tracks · {allClips.length} clips</small></b>
-        <div className="timeline-actions">
-          <button type="button" aria-label="Undo timeline edit" title="Undo (Ctrl+Z)" disabled={!past.length} onClick={undo}><Undo2 /></button>
-          <button type="button" aria-label="Redo timeline edit" title="Redo (Ctrl+Shift+Z)" disabled={!future.length} onClick={redo}><Redo2 /></button>
-          <button type="button" aria-label="Split selected clip" title="Split selected clip (S)" disabled={!selected || playhead <= selected.start || playhead >= selected.start + selected.duration} onClick={() => selected && splitClip(selected.id, playhead)}><Scissors /></button>
-          <button type="button" aria-label="Delete selected clip" title="Delete selected clip" disabled={!selected} onClick={() => selected && deleteClip(selected.id)}><Trash2 /></button>
-          <button type="button" aria-label="Zoom timeline out" title="Zoom out" onClick={() => setZoom(zoom / 1.2)}><ZoomOut /></button>
-          <button type="button" aria-label="Fit whole song to timeline" title="Fit whole song" onClick={() => { const node = scrollRef.current; if (node) { const fit = clamp((node.clientWidth - 24) / (maxTime * BASE_PPS), 0.02, 5); setZoom(fit); node.scrollLeft = 0; } }}><span>FIT</span></button>
-          <span>{Math.round(zoom * 100)}%</span>
-          <button type="button" aria-label="Zoom timeline in" title="Zoom in" onClick={() => setZoom(zoom * 1.2)}><ZoomIn /></button>
-          
-        </div>
-      </div>
-      <div className="timelinebody timeline-editor-body">
-        <div className="tracknames">
-          <div className="rulerlabel">TRACKS</div>
-          {project.tracks.map((track) => <label key={track.id}><span className={`track-type-dot ${track.type}`} />{track.name || track.type}</label>)}
-        </div>
-        <div className="trackscroll timeline-viewport" ref={scrollRef} onScroll={(event) => setViewport({ left: event.currentTarget.scrollLeft, width: event.currentTarget.clientWidth || 900 })} onPointerDown={onPointerDownViewport} onPointerMove={onPointerMoveViewport} onPointerUp={onPointerUpViewport} onPointerCancel={onPointerUpViewport}>
-          <div className="trackcontent timeline-content" style={{ width: totalWidth, minHeight: 25 + project.tracks.length * 32 }}>
-            <div className="ruler" role="slider" tabIndex={0} aria-label="Timeline playhead" aria-valuemin={0} aria-valuemax={Math.ceil(maxTime)} aria-valuenow={Math.round(playhead)} onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); setPlayhead(Math.max(0, playhead + (event.key === "ArrowRight" ? 0.1 : -0.1))); } }} onClick={seekFromPointer}>
-              {Array.from({ length: Math.ceil(maxTime / rulerStep) + 1 }, (_, index) => <span key={index} style={{ left: index * rulerStep * pps }}>{formatTime(index * rulerStep)}</span>)}
-            </div>
-            {allClips.length === 0 && <div className="timeline-empty" role="status"><b>Timeline is empty</b><span>Import audio, add images, or upload lyrics to start building your video.</span></div>}
-            {project.tracks.map((track) => (
-              <div className="lane timeline-lane" key={track.id}>
-                {(visibleClips.get(track.id) || []).map((clip) => (
-                  <div
-                    key={clip.id}
-                    className={`timeline-clip ${selectedClipId === clip.id ? 'selected' : ''} ${clip._lineSummary ? 'timeline-line-summary' : ''} ${clip.duration * pps < 4 ? 'timeline-clip-tiny' : ''} ${clip.duration * pps < 58 ? 'timeline-clip-no-label' : ''}`}
-                    style={{ left: clip.start * pps, width: Math.max(0.75, clip.duration * pps), minWidth: 0, '--clip-tint': clip.props?.color === 'green' ? '#315e4e' : clip.props?.color === 'blue' ? '#344c70' : '#49365f', '--clip-px': clip.duration * pps + 'px' }}
-                    onPointerDown={(event) => onClipPointerDown(event, clip, 'move')}
-                    onPointerMove={onClipPointerMove}
-                    onPointerUp={finishGesture}
-                    onPointerCancel={finishGesture}
-                    onClick={() => selectClip(clip.id)}
-                    onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); selectClip(clip.id); } if ((event.key === 'Delete' || event.key === 'Backspace') && clip.id === selectedClipId) { event.preventDefault(); deleteClip(clip.id); } }}
-                    role="button" tabIndex={0}
-                    aria-label={`${track.name || track.type}: ${clip.props?.label || 'clip'}, starts at ${formatTime(clip.start)}`}
-                    title={`${clip.props?.label || 'Clip'} · ${clip.start.toFixed(2)}s · ${clip.duration.toFixed(2)}s`}
-                  >
-                    {!clip._lineSummary && clip.duration * pps >= 32 && <span className="trim-handle left" onPointerDown={(event) => { event.stopPropagation(); onClipPointerDown(event, clip, 'left'); }} onPointerMove={onClipPointerMove} onPointerUp={finishGesture} onPointerCancel={finishGesture} />}
-                    {clip.duration * pps >= 58 && <span className="clip-label">{clip.props?.label || 'Clip'}</span>}
-                    {!clip._lineSummary && clip.keyframes?.map((frame) => <button key={frame.id} type="button" className="timeline-keyframe" aria-label={`Keyframe at ${formatTime(frame.time)}: position ${Math.round(frame.x??50)}, ${Math.round(frame.y??50)}, scale ${Math.round(frame.scale??100)} percent, rotation ${Math.round(frame.rotation??0)} degrees, opacity ${Math.round((frame.opacity??1)*100)} percent`} onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); event.stopPropagation(); useProjectStore.getState().updateKeyframe(clip.id, frame.id, { time: clamp(frame.time + (event.key === "ArrowRight" ? 0.1 : -0.1), clip.start, clip.start + clip.duration) }); } }} title={'Keyframe · ' + frame.time.toFixed(2) + 's · ' + (frame.easing || 'ease-in-out')} style={{ left: (((frame.time - clip.start) / Math.max(.001, clip.duration)) * 100) + '%' }} onPointerDown={(event) => onKeyframePointerDown(event, clip, frame)} onPointerMove={onClipPointerMove} onPointerUp={finishGesture} onPointerCancel={finishGesture} />)}
-                    {!clip._lineSummary && clip.duration * pps >= 32 && <span className="trim-handle right" onPointerDown={(event) => { event.stopPropagation(); onClipPointerDown(event, clip, 'right'); }} onPointerMove={onClipPointerMove} onPointerUp={finishGesture} onPointerCancel={finishGesture} />}
-                  </div>
-                ))}
-              </div>
-            ))}
-            <div className="timeline-playhead" style={{ left: playhead * pps }} onPointerDown={(event) => { event.stopPropagation(); event.currentTarget.setPointerCapture(event.pointerId); }} onPointerMove={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) { const rect = scrollRef.current?.getBoundingClientRect(); if (rect) setPlayhead(Math.max(0, (event.clientX - rect.left + scrollRef.current.scrollLeft) / pps)); } }} onPointerUp={(event) => event.currentTarget.releasePointerCapture(event.pointerId)}>
-              <span />
-            </div>
-          </div>
-        </div>
-      </div>
-      <footer><span>Drag to move · edge handles to trim · S split · Delete remove · pinch to zoom</span><span>{formatTime(playhead)} / {formatTime(maxTime)}</span></footer>
-    </section>
-  );
+import React,{useCallback,useEffect,useMemo,useRef,useState}from'react';
+import{Layers3,Undo2,Redo2,Scissors,Trash2,ZoomIn,ZoomOut}from'lucide-react';
+import{useProjectStore}from'./projectStore';
+import{nearestFreeStart,pointerToTime,snapTime,timeToPixels,placeExternalDrop}from'./timelineRules';
+const BASE_PPS=42,TRACK_HEIGHT=38,RULER_HEIGHT=26,clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
+const fmt=n=>{n=Math.max(0,n);return String(Math.floor(n/60)).padStart(2,'0')+':'+String(Math.floor(n%60)).padStart(2,'0')+'.'+Math.floor(n%1*10)};
+const clipEnd=c=>c.start+c.duration;
+const tracksOf=p=>p.tracks.filter(t=>['person','text','media','audio'].includes(t.type));
+export default function Timeline({onExternalDrop}){
+ const project=useProjectStore(s=>s.project),playhead=useProjectStore(s=>s.playhead),zoom=useProjectStore(s=>s.zoom),playing=useProjectStore(s=>s.playing),selectedId=useProjectStore(s=>s.selectedClipId);
+ const setPlayhead=useProjectStore(s=>s.setPlayhead),setZoom=useProjectStore(s=>s.setZoom),selectClip=useProjectStore(s=>s.selectClip),updateClipLive=useProjectStore(s=>s.updateClipLive),begin=useProjectStore(s=>s.beginTransaction),commit=useProjectStore(s=>s.commitTransaction),cancel=useProjectStore(s=>s.cancelTransaction),deleteClip=useProjectStore(s=>s.deleteClip),splitClip=useProjectStore(s=>s.splitClip),undo=useProjectStore(s=>s.undo),redo=useProjectStore(s=>s.redo),past=useProjectStore(s=>s.past),future=useProjectStore(s=>s.future);
+ const scrollRef=useRef(null),labelsRef=useRef(null),gesture=useRef(null),raf=useRef(0),pending=useRef(null),manualScroll=useRef(false),lastPlayhead=useRef(playhead),[view,setView]=useState({left:0,width:900}),[dragType,setDragType]=useState('');
+ const tracks=useMemo(()=>tracksOf(project),[project]),all=useMemo(()=>tracks.flatMap(t=>t.clips.map(c=>({...c,trackId:t.id,trackType:t.type}))),[tracks]);
+ const maxTime=Math.max(10,...all.map(clipEnd),playhead+3),pps=BASE_PPS*zoom,totalWidth=Math.max(view.width,maxTime*pps+48),visibleStart=Math.max(0,view.left/pps),visibleEnd=(view.left+view.width)/pps;
+ const selected=all.find(c=>c.id===selectedId);
+ const step=useMemo(()=>{const raw=80/pps,p=Math.pow(10,Math.floor(Math.log10(Math.max(raw,.001)))),n=raw/p;return(n<=1?1:n<=2?2:n<=5?5:10)*p},[pps]);
+ const updateView=useCallback(()=>{const node=scrollRef.current;if(node)setView({left:node.scrollLeft,width:node.clientWidth||900})},[]);
+ useEffect(()=>{updateView();const node=scrollRef.current;if(!node)return;const ro=new ResizeObserver(updateView);ro.observe(node);return()=>ro.disconnect()},[updateView]);
+ useEffect(()=>{const node=scrollRef.current;if(!node)return;const x=playhead*pps;if(playing&&!manualScroll.current){const right=node.scrollLeft+node.clientWidth;if(x>right-48)node.scrollLeft=x-node.clientWidth+90;else if(x<node.scrollLeft+20)node.scrollLeft=Math.max(0,x-90)}lastPlayhead.current=playhead},[playhead,pps,playing]);
+ const changeZoom=next=>{const node=scrollRef.current;if(!node)return;const anchor=playhead*pps,screenX=anchor-node.scrollLeft;const nextZoom=clamp(next,.02,5);setZoom(nextZoom);requestAnimationFrame(()=>{const target=playhead*BASE_PPS*nextZoom-screenX;node.scrollLeft=Math.max(0,target);updateView()})};
+ const fit=()=>{const node=scrollRef.current;if(!node)return;const next=clamp((node.clientWidth-30)/(maxTime*BASE_PPS),.02,5);setZoom(next);requestAnimationFrame(()=>{node.scrollLeft=0;updateView()})};
+ const timeAt=(event)=>{const node=scrollRef.current,rect=node.getBoundingClientRect();return pointerToTime(event.clientX,rect.left,node.scrollLeft,pps)};
+ const candidates=useMemo(()=>[playhead,...all.flatMap(c=>[c.start,clipEnd(c)]),...tracks.filter(t=>t.type==='text').flatMap(t=>t.clips.map(c=>c.start))],[playhead,all,tracks]);
+ const resolveStart=(track,clip,desired,alt=false)=>{const snapped=snapTime(desired,candidates,pps,7,alt);return nearestFreeStart(track.clips,snapped,clip.duration,clip.id,Number(clip.transitionIn?.duration||0))};
+ const scheduleUpdate=(g,patch)=>{pending.current={id:g.id,patch};if(raf.current)return;raf.current=requestAnimationFrame(()=>{raf.current=0;const p=pending.current;pending.current=null;if(p)updateClipLive(p.id,p.patch)})};
+ const startGesture=(event,clip,mode='move')=>{event.preventDefault();event.stopPropagation();const node=event.currentTarget.closest('.timeline-clip');node.setPointerCapture(event.pointerId);selectClip(clip.id);begin();gesture.current={id:clip.id,trackId:clip.trackId,mode,pointerId:event.pointerId,startX:event.clientX,originalStart:clip.start,originalDuration:clip.duration,pps,alt:event.altKey,trackClips:tracks.find(t=>t.id===clip.trackId)?.clips||[],clip};};
+ const moveGesture=event=>{const g=gesture.current;if(!g||g.pointerId!==event.pointerId)return;const delta=(event.clientX-g.startX)/g.pps;let start=g.originalStart,duration=g.originalDuration;if(g.mode==='move')start=Math.max(0,g.originalStart+delta);else if(g.mode==='left'){start=clamp(g.originalStart+delta,0,g.originalStart+g.originalDuration-.15);duration=g.originalDuration+g.originalStart-start}else duration=Math.max(.15,g.originalDuration+delta);if(g.mode==='move'||g.mode==='left')start=resolveStart(tracks.find(t=>t.id===g.trackId),g.clip,start,event.altKey);scheduleUpdate(g,{start,duration})};
+ const endGesture=event=>{const g=gesture.current;if(!g||g.pointerId!==event.pointerId)return;if(raf.current){cancelAnimationFrame(raf.current);raf.current=0}if(pending.current){updateClipLive(pending.current.id,pending.current.patch);pending.current=null}const node=event.currentTarget.closest('.timeline-clip');if(node?.hasPointerCapture(event.pointerId))node.releasePointerCapture(event.pointerId);commit();gesture.current=null};
+ const seek=event=>setPlayhead(timeAt(event));
+ const drop=async(event,track)=>{event.preventDefault();event.stopPropagation();setDragType('');const files=[...event.dataTransfer.files];if(files.length){for(const file of files){const type=track.type==='media'?'image/':track.type==='audio'?'audio/':null;if(!type||!file.type.startsWith(type)){continue}await onExternalDrop?.(file,timeAt(event),track.type)}return}const payload=event.dataTransfer.getData('application/x-valolyrix-clip');if(!payload)return;try{const data=JSON.parse(payload);if(data.type!==track.type)return;const clip=track.clips.find(c=>c.id===data.id);if(!clip)return;const desired=Math.max(0,timeAt(event)-Number(data.offset||0));const start=resolveStart(track,clip,desired,event.altKey);begin();updateClipLive(clip.id,{start});commit()}catch(error){console.warn('Invalid timeline drag payload',error)}};
+ const onDragOver=(event,track)=>{const hasFiles=event.dataTransfer.types.includes('Files');if(hasFiles&&(track.type==='media'||track.type==='audio')){event.preventDefault();event.dataTransfer.dropEffect='copy';setDragType(track.id)}else if(event.dataTransfer.types.includes('application/x-valolyrix-clip')){event.preventDefault();event.dataTransfer.dropEffect='move';setDragType(track.id)}};
+ const rippleDelete=()=>{if(!selected)return;const track=tracks.find(t=>t.id===selected.trackId);if(!track)return;const end=clipEnd(selected);begin();deleteClip(selected.id);for(const c of track.clips)if(c.start>=end)updateClipLive(c.id,{start:Math.max(0,c.start-selected.duration)});commit()};
+ useEffect(()=>{const key=e=>{if(e.target instanceof HTMLElement&&(['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)||e.target.isContentEditable))return;if(e.code==='Space'){e.preventDefault();useProjectStore.getState().setPlaying(!useProjectStore.getState().playing);window.dispatchEvent(new CustomEvent('valolyrix:toggle-playback'))}else if(e.key.toLowerCase()==='s'&&selected){e.preventDefault();splitClip(selected.id,playhead)}else if((e.key==='Delete'||e.key==='Backspace')&&selected){e.preventDefault();deleteClip(selected.id)}else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?redo():undo()}};window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key)},[selected,playhead,splitClip,deleteClip,undo,redo]);
+ useEffect(()=>()=>{if(raf.current)cancelAnimationFrame(raf.current)},[]);
+ const labelWidth=82;
+ return <section className="timeline timeline-editor" aria-label="Project timeline">
+  <div className="timelinehead"><b><Layers3/> TIMELINE <small>{tracks.length} tracks · {all.length} clips</small></b><div className="timeline-actions"><button disabled={!past.length} title="Undo" onClick={undo}><Undo2/></button><button disabled={!future.length} title="Redo" onClick={redo}><Redo2/></button><button disabled={!selected||playhead<=selected.start||playhead>=clipEnd(selected)} title="Split at playhead" onClick={()=>selected&&splitClip(selected.id,playhead)}><Scissors/></button><button disabled={!selected} title="Delete clip" onClick={()=>selected&&deleteClip(selected.id)}><Trash2/></button><button title="Zoom out" onClick={()=>changeZoom(zoom/1.25)}><ZoomOut/></button><button title="Fit project" onClick={fit}><span>FIT</span></button><span>{Math.round(zoom*100)}%</span><button title="Zoom in" onClick={()=>changeZoom(zoom*1.25)}><ZoomIn/></button></div></div>
+  <div className="timelinebody timeline-editor-body" style={{'--track-height':TRACK_HEIGHT+'px','--ruler-height':RULER_HEIGHT+'px'}}>
+   <div className="tracknames" ref={labelsRef}><div className="rulerlabel">TRACKS</div>{tracks.map(t=><label key={t.id}><span className={'track-type-dot '+t.type}/>{t.name||t.type}</label>)}</div>
+   <div className="trackscroll timeline-viewport" ref={scrollRef} onScroll={()=>{manualScroll.current=true;updateView()}} onDragLeave={()=>setDragType('')}>
+    <div className="trackcontent timeline-content" style={{width:totalWidth,minHeight:RULER_HEIGHT+tracks.length*TRACK_HEIGHT}}>
+     <div className="ruler" style={{height:RULER_HEIGHT}} onClick={seek} onPointerDown={e=>{if(e.target===e.currentTarget){e.currentTarget.setPointerCapture(e.pointerId);seek(e)}}} onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))seek(e)}}>{Array.from({length:Math.ceil(maxTime/step)+1},(_,i)=><span key={i} style={{left:timeToPixels(i*step,pps)}}>{fmt(i*step)}</span>)}</div>
+     {tracks.map(track=><div key={track.id} className={'lane timeline-lane '+(dragType===track.id?'drop-target':'')} style={{height:TRACK_HEIGHT}} onDragOver={e=>onDragOver(e,track)} onDrop={e=>drop(e,track)}>
+      {track.clips.filter(c=>c.start+c.duration>=visibleStart&&c.start<=visibleEnd).map(clip=>{const w=clip.duration*pps;return <div key={clip.id} className={'timeline-clip '+(clip.id===selectedId?'selected ':'')+(w<5?'timeline-clip-tiny ':'')+(w<58?'timeline-clip-no-label':'')} style={{left:timeToPixels(clip.start,pps),width:Math.max(1,w),height:28,top:5}} onPointerDown={e=>startGesture(e,{...clip,trackId:track.id},'move')} onPointerMove={moveGesture} onPointerUp={endGesture} onPointerCancel={endGesture} onClick={()=>selectClip(clip.id)} onContextMenu={e=>{e.preventDefault();selectClip(clip.id)}} role="button" tabIndex={0} aria-label={track.type+' clip '+(clip.props?.label||'')+' at '+fmt(clip.start)} title={(clip.props?.label||'Clip')+' · '+fmt(clip.start)}>
+       {w>=58&&<span className="clip-label">{clip.props?.label||clip.src?.split('/').pop()||'Clip'}</span>}
+       {w>=28&&<><span className="trim-handle left" onPointerDown={e=>startGesture(e,{...clip,trackId:track.id},'left')} onPointerMove={moveGesture} onPointerUp={endGesture} onPointerCancel={endGesture}/><span className="trim-handle right" onPointerDown={e=>startGesture(e,{...clip,trackId:track.id},'right')} onPointerMove={moveGesture} onPointerUp={endGesture} onPointerCancel={endGesture}/></>}
+      </div>})}
+     </div>)}
+     <div className="timeline-playhead" style={{left:playhead*pps,top:0,bottom:0}} onPointerDown={e=>{e.stopPropagation();e.currentTarget.setPointerCapture(e.pointerId);seek(e)}} onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))seek(e)}} onPointerUp={e=>e.currentTarget.releasePointerCapture(e.pointerId)}/>
+    </div>
+   </div>
+  </div>
+  <footer><span>Drag clips · trim edges · S split · Delete remove · Alt disables snapping</span><span>{fmt(playhead)} / {fmt(maxTime)}</span></footer>
+ </section>
 }
