@@ -13,7 +13,9 @@ export default function PreviewCanvas({ portrait = true }) {
   const playhead = useProjectStore((s) => s.playhead);
   const playing = useProjectStore((s) => s.playing);
   const selectedClipId = useProjectStore((s) => s.selectedClipId);
-  const updateClipPropsLive = useProjectStore((s) => s.updateClipPropsLive);\n  const beginTransaction = useProjectStore((s) => s.beginTransaction);\n  const commitTransaction = useProjectStore((s) => s.commitTransaction);
+  const updateClipPropsLive = useProjectStore((s) => s.updateClipPropsLive);
+  const beginTransaction = useProjectStore((s) => s.beginTransaction);
+  const commitTransaction = useProjectStore((s) => s.commitTransaction);
   const width = portrait ? 1080 : 1920;
   const height = portrait ? 1920 : 1080;
   const clips = project.tracks.flatMap((track) => track.clips.map((clip) => ({ ...clip, trackType: track.type })));
@@ -90,7 +92,8 @@ export default function PreviewCanvas({ portrait = true }) {
     event.currentTarget.setPointerCapture(event.pointerId);
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     const rect = stageRef.current.getBoundingClientRect();
-    if (!gesture.current) beginTransaction();\n    gesture.current = { id: selected.id, mode, sx: event.clientX, sy: event.clientY, x, y, scale, rotation, width: rect.width, height: rect.height, initialDistance: 0, initialAngle: 0 };
+    if (!gesture.current) beginTransaction();
+    gesture.current = { id: selected.id, mode, sx: event.clientX, sy: event.clientY, x, y, scale, rotation, width: rect.width, height: rect.height, initialDistance: 0, initialAngle: 0 };
   };
   const moveGesture = (event) => {
     const g = gesture.current;
@@ -106,9 +109,9 @@ export default function PreviewCanvas({ portrait = true }) {
     }
     const dx = (event.clientX - g.sx) / g.width * 100;
     const dy = (event.clientY - g.sy) / g.height * 100;
-    if (g.mode === 'move') updateClipProps(g.id, { x: clamp(g.x + dx, -50, 150), y: clamp(g.y + dy, -50, 150) });
-    if (g.mode === 'scale') updateClipProps(g.id, { scale: clamp(g.scale + dx * 2, 10, 400) });
-    if (g.mode === 'rotate') updateClipProps(g.id, { rotation: g.rotation + dx * 3 });
+    if (g.mode === 'move') updateClipPropsLive(g.id, { x: clamp(g.x + dx, -50, 150), y: clamp(g.y + dy, -50, 150) });
+    if (g.mode === 'scale') updateClipPropsLive(g.id, { scale: clamp(g.scale + dx * 2, 10, 400) });
+    if (g.mode === 'rotate') updateClipPropsLive(g.id, { rotation: g.rotation + dx * 3 });
   };
   const endGesture = (event) => { pointers.current.delete(event.pointerId); if (!pointers.current.size) { gesture.current = null; commitTransaction(); } };
 
