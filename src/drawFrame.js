@@ -16,7 +16,7 @@ export function drawFrame(ctx,project,time,width,height,cache=new Map()){
  for(const track of [...(project?.tracks||[])].reverse()){
   if(track.type==='audio'||track.type==='camera')continue;
   for(const clip of track.clips||[]){
-   if(time<clip.start||time>=clip.start+clip.duration)continue;
+   const nextClip=track.type==='media'?(track.clips||[]).filter(item=>item.start>=clip.start+clip.duration-.001).sort((a,b)=>a.start-b.start)[0]:null;const nextTransition=nextClip?.transitionIn||{duration:0};const holdEnd=nextClip&&nextClip.start<=clip.start+clip.duration+.05?nextClip.start+Math.max(0,Number(nextTransition.duration||0)):clip.start+clip.duration;if(time<clip.start||time>=holdEnd)continue;
    const p=clip.props||{},isText=track.type==='lyrics'||track.type==='text'||p.mediaType==='text';
    if(p.visible===false)continue;
    const linkedPhoto=track.type==='person'&&clip.linkedTo?project.tracks.flatMap(t=>t.clips).find(c=>c.id===clip.linkedTo):null;const tr=transformAt(clip,time);if(linkedPhoto)Object.assign(tr,transformAt(linkedPhoto,time));const transition=transitionAt(linkedPhoto||clip,time),elapsed=time-clip.start;
@@ -48,7 +48,7 @@ export function drawFrame(ctx,project,time,width,height,cache=new Map()){
     if(mode==='karaoke'){ctx.save();ctx.beginPath();ctx.rect(-measured/2,-fontSize/2,measured*progress,fontSize);ctx.clip();ctx.shadowBlur=0;ctx.fillStyle=p.highlightColor||'#c4b5fd';ctx.fillText(text,0,0,width*.9);ctx.restore()}
    }else{
     const src=clip.src||p.src||p.url;if(!src){ctx.restore();continue}
-    let image=cache.get(src);if(!image){image=new Image();image.onload=()=>{};image.src=src;cache.set(src,image)}
+    let image=cache.get(src);if(!image){image=new Image();image.onload=()=>cache.onLoad?.();image.src=src;cache.set(src,image)}
     if(!image.complete||!image.naturalWidth){ctx.restore();continue}
     const iw=image.naturalWidth,ih=image.naturalHeight,fit=track.type==='person'||clip.layerMode==='contain'?Math.min(width/iw,height/ih):Math.max(width/iw,height/ih),w=iw*fit*scale,h=ih*fit*scale;
     ctx.translate(x,y);ctx.rotate(rotation);ctx.filter=Number(p.blur||0)>0?'blur('+Number(p.blur)+'px)':'none';
