@@ -15,8 +15,7 @@ export function drawFrame(ctx,project,time,width,height,cache=new Map()){
  ctx.save();ctx.clearRect(0,0,width,height);ctx.fillStyle='#11131a';ctx.fillRect(0,0,width,height);
  for(const track of [...(project?.tracks||[])].reverse()){
   if(track.type==='audio'||track.type==='camera')continue;
-  for(const clip of track.clips||[]){
-   const nextClip=track.type==='media'?(track.clips||[]).filter(item=>item.start>=clip.start+clip.duration-.001).sort((a,b)=>a.start-b.start)[0]:null;const nextTransition=nextClip?.transitionIn||{duration:0};const holdEnd=nextClip&&nextClip.start<=clip.start+clip.duration+.05?nextClip.start+Math.max(0,Number(nextTransition.duration||0)):clip.start+clip.duration;if(time<clip.start||time>=holdEnd)continue;
+  const orderedClips=track.type==='media'?[...(track.clips||[])].sort((a,b)=>a.start-b.start):(track.clips||[]);\n  for(const clip of orderedClips){\n   const nextClip=track.type==='media'?orderedClips.find(item=>item.start>=clip.start+clip.duration-.001):null;const nextTransition=nextClip?.transitionIn||{duration:0};const holdEnd=nextClip&&nextClip.start<=clip.start+clip.duration+.05?nextClip.start+Math.max(0,Number(nextTransition.duration||0)):clip.start+clip.duration;if(time<clip.start||time>=holdEnd)continue;
    const p=clip.props||{},isText=track.type==='lyrics'||track.type==='text'||p.mediaType==='text';
    if(p.visible===false)continue;
    const linkedPhoto=track.type==='person'&&clip.linkedTo?project.tracks.flatMap(t=>t.clips).find(c=>c.id===clip.linkedTo):null;const tr=transformAt(clip,time);if(linkedPhoto)Object.assign(tr,transformAt(linkedPhoto,time));const transition=transitionAt(linkedPhoto||clip,time),elapsed=time-clip.start;
