@@ -89,9 +89,20 @@ export const useProjectStore = create(
       setPlayhead: (playhead) => set({ playhead: Math.max(0, playhead) }),
       syncEditorLayers: (assets, lyrics) => set((state) => {
         const media = assets.map((asset) => ({ id: asset.id, start: Number(asset.start || 0), duration: Math.max(0.05, Number(asset.end ?? 30) - Number(asset.start || 0)), props: { ...asset, label: asset.name, src: asset.url, mediaType: asset.type, x: Number(asset.x ?? 50), y: Number(asset.y ?? 50), scale: Number(asset.scale ?? 100), rotation: Number(asset.rotation ?? 0) }, keyframes: [] }));
-        const words = lyrics.map((word) => ({ id: word.id, start: Number(word.start || 0), duration: Math.max(0.05, Number(word.end || 0) - Number(word.start || 0)), props: { ...word, label: word.text, mediaType: 'text', x: Number(word.x ?? 50), y: Number(word.y ?? 53), scale: Number(word.scale ?? 100), rotation: Number(word.rotation ?? 0) }, keyframes: [] }));
+        const laneEnds = [];
+        const lanes = [];
+        const orderedWords = [...lyrics].sort((a, b) => Number(a.start || 0) - Number(b.start || 0));
+        for (const word of orderedWords) {
+          const start = Number(word.start || 0);
+          const end = Math.max(start + 0.05, Number(word.end || start + 0.25));
+          let lane = laneEnds.findIndex((lastEnd) => lastEnd <= start + 0.001);
+          if (lane < 0) { lane = laneEnds.length; laneEnds.push(0); lanes.push([]); }
+          laneEnds[lane] = Math.max(laneEnds[lane], end);
+          lanes[lane].push({ id: word.id, start, duration: end - start, props: { ...word, label: word.text, mediaType: 'text', x: Number(word.x ?? 50), y: Number(word.y ?? 53), scale: Number(word.scale ?? 100), rotation: Number(word.rotation ?? 0) }, keyframes: [] });
+        }
+        const lyricTracks = lanes.map((clips, index) => ({ id: `track-lyrics-${index + 1}`, type: 'lyrics', name: lanes.length > 1 ? `Lyrics ${index + 1}` : 'Lyrics', clips }));
         const audioTrack = state.project.tracks.find((track) => track.type === 'audio') || { id: 'track-audio', type: 'audio', name: 'Audio', clips: [] };
-        return { project: { ...state.project, tracks: [{ id: 'track-media', type: 'media', name: 'Media', clips: media }, { id: 'track-lyrics', type: 'lyrics', name: 'Lyrics', clips: words }, audioTrack] } };
+        return { project: { ...state.project, tracks: [{ id: 'track-media', type: 'media', name: 'Media', clips: media }, ...lyricTracks, audioTrack] } };
       }),
       updateClipPropsLive: (clipId, patch) => set((state) => ({ project: { ...state.project, tracks: state.project.tracks.map((track) => ({ ...track, clips: track.clips.map((clip) => clip.id === clipId ? { ...clip, props: { ...clip.props, ...patch } } : clip) })) } })),
       updateClipProps: (clipId, patch) => get().transact((project) => {
