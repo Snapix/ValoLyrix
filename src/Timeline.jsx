@@ -87,7 +87,7 @@ export default function Timeline() {
   useEffect(() => {
     const onKeyDown = (event) => {
       const target = event.target;
-      if (target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return;
+      if (target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || (target.tagName === 'BUTTON' && !target.classList.contains('timeline-keyframe')))) return;
       if (event.code === 'Space') {
         event.preventDefault();
         useProjectStore.getState().setPlaying(!useProjectStore.getState().playing);
@@ -104,6 +104,14 @@ export default function Timeline() {
       } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') {
         event.preventDefault();
         redo();
+      } else if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && selectedClipId) {
+        const clip = useProjectStore.getState().project.tracks.flatMap((track) => track.clips).find((item) => item.id === selectedClipId);
+        if (clip) {
+          event.preventDefault();
+          const delta = event.key === 'ArrowRight' ? 0.1 : -0.1;
+          if (event.shiftKey) updateClip(clip.id, { duration: Math.max(0.15, clip.duration + delta) });
+          else updateClip(clip.id, { start: Math.max(0, clip.start + delta) });
+        }
       } else if (event.key === 'Escape' && gestureRef.current) {
         useProjectStore.getState().cancelTransaction();
         gestureRef.current = null;
@@ -111,7 +119,7 @@ export default function Timeline() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedClipId, playhead, splitClip, deleteClip, undo, redo]);
+  }, [selectedClipId, playhead, splitClip, deleteClip, undo, redo, updateClip]);
 
   const onPointerDownViewport = (event) => {
     pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -139,13 +147,13 @@ export default function Timeline() {
       <div className="timelinehead">
         <b><Layers3 /> TIMELINE <small>{project.tracks.length} tracks · {allClips.length} clips</small></b>
         <div className="timeline-actions">
-          <button title="Undo (Ctrl+Z)" disabled={!past.length} onClick={undo}><Undo2 /></button>
-          <button title="Redo (Ctrl+Shift+Z)" disabled={!future.length} onClick={redo}><Redo2 /></button>
-          <button title="Split selected clip (S)" disabled={!selected || playhead <= selected.start || playhead >= selected.start + selected.duration} onClick={() => selected && splitClip(selected.id, playhead)}><Scissors /></button>
-          <button title="Delete selected clip" disabled={!selected} onClick={() => selected && deleteClip(selected.id)}><Trash2 /></button>
-          <button title="Zoom out" onClick={() => setZoom(zoom / 1.2)}><ZoomOut /></button>
+          <button type="button" aria-label="Undo timeline edit" title="Undo (Ctrl+Z)" disabled={!past.length} onClick={undo}><Undo2 /></button>
+          <button type="button" aria-label="Redo timeline edit" title="Redo (Ctrl+Shift+Z)" disabled={!future.length} onClick={redo}><Redo2 /></button>
+          <button type="button" aria-label="Split selected clip" title="Split selected clip (S)" disabled={!selected || playhead <= selected.start || playhead >= selected.start + selected.duration} onClick={() => selected && splitClip(selected.id, playhead)}><Scissors /></button>
+          <button type="button" aria-label="Delete selected clip" title="Delete selected clip" disabled={!selected} onClick={() => selected && deleteClip(selected.id)}><Trash2 /></button>
+          <button type="button" aria-label="Zoom timeline out" title="Zoom out" onClick={() => setZoom(zoom / 1.2)}><ZoomOut /></button>
           <span>{Math.round(zoom * 100)}%</span>
-          <button title="Zoom in" onClick={() => setZoom(zoom * 1.2)}><ZoomIn /></button>
+          <button type="button" aria-label="Zoom timeline in" title="Zoom in" onClick={() => setZoom(zoom * 1.2)}><ZoomIn /></button>
           
         </div>
       </div>
