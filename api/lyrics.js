@@ -75,6 +75,7 @@ function parseZarz(data) {
     if (parsed.length) return parsed;
   }
   const content = data?.content || data?.data?.content || data?.lyrics?.content || [];
+  if (!Array.isArray(content)) return [];
   const words = [];
   content.forEach((line, lineIndex) => {
     const lineId = String(line.id ?? line.lineId ?? `zarz-${lineIndex}`);
