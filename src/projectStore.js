@@ -197,15 +197,11 @@ export const useProjectStore = create(
       },
 
       beginTransaction: () => set({ transactionBase: clone(get().project) }),
-      updateClipLive: (clipId, patch) => set((state) => ({
-        project: {
-          ...state.project,
-          tracks: state.project.tracks.map((track) => ({
-            ...track,
-            clips: track.clips.map((clip) => clip.id === clipId ? { ...clip, ...patch } : clip),
-          })),
-        },
-      })),
+      updateClipLive: (clipId, patch) => set((state) => {
+        const project = { ...state.project, tracks: state.project.tracks.map((track) => ({ ...track, clips: track.clips.map((clip) => ({ ...clip })) })) };
+        moveLinkedClip(project, clipId, patch);
+        return { project };
+      }),
       commitTransaction: () => {
         const base = get().transactionBase;
         const current = get().project;
@@ -237,9 +233,7 @@ export const useProjectStore = create(
         }
       }),
       deleteClip: (clipId) => {
-        get().transact((project) => {
-          for (const track of project.tracks) track.clips = track.clips.filter((clip) => clip.id !== clipId);
-        });
+        get().transact((project) => removeLinkedClips(project, clipId));
         if (get().selectedClipId === clipId) set({ selectedClipId: null });
       },
       splitClip: (clipId, at) => {
