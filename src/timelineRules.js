@@ -9,11 +9,13 @@ export function acceptsDrop(trackType, item) {
   if (trackType === 'person') return item?.type === 'person';
   return false;
 }
-export function overlaps(a,b,gap=0) {
+export function overlaps(a,b) {
   const aStart=Number(a.start)||0,aEnd=aStart+Math.max(0,Number(a.duration)||0);
   const bStart=Number(b.start)||0,bEnd=bStart+Math.max(0,Number(b.duration)||0);
-  const transition=Math.max(Number(a.transitionOut?.duration)||0,Number(b.transitionIn?.duration)||0);
-  return aStart < bEnd-gap && bStart < aEnd-gap-transition;
+  const overlap=Math.min(aEnd,bEnd)-Math.max(aStart,bStart);
+  if(overlap<=0)return false;
+  const transition=Math.max(Number(a.transitionIn?.duration)||0,Number(a.transitionOut?.duration)||0,Number(b.transitionIn?.duration)||0,Number(b.transitionOut?.duration)||0);
+  return overlap>transition+.001;
 }
 export function nearestFreeStart(trackClips, desiredStart, duration, movingId=null, transitionDuration=0) {
   const desired=clampTime(desiredStart),span=Math.max(.05,Number(duration)||.05),others=trackClips.filter(c=>c.id!==movingId).slice().sort((a,b)=>a.start-b.start);
