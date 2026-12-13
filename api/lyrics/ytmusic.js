@@ -39,6 +39,7 @@ export default async function handler(req, res) {
   } catch (error) {
     console.error('YouTube Music timed lyrics failed:', error);
     const status = Number(error?.status);
+    if (status === 404) return res.status(404).json({ error: 'YouTube Music has no timed lyrics for this song. Import an LRC file manually.', code: 'NO_YTM_TIMED_LYRICS' });
     if (status === 429) return res.status(429).json({ error: 'YouTube Music is rate-limiting requests. Wait and try again, or import an LRC file.' });
     if (status === 503 || status >= 500) return res.status(503).json({ error: 'YouTube Music timed lyrics are temporarily unavailable. Import an LRC file instead.' });
     return res.status(502).json({ error: 'Could not retrieve YouTube Music timed lyrics. Import an LRC file instead.' });
