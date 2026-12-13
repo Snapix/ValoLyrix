@@ -80,8 +80,8 @@ function parseZarz(data) {
       const text = String(part.text ?? part.word ?? '').trim();
       const startRaw = Number(part.timestamp ?? part.start ?? part.startTime ?? line.timestamp ?? line.start ?? 0);
       const endRaw = Number(part.endtime ?? part.end ?? part.endTime ?? (startRaw + 300));
-      const start = startRaw > 1000 ? startRaw / 1000 : startRaw;
-      const end = endRaw > 1000 ? endRaw / 1000 : endRaw;
+      const start = startRaw / 1000;
+      const end = endRaw / 1000;
       if (text && Number.isFinite(start) && Number.isFinite(end) && end > start) {
         text.split(/\s+/).filter(Boolean).forEach((token) => words.push({ text: token, start, end, lineId }));
       }
