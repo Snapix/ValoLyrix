@@ -10,9 +10,10 @@ function transformAt(clip,time){
  const t=ease((time-before.time)/Math.max(.001,after.time-before.time),before.easing||'linear');
  return {...base,...Object.fromEntries(keys.filter(k=>before[k]!=null||after[k]!=null).map(k=>{const a=Number(before[k]??base[k]??(k==='opacity'?1:k==='scale'?100:0)),b=Number(after[k]??a);return[k,a+(b-a)*t]}))};
 }
+function cameraAt(project,time){const track=project?.tracks?.find(t=>t.type==='camera');const clip=track?.clips?.find(c=>time>=c.start&&time<=c.start+c.duration);if(!clip)return null;const frames=[...(clip.keyframes||[])].sort((a,b)=>a.time-b.time);if(!frames.length)return null;const next=frames.findIndex(f=>f.time>=time);if(next<=0)return frames[0];const a=frames[next-1],b=frames[next],t=ease((time-a.time)/Math.max(.001,b.time-a.time),a.easing||'linear');return {zoom:Number(a.zoom??1)+(Number(b.zoom??1)-Number(a.zoom??1))*t,x:Number(a.x??50)+(Number(b.x??50)-Number(a.x??50))*t,y:Number(a.y??53)+(Number(b.y??53)-Number(a.y??53))*t};}
 const transitionAt=(clip,time)=>{const spec=clip.transitionIn||clip.props?.transitionIn||{type:'cut',duration:0},duration=Math.max(0,Number(spec.duration||0));return {type:spec.type||'cut',progress:duration?ease((time-clip.start)/duration,spec.easing||'linear'):1}};
 export function drawFrame(ctx,project,time,width,height,cache=new Map()){
- ctx.save();ctx.clearRect(0,0,width,height);ctx.fillStyle='#11131a';ctx.fillRect(0,0,width,height);
+ ctx.save();ctx.clearRect(0,0,width,height);ctx.fillStyle='#11131a';ctx.fillRect(0,0,width,height);const camera=cameraAt(project,time);if(camera&&camera.zoom>1.001){const fx=Number(camera.x??50)/100*width,fy=Number(camera.y??53)/100*height;ctx.translate(width/2,height/2);ctx.scale(camera.zoom,camera.zoom);ctx.translate(-fx,-fy)}
  for(const track of [...(project?.tracks||[])].reverse()){
   if(track.type==='audio'||track.type==='camera')continue;
   const orderedClips=track.type==='media'?[...(track.clips||[])].sort((a,b)=>a.start-b.start):(track.clips||[]);
