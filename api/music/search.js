@@ -9,6 +9,7 @@ export default async function handler(req, res) {
     client ??= new YTMusic();
     await client.initialize({ GL: 'IN', HL: 'en' });
     const songs = await client.searchSongs(q, { limit: 20 });
+    if (!songs.length) return res.status(404).json({ error: 'No matching YouTube Music results. Try a different search or upload audio and an LRC file.' });
     return res.status(200).json({
       songs: songs.map((song) => ({
         videoId: song.videoId,
