@@ -87,6 +87,18 @@ export const useProjectStore = create(
       transactionBase: null,
 
       setPlayhead: (playhead) => set({ playhead: Math.max(0, playhead) }),
+      syncEditorLayers: (assets, lyrics) => set((state) => {
+        const media = assets.map((asset) => ({ id: asset.id, start: Number(asset.start || 0), duration: Math.max(0.05, Number(asset.end ?? 30) - Number(asset.start || 0)), props: { ...asset, label: asset.name, src: asset.url, mediaType: asset.type, x: Number(asset.x ?? 50), y: Number(asset.y ?? 50), scale: Number(asset.scale ?? 100), rotation: Number(asset.rotation ?? 0) }, keyframes: [] }));
+        const words = lyrics.map((word) => ({ id: word.id, start: Number(word.start || 0), duration: Math.max(0.05, Number(word.end || 0) - Number(word.start || 0)), props: { ...word, label: word.text, mediaType: 'text', x: Number(word.x ?? 50), y: Number(word.y ?? 53), scale: Number(word.scale ?? 100), rotation: Number(word.rotation ?? 0) }, keyframes: [] }));
+        const audioTrack = state.project.tracks.find((track) => track.type === 'audio') || { id: 'track-audio', type: 'audio', name: 'Audio', clips: [] };
+        return { project: { ...state.project, tracks: [{ id: 'track-media', type: 'media', name: 'Media', clips: media }, { id: 'track-lyrics', type: 'lyrics', name: 'Lyrics', clips: words }, audioTrack] } };
+      }),
+      updateClipProps: (clipId, patch) => get().transact((project) => {
+        for (const track of project.tracks) {
+          const clip = track.clips.find((item) => item.id === clipId);
+          if (clip) clip.props = { ...clip.props, ...patch };
+        }
+      }),
       setZoom: (zoom) => set({ zoom: Math.max(0.25, Math.min(5, zoom)) }),
       setPlaying: (playing) => set({ playing }),
       selectClip: (selectedClipId) => set({ selectedClipId }),
