@@ -42,7 +42,7 @@ export default function Timeline() {
   const visibleStart = Math.max(0, viewport.left / pps);
   const visibleEnd = (viewport.left + viewport.width) / pps;
   const rulerStep = useMemo(() => { const raw = 72 / pps; const power = Math.pow(10, Math.floor(Math.log10(Math.max(raw, 0.001)))); const normalized = raw / power; return (normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10) * power; }, [pps]);
-  const compactLines = pps < 15;
+  const compactLines = pps < 34;
   const visibleClips = useMemo(() => new Map(project.tracks.map((track) => {
     const visible = track.clips.filter((clip) => clip.start + clip.duration >= visibleStart && clip.start <= visibleEnd);
     if (!compactLines || track.type !== 'lyrics' && track.type !== 'text') return [track.id, visible];
@@ -71,7 +71,7 @@ export default function Timeline() {
 
   // On first lyric arrival, position the timeline at the first line.
   useEffect(() => {
-    const lyricClips = project.tracks.filter((track) => track.type === 'lyrics').flatMap((track) => track.clips);
+    const lyricClips = project.tracks.filter((track) => track.type === 'lyrics' || track.type === 'text').flatMap((track) => track.clips);
     if (lyricClips.length && previousLyricCount.current === 0) {
       const first = lyricClips.reduce((a, b) => a.start <= b.start ? a : b);
       setPlayhead(first.start);
@@ -222,7 +222,7 @@ export default function Timeline() {
           {project.tracks.map((track) => <label key={track.id}><span className={`track-type-dot ${track.type}`} />{track.name || track.type}</label>)}
         </div>
         <div className="trackscroll timeline-viewport" ref={scrollRef} onScroll={(event) => setViewport({ left: event.currentTarget.scrollLeft, width: event.currentTarget.clientWidth || 900 })} onPointerDown={onPointerDownViewport} onPointerMove={onPointerMoveViewport} onPointerUp={onPointerUpViewport} onPointerCancel={onPointerUpViewport}>
-          <div className="trackcontent timeline-content" style={{ width: totalWidth, minHeight: 27 + project.tracks.length * 54 }}>
+          <div className="trackcontent timeline-content" style={{ width: totalWidth, minHeight: 25 + project.tracks.length * 32 }}>
             <div className="ruler" role="slider" tabIndex={0} aria-label="Timeline playhead" aria-valuemin={0} aria-valuemax={Math.ceil(maxTime)} aria-valuenow={Math.round(playhead)} onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); setPlayhead(Math.max(0, playhead + (event.key === "ArrowRight" ? 0.1 : -0.1))); } }} onClick={seekFromPointer}>
               {Array.from({ length: Math.ceil(maxTime / rulerStep) + 1 }, (_, index) => <span key={index} style={{ left: index * rulerStep * pps }}>{formatTime(index * rulerStep)}</span>)}
             </div>
