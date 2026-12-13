@@ -47,7 +47,8 @@ export default function Timeline() {
 
   const onClipPointerDown = (event, clip, mode) => {
     event.stopPropagation();
-    event.currentTarget.setPointerCapture(event.pointerId);
+    const clipElement = event.currentTarget.closest('.timeline-clip') || event.currentTarget;
+    clipElement.setPointerCapture(event.pointerId);
     selectClip(clip.id);
     beginTransaction();
     gestureRef.current = { id: clip.id, mode, startX: event.clientX, originalStart: clip.start, originalDuration: clip.duration, pps };
