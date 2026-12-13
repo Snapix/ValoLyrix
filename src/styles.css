@@ -286,3 +286,5 @@ body{height:100%;overflow:hidden}
 .import-summary>.preset-save{min-height:42px;margin-top:6px}
 .preset-row select.field{max-width:112px;min-width:92px;height:32px;padding:4px;font-size:9px}
 @media(max-width:560px){.import-summary{padding:13px}.import-summary>div b{font-size:15px}}
+
+.preview-canvas-stage:after{content:'';position:absolute;inset:10%;z-index:2;border:1px dashed #ffffff44;pointer-events:none}.safe-guide-label{z-index:3}
