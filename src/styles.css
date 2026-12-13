@@ -115,3 +115,18 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .extract-progress{height:5px;margin-top:9px;overflow:hidden;border-radius:9px;background:#34303e}
 .extract-progress span{display:block;height:100%;border-radius:9px;background:linear-gradient(90deg,#8b5cf6,#c4b5fd);transition:width .18s ease}
 @media(pointer:coarse){.timeline-keyframe{width:15px;height:15px}}
+
+/* Audit fixes: status, empty, focus and loading states */
+.timeline-empty{position:absolute;z-index:1;left:12px;right:12px;top:44px;min-height:68px;display:flex;flex-direction:column;justify-content:center;gap:6px;padding:12px 14px;border:1px dashed #51436b;border-radius:8px;background:#17151f;color:#d8cfee;pointer-events:none}
+.timeline-empty b{font-size:11px}.timeline-empty span{font-size:10px;line-height:1.5;color:#9692a2}
+.panel-message{margin:10px 0;padding:10px 11px;border:1px solid #51436b;border-radius:7px;background:#211d2c;color:#d8cfee;font-size:10px;line-height:1.5}
+.search-skeleton{display:grid;gap:8px;margin:12px 0}
+.search-skeleton i{display:block;height:42px;border-radius:7px;background:linear-gradient(90deg,#1c1d25 20%,#2b2936 45%,#1c1d25 70%);background-size:220% 100%;animation:valolyrix-skeleton 1.25s ease-in-out infinite}
+.search-skeleton i:nth-child(2){width:88%}.search-skeleton i:nth-child(3){width:72%}
+.lyric-skeleton i{height:26px}
+@keyframes valolyrix-skeleton{to{background-position:-220% 0}}
+.timeline-clip:focus-visible,.timeline-keyframe:focus-visible,.ruler:focus-visible{outline:2px solid #ddd6fe;outline-offset:3px;z-index:10}
+.timeline-keyframe{min-width:14px;min-height:14px}
+button:disabled{cursor:not-allowed}
+@media(pointer:coarse){.timeline-keyframe{min-width:22px;min-height:22px}.panel-message{font-size:12px}}
+@media(prefers-reduced-motion:reduce){.search-skeleton i{animation:none}.extract-progress span{transition:none}*,*::before,*::after{scroll-behavior:auto!important}}
