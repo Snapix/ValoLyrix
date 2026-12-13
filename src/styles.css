@@ -288,3 +288,9 @@ body{height:100%;overflow:hidden}
 @media(max-width:560px){.import-summary{padding:13px}.import-summary>div b{font-size:15px}}
 
 .preview-canvas-stage:after{content:'';position:absolute;inset:10%;z-index:2;border:1px dashed #ffffff44;pointer-events:none}.safe-guide-label{z-index:3}
+
+.keyframe-editor{margin-top:8px;padding:8px;border:1px solid #302d3a;border-radius:7px;background:#14141b}
+.keyframe-editor-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:7px}
+.keyframe-editor-grid label{display:flex;flex-direction:column;gap:3px;color:#9692a2;font-size:8px}
+.keyframe-editor-grid .field{height:30px;min-width:0;padding:4px 6px;font-size:10px}
+.track-type-dot.text{background:#b69bff}.track-type-dot.person{background:#f0b36e}
