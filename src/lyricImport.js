@@ -110,26 +110,3 @@ export function extractEmbeddedTimedLyrics(metadata) {
   }
   return [];
 }
-  const frames = [metadata?.native?.ID3v2?.SYLT, metadata?.common?.lyrics].flat(Infinity).filter(Boolean);
-  for (const frame of frames) {
-    const entries = Array.isArray(frame) ? frame : frame.text ?? frame.lyrics ?? frame.content ?? [];
-    if (!Array.isArray(entries) || !entries.length) continue;
-    const timed = entries.map((entry, index) => {
-      if (typeof entry === 'string') return null;
-      const text = String(entry.text ?? entry.value ?? '').trim();
-      const startMs = Number(entry.timestamp ?? entry.timeStamp ?? entry.start ?? entry.time ?? NaN);
-      const nextMs = Number(entries[index + 1]?.timestamp ?? entries[index + 1]?.timeStamp ?? NaN);
-      const endMs = Number(entry.end ?? entry.endTime ?? (Number.isFinite(nextMs) ? nextMs : startMs + 350));
-      if (!text || !Number.isFinite(startMs)) return null;
-      const words = text.split(/\s+/).filter(Boolean);
-      return words.map((word, wordIndex) => ({
-        text: word,
-        start: (startMs + (endMs - startMs) * wordIndex / words.length) / 1000,
-        end: (startMs + (endMs - startMs) * (wordIndex + 1) / words.length) / 1000,
-        lineId: 'embedded-' + index,
-      }));
-    }).filter(Boolean).flat();
-    if (timed.length) return timed;
-  }
-  return [];
-}
