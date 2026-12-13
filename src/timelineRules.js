@@ -14,7 +14,7 @@ export function overlaps(a,b) {
   const bStart=Number(b.start)||0,bEnd=bStart+Math.max(0,Number(b.duration)||0);
   const overlap=Math.min(aEnd,bEnd)-Math.max(aStart,bStart);
   if(overlap<=0)return false;
-  const transition=Math.max(Number(a.transitionIn?.duration)||0,Number(a.transitionOut?.duration)||0,Number(b.transitionIn?.duration)||0,Number(b.transitionOut?.duration)||0);
+  const transitionDuration=spec=>spec&&spec.type&&spec.type!=='cut'?Math.max(0,Number(spec.duration)||0):0;\n  const transition=Math.max(transitionDuration(a.transitionIn),transitionDuration(a.transitionOut),transitionDuration(b.transitionIn),transitionDuration(b.transitionOut));
   return overlap>transition+.001;
 }
 export function nearestFreeStart(trackClips, desiredStart, duration, movingId=null, transitionDuration=0) {
