@@ -115,7 +115,7 @@ export default function PreviewCanvas({ portrait = true, onTransform }) {
         const fit = p.mediaType === 'subject' ? Math.min(width / image.width, height / image.height) : Math.max(width / image.width, height / image.height);
         const w = image.width * fit * s, h = image.height * fit * s;
         ctx.save(); ctx.translate(px, py); ctx.rotate((Number(p.rotation) || 0) * Math.PI / 180);
-        ctx.globalAlpha = Number(p.opacity ?? 1); ctx.drawImage(image, -w / 2, -h / 2, w, h); ctx.restore();
+        ctx.globalAlpha = Number(p.opacity ?? 1); ctx.filter = Number(p.blur || 0) > 0 ? 'blur(' + Number(p.blur) + 'px)' : 'none'; ctx.drawImage(image, -w / 2, -h / 2, w, h); ctx.filter = 'none'; ctx.restore();
       }
       ctx.save(); ctx.strokeStyle = '#ffffff55'; ctx.lineWidth = 2; ctx.setLineDash([12, 10]);
       ctx.strokeRect(width * 0.1, height * 0.1, width * 0.8, height * 0.8);
