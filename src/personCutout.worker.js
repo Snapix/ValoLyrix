@@ -4,7 +4,8 @@ self.onmessage=async(event)=>{
  try{
   send('normalizing',0);
   const bitmap=await createImageBitmap(blob,{imageOrientation:'from-image'});
-  const scale=Math.min(1,2048/Math.max(bitmap.width,bitmap.height)),width=Math.max(1,Math.round(bitmap.width*scale)),height=Math.max(1,Math.round(bitmap.height*scale));\n  const canvas=new OffscreenCanvas(width,height),ctx=canvas.getContext('2d');
+  const scale=Math.min(1,2048/Math.max(bitmap.width,bitmap.height)),width=Math.max(1,Math.round(bitmap.width*scale)),height=Math.max(1,Math.round(bitmap.height*scale));
+  const canvas=new OffscreenCanvas(width,height),ctx=canvas.getContext('2d');
   ctx.drawImage(bitmap,0,0,width,height);bitmap.close();
   const normalized=await canvas.convertToBlob({type:'image/png'});
   send('downloading',null);
