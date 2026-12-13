@@ -362,3 +362,7 @@ body{height:100%;overflow:hidden}
  .stage{min-height:180px}
  .mobilebar{height:54px;min-height:54px}
 }
+
+/* Safe guides are opt-in, not permanent decorations over the video */
+.preview-canvas-stage:after{display:none!important}
+.preview-canvas-stage .safe-guide-label{display:none!important}
