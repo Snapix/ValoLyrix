@@ -12,7 +12,8 @@ test('rule 3: tracks reject files and clips of the wrong type',()=>{
 test('rule 4: conflicting drops move to the nearest free slot',()=>{
   const clips=[{id:'a',start:0,duration:5},{id:'b',start:10,duration:5}];
   assert.equal(nearestFreeStart(clips,2,3),5);
-  assert.equal(nearestFreeStart(clips,11,2),8);\n  assert.equal(nearestFreeStart([{id:'a',start:0,duration:5,transitionOut:{type:'crossfade',duration:1}}],4.5,2),4.5);
+  assert.equal(nearestFreeStart(clips,11,2),8);
+  assert.equal(nearestFreeStart([{id:'a',start:0,duration:5,transitionOut:{type:'crossfade',duration:1}}],4.5,2),4.5);
 });
 test('rule 8: dropping an external photo places it on the Media track at the requested time',()=>{
   const track={type:'media',clips:[]};
