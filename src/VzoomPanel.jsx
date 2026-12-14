@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useProjectStore } from './projectStore';
 import { EASES, VZ, vzoomWords } from './vzoom';
 
-export default function VzoomPanel() {
+export default function V-ZoomPanel() {
   const [open, setOpen] = useState(false);
   const [id, setId] = useState('');
   const project = useProjectStore((state) => state.project);
@@ -50,24 +50,24 @@ export default function VzoomPanel() {
         Vzoom
       </button>
       {open && (
-        <div className="vz-panel" role="dialog" aria-label="Vzoom">
+        <div className="vz-panel" role="dialog" aria-label="V-Zoom camera controls">
           <header><b>Vzoom</b><button onClick={() => setOpen(false)}>Done</button></header>
           <label className="vz-row">
-            Turn on Vzoom
+            Enable automatic word camera
             <input
               type="checkbox"
               checked={settings.on}
               onChange={(event) => setSettings({ on: event.target.checked })}
             />
           </label>
-          {!words.length && <p>Add lyrics first, then each word gets its own camera shot.</p>}
+          {!words.length && <p>Import word-timed lyrics to generate a camera move for each word.</p>}
           {easingSelect(settings.ease, (ease) => setSettings({ ease }))}
           {slider('Zoom', settings.zoom, 1, 5, 0.1, (zoom) => setSettings({ zoom }))}
           {slider('Tilt (degrees)', settings.rot, 0, 45, 1, (rot) => setSettings({ rot }))}
           {slider('Move time (s)', settings.move, 0.05, 1.5, 0.05, (move) => setSettings({ move }))}
           {slider('Final full view (s)', settings.outro, 0.2, 3, 0.1, (outro) => setSettings({ outro }))}
           <label>
-            Edit one word
+            Override one word
             <select
               value={id}
               onChange={(event) => {
