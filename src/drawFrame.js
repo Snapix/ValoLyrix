@@ -62,7 +62,7 @@ export function drawFrame(ctx,project,time,width,height,cache=new Map()){
    const holdEnd=nextClip&&nextClip.start<=clip.start+clip.duration+.05?nextClip.start+Math.max(0,Number(nextTransition.duration||0)):clip.start+clip.duration;
    const p=clip.props||{},isText=track.type==='lyrics'||track.type==='text'||p.mediaType==='text';
    const isVzoomWord=isVzoomTrack&&Boolean(p.lineId),shot=isVzoomWord?vz.words.get(clip.id):null;
-   if(isVzoomWord?!shot:(time>=holdEnd||time<clip.start))continue;
+   if(time<clip.start||time>=clip.start+clip.duration)continue;
    if(p.visible===false)continue;
    const linkedPhoto=track.type==='person'&&clip.linkedTo?prepared.clipsById.get(clip.linkedTo):null;
    const tr=getClipTransformAt(clip,time);if(linkedPhoto)Object.assign(tr,getClipTransformAt(linkedPhoto,time));
