@@ -72,7 +72,7 @@ export function vzoomAt(project, time) {
     if (word.start > time) break;
     current = word;
   }
-  if (!current) return { camera: FULL, words: new Map() };
+  if (!current || time >= current.start + current.duration) return { camera: FULL, words: new Map() };
 
   const lineId = (word) => word.props.lineId || word.id;
   const line = allWords.filter((word) => lineId(word) === lineId(current));
