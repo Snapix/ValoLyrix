@@ -4,7 +4,7 @@ import{drawFrame,getClipTransformAt}from'./drawFrame';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 export default function PreviewCanvas({portrait=true,onTransform,audioRef}){
  const canvasRef=useRef(null),stageRef=useRef(null),cache=useRef(new Map()),gesture=useRef(null);
- const project=useProjectStore(s=>s.project),playhead=useProjectStore(s=>s.playhead),selectedClipId=useProjectStore(s=>s.selectedClipId),updateClipPropsLive=useProjectStore(s=>s.updateClipPropsLive),beginTransaction=useProjectStore(s=>s.beginTransaction),commitTransaction=useProjectStore(s=>s.commitTransaction);
+ const project=useProjectStore(s=>s.project),playhead=useProjectStore(s=>s.playhead),playing=useProjectStore(s=>s.playing),selectedClipId=useProjectStore(s=>s.selectedClipId),updateClipPropsLive=useProjectStore(s=>s.updateClipPropsLive),beginTransaction=useProjectStore(s=>s.beginTransaction),commitTransaction=useProjectStore(s=>s.commitTransaction);
  const width=portrait?540:960,height=portrait?960:540;
  const clips=useMemo(()=>project.tracks.flatMap(track=>track.clips.map(clip=>({...clip,trackType:track.type,trackId:track.id}))),[project]);
  const selectedClip=clips.find(c=>c.id===selectedClipId&&playhead>=c.start&&playhead<c.start+c.duration&&c.trackType!=='audio');
