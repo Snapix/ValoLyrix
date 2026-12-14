@@ -422,3 +422,142 @@ body{height:100%;overflow:hidden}
 
 .timeline-editor .timeline-keyframe{position:absolute;z-index:4;top:50%;width:8px;height:8px;min-width:0;min-height:0;padding:0;border:1px solid #f1eaff;border-radius:1px;background:#c4b5fd;transform:translate(-50%,-50%) rotate(45deg);box-shadow:0 1px 3px #0009;touch-action:none}
 .timeline-editor .timeline-keyframe:focus-visible{outline:2px solid #fff;outline-offset:2px}
+
+/* Monochrome editing workspace refresh */
+:root{
+ --cc-bg:#090909;--cc-panel:#111;--cc-line:#292929;--cc-text:#e8e8e8;--cc-accent:#d4d4d4;
+ color-scheme:dark;
+}
+html,body,#root,.app{background:#090909!important;color:#e5e5e5!important}
+body{font-family:Inter,system-ui,sans-serif}
+.app{--left-panel-width:190px;--right-panel-width:230px;background:#090909!important}
+.app button{min-height:28px;border-radius:5px;font-size:11px;transition:background-color .12s,border-color .12s,color .12s}
+.app button:focus-visible,.app input:focus-visible,.app select:focus-visible{outline:1px solid #eee;outline-offset:2px}
+.app button:disabled{opacity:.32;cursor:not-allowed}
+.app .top,.app .rail,.app .assets,.app .inspector,.app .timeline,.app .previewbar,.app .transport,.app .mobilebar{background:#101010!important;border-color:#292929!important}
+.app .top{height:48px;padding:0 12px;gap:14px}
+.app .brand{min-width:130px;font-size:13px;gap:7px}
+.app .brand i{width:24px;height:24px;border-radius:5px;background:#dedede;color:#090909}
+.app .brand>span{color:#eee}
+.app .brand small{color:#888;border-color:#393939}
+.app .projectname{font-size:11px;color:#ddd}
+.app .topright{gap:6px}
+.app .topright>button:not(.export){width:28px;height:28px;min-height:28px;padding:5px;border:1px solid #303030;border-radius:5px}
+.app .saved{font-size:9px;color:#888}
+.app .export,.app .play{background:#dedede!important;color:#090909!important;border:1px solid #dedede!important}
+.app .export{padding:6px 9px;font-size:10px;border-radius:5px}
+.app .export svg{width:13px}
+.app .workspace{grid-template-columns:48px minmax(155px,var(--left-panel-width,190px)) minmax(0,1fr) minmax(190px,var(--right-panel-width,230px))}
+.app .rail{padding:6px 4px;gap:4px}
+.app .rail button{min-height:34px;padding:5px 2px;gap:3px;font-size:9px;color:#888}
+.app .rail button svg{width:15px;height:15px}
+.app .rail button.on,.app .rail button:hover{background:#242424;color:#f4f4f4}
+.app .rail button.on{box-shadow:inset 2px 0 #ddd}
+.app .assets,.app .inspector{padding:10px;background:#101010!important}
+.app .paneltitle{min-height:35px;margin-bottom:9px}
+.app .paneltitle h2{font-size:13px;margin:2px 0}
+.app .paneltitle small,.app .binhead,.app .inspecthead small{font-size:8px;color:#777;letter-spacing:.7px}
+.app .paneltitle button,.app .closepanel{min-width:25px;min-height:25px;width:25px;height:25px;padding:4px}
+.app .upload,.app .extractbox,.app .nowplaying,.app .import-tile,.app .import-summary,.app .look-grid button,.app .preset-save,.app .songresult,.app .binasset{background:#151515!important;border:1px solid #303030!important;color:#ddd!important;border-radius:6px}
+.app .upload{min-height:66px;padding:9px;gap:4px}
+.app .upload svg{width:16px;height:16px}
+.app .upload b{font-size:10px}
+.app .upload small,.app .muted,.app .micro{font-size:9px;color:#777}
+.app .field,.app input:not([type=range]):not([type=checkbox]),.app select,.vz-panel select{background:#0b0b0b!important;border:1px solid #303030!important;color:#ddd!important;border-radius:4px;min-height:27px;padding:5px 7px;font-size:10px}
+.app input[type=range],.vz-panel input[type=range]{accent-color:#d5d5d5}
+.app .context-tabs{gap:3px;border-bottom:1px solid #292929;padding-bottom:7px}
+.app .context-tabs button,.app .scope-toggle button{background:#171717;color:#888;border:1px solid #303030;padding:5px 8px;min-height:26px}
+.app .context-tabs button.active,.app .scope-toggle button.active{background:#dedede;color:#111;border-color:#dedede}
+.app .inspector section{padding:9px 0;border-bottom:1px solid #242424;gap:7px}
+.app .inspector h4{font-size:8px;letter-spacing:1px;color:#888;margin:0 0 5px}
+.app .inspector label{font-size:9px;color:#aaa;gap:5px}
+.app .inspecthead{gap:8px;padding:4px 0 8px}
+.app .inspecthead>svg{width:16px;height:16px;color:#bbb}
+.app .inspecthead b{font-size:11px}
+.app .previewbar{height:32px;min-height:32px;padding:0 9px;border-bottom:1px solid #292929}
+.app .previewbar span{font-size:9px;letter-spacing:1px;color:#bbb}
+.app .previewbar span small{font-size:8px;color:#666}
+.app .previewbar>div{gap:3px}
+.app .previewbar button{min-width:27px;min-height:25px;padding:4px 6px;color:#888;border:1px solid transparent}
+.app .previewbar button svg{width:13px;height:13px}
+.app .previewbar button.modeactive,.app .previewbar button:hover{background:#242424;color:#eee;border-color:#383838}
+.app .stage{padding:7px;background:#090909!important;background-image:none!important;min-height:0}
+.app .preview-canvas-stage{border:1px solid #353535;border-radius:2px;box-shadow:0 6px 24px #000;background:#090909}
+.app .preview-render-canvas{image-rendering:auto}
+.app .safe-guide-label{font-size:7px;color:#ffffff55}
+.app .transport{height:48px;min-height:48px;padding:4px 10px;border-top:1px solid #292929}
+.app .transport>div{gap:6px}
+.app .transport button{min-width:27px;min-height:27px;width:27px;height:27px;padding:4px;color:#bbb;border:1px solid #303030;border-radius:5px}
+.app .transport button svg{width:13px;height:13px}
+.app .transport .play{width:32px;height:32px;min-width:32px;min-height:32px;border-radius:5px!important;padding:7px}
+.app .transport .play svg{width:15px;height:15px}
+.app .transport span{font-size:9px;color:#aaa}
+.app .transport-seek{max-width:100px;min-width:48px}
+.app .timeline{background:#101010!important;border-top:1px solid #2a2a2a}
+.app .timelinehead{height:32px;min-height:32px;padding:0 8px}
+.app .timelinehead b{font-size:8px;color:#bbb}
+.app .timelinehead small{font-size:8px;color:#777}
+.app .timelinehead button{width:26px;height:25px;min-width:26px;min-height:25px;padding:4px;color:#aaa;border:1px solid transparent}
+.app .timelinehead button:hover{background:#262626;border-color:#383838;color:#fff}
+.app .timelinehead button svg{width:13px;height:13px}
+.app .timelinebody{grid-template-columns:76px minmax(0,1fr)}
+.app .tracknames,.app .tracknames .rulerlabel,.app .trackscroll,.app .ruler,.app .timeline-lane{background-color:#101010!important}
+.app .tracknames label{font-size:8px;color:#999}
+.app .track-type-dot{width:5px;height:5px;min-width:5px;background:#888!important}
+.app .timeline-clip{background:#555!important;border:1px solid #888!important;color:#fff!important;border-radius:3px!important;box-shadow:none!important}
+.app .timeline-clip.selected{background:#777!important;border-color:#eee!important;box-shadow:0 0 0 1px #eee!important}
+.app .timeline-clip .clip-label{font-size:8px;color:#fff}
+.app .timeline-playhead{background:#eee!important}
+.app .mobilebar{border-top:1px solid #292929}
+.app .mobilebar button{min-width:0;min-height:43px;padding:4px 7px;gap:3px;color:#888;font-size:9px}
+.app .mobilebar button svg{width:16px;height:16px}
+.app .toast{bottom:12px;background:#1b1b1b!important;border:1px solid #414141!important;color:#eee!important;border-radius:5px;padding:8px 11px;font-size:10px;box-shadow:0 5px 18px #0009}
+.app .import-dialog-backdrop{background:#000b;backdrop-filter:blur(3px)}
+.app .import-dialog{background:#151515!important;border:1px solid #414141!important;border-radius:8px;box-shadow:0 15px 50px #000c;color:#eee;padding:18px}
+.app .import-dialog button{background:#222!important;border:1px solid #444!important;color:#eee!important;border-radius:5px;min-height:29px}
+.app .import-dialog-indicator{background:#252525!important;color:#eee!important}
+.app .import-dialog-progress{background:#333!important}
+.app .import-dialog-progress span{background:#ddd!important}
+.app .lyric-status{background:#151515!important;border:1px solid #303030!important;color:#bbb!important;border-radius:5px;font-size:9px;padding:7px 9px}
+.app .lyric-status.warning{color:#ddd!important}
+.app .panel-message{background:#161616!important;border:1px solid #303030!important;color:#bbb!important;border-radius:5px;padding:7px;font-size:9px}
+.app .transform-box{border:1px solid #eee!important;outline:0!important;box-shadow:none!important;background:transparent!important}
+.app .transform-box:before{display:none}
+.app .transform-handle{width:13px!important;height:13px!important;min-width:13px!important;min-height:13px!important;padding:0!important;border:1px solid #111!important;border-radius:2px!important;background:#eee!important;color:#111!important;font-size:8px!important;box-shadow:0 0 0 1px #111!important;touch-action:none}
+.app .transform-handle.rotate{left:50%;top:-19px;transform:translateX(-50%)}
+.app .transform-handle.scale{right:-7px;bottom:-7px}
+.app .vz-toggle{min-height:25px!important;height:25px;padding:0 8px!important;background:#171717!important;border:1px solid #3a3a3a!important;color:#aaa!important;font-size:9px!important}
+.app .vz-toggle.on{background:#dedede!important;color:#111!important;border-color:#dedede!important}
+.app .vz-panel{top:72px;bottom:12px;width:min(290px,calc(100vw - 20px));padding:12px;background:#141414!important;border:1px solid #3a3a3a!important;border-radius:7px;box-shadow:0 12px 40px #000b;color:#ddd}
+.app .vz-panel header{font-size:11px}
+.app .vz-panel label{font-size:9px;color:#aaa}
+.app .vz-panel button{background:#202020!important;border:1px solid #404040!important;color:#ddd!important;border-radius:4px;min-height:26px}
+.app .vz-panel input[type=checkbox]{accent-color:#ddd}
+.app .timeline-editor{height:160px!important;min-height:160px!important;max-height:160px!important;flex-basis:160px!important}
+.app .timeline-editor .timelinehead{height:30px;min-height:30px}
+.app .timeline-editor .timeline-actions{gap:0}
+.app .timeline-editor .timeline-actions button{min-width:23px;min-height:23px;width:23px;height:23px;padding:3px}
+.app .timeline-editor .timeline-actions button svg{width:12px;height:12px}
+@media(max-width:900px){
+ .app .top{height:42px;padding:0 8px}
+ .app .brand{font-size:12px}
+ .app .workspace{display:flex;flex-direction:column;min-height:0}
+ .app .centre{display:flex;flex-direction:column;min-height:0;gap:0}
+ .app .previewbar{height:30px;min-height:30px}
+ .app .stage{flex:1;min-height:90px;padding:4px}
+ .app .preview-canvas-stage{height:min(100%,44dvh);max-height:100%;width:auto;max-width:100%}
+ .app .transport{height:42px;min-height:42px;padding:3px 7px}
+ .app .transport>div{gap:4px}
+ .app .transport span{font-size:8px}
+ .app .transport .play{width:29px;height:29px;min-width:29px;min-height:29px}
+ .app .timeline-editor{height:142px!important;min-height:142px!important;max-height:142px!important;flex-basis:142px!important}
+ .app .timeline-editor-body{grid-template-columns:62px minmax(0,1fr)!important}
+ .app .timeline-editor .tracknames label{font-size:7px}
+ .app .mobilebar{height:49px;min-height:49px;padding:2px 4px env(safe-area-inset-bottom)}
+ .app .mobilebar button{min-height:40px;font-size:8px}
+ .app .mobilebar button svg{width:15px;height:15px}
+ .app .vz-panel{left:auto;right:7px;top:75px;bottom:auto;max-height:calc(100dvh - 150px);width:min(280px,calc(100vw - 14px));}
+ .app .transform-handle{width:12px!important;height:12px!important;min-width:12px!important;min-height:12px!important}
+ .app .transform-handle.rotate{top:-17px}
+ .app .transform-handle.scale{right:-6px;bottom:-6px}
+}
