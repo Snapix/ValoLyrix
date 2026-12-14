@@ -1,4 +1,6 @@
 import './polyfills.js';
+import VzoomPanel from './VzoomPanel';
+import './capcut.css';
 import React,{useEffect,useRef,useState}from'react';import{createRoot}from'react-dom/client';import{AudioLines,Image as ImageIcon,Music2,Type,Wand2,Layers3,Settings2,Play,Pause,SkipBack,SkipForward,Upload,Download,Undo2,Redo2,Plus,Search,Volume2,Trash2,Film,ZoomIn,ZoomOut,SlidersHorizontal,PanelLeftClose,PanelRightClose,Smartphone,Monitor,Captions,LoaderCircle}from'lucide-react';import'./styles.css';import Timeline from './Timeline';import {drawFrame} from './drawFrame';import PreviewCanvas from './PreviewCanvas';import {useProjectStore} from './projectStore';import {parseLrc,extractEmbeddedLyrics,extractEmbeddedTimedLyrics} from './lyricImport';
 const uid=()=>crypto.randomUUID(),fmt=s=>{s=Math.max(0,s||0);return String(Math.floor(s/60)).padStart(2,'0')+':'+String(Math.floor(s%60)).padStart(2,'0')+'.'+String(Math.floor(s%1*100)).padStart(2,'0')};
 const defaults=()=>({id:uid(),text:'New lyric',start:0,end:1,track:0,lineId:uid(),style:'solid',font:'Inter',size:54,color:'#ffffff',weight:800,opacity:1,blur:0,shadow:true,x:50,y:53,highlightMode:'fade',zoom:false});
@@ -50,7 +52,7 @@ const allFonts=Object.values(fontGroups).flat(),styleTarget=active||lyrics[0]||d
 const fontUrl='https://fonts.googleapis.com/css2?'+allFonts.map(name=>'family='+encodeURIComponent(name).replace(/%20/g,'+')).join('&')+'&display=swap';
 useEffect(()=>{let link=document.querySelector('link[data-valolyrix-fonts]');if(!link){link=document.createElement('link');link.rel='stylesheet';link.dataset.valolyrixFonts='true';document.head.appendChild(link)}link.href=fontUrl},[]);
 const fontOptions=allFonts.filter(name=>name.toLowerCase().includes(fontSearch.toLowerCase()));
-const inspector=<>
+const inspector=<><VzoomPanel/>
 <div className="context-tabs">{(active?['Word','Line','Project']:asset?['Image','Project']:['Project']).map(name=><button key={name} className={inspectorContext===name?'active':''} onClick={()=>{setInspectorContext(name);if(name==='Line')setStyleScope('line')}}>{name}</button>)}</div>
 {active&&inspectorContext!=='Project'&&<><div className="inspecthead"><Type/><div><b>{inspectorContext} properties</b><small>{inspectorContext==='Line'?lyrics.filter(w=>w.lineId===active.lineId).map(w=>w.text).join(' '):active.text}</small></div><button onClick={()=>{setLyrics(v=>v.filter(x=>x.id!==active.id));useProjectStore.getState().deleteClip(active.id)}}><Trash2/></button></div>
 <section><h4>STYLE SCOPE</h4><div className="scope-toggle">{[['word','This word'],['line','This line'],['all','All lyrics']].map(([value,label])=><button key={value} className={styleScope===value?'active':''} onClick={()=>setStyleScope(value)}>{label}</button>)}</div><p className="micro">Changes apply to the selected scope and are recorded in undo history.</p></section>

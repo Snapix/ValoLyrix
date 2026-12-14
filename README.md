@@ -1,5 +1,5 @@
 # ValoLyrix
-Responsive lyric-video editor foundation: multi-image/video timeline, optional person extraction, independent word clips, typography materials, camera push-in preview, local audio and lyric import, YouTube Music metadata search, Zarz timed lyric lookup, project JSON and LRC export.
+Responsive lyric-video editor foundation: multi-image/video timeline, optional person extraction, independent word clips, typography materials, per-word Vzoom camera moves, camera push-in preview, local audio and lyric import, YouTube Music metadata search, Zarz timed lyric lookup, project JSON and LRC export.
 
 API routes: /api/music/search?q=... and /api/lyrics?q=...
 
