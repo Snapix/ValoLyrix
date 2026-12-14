@@ -49,3 +49,10 @@ test('Vzoom stays disabled until enabled and returns a full view before lyrics',
   assert.deepEqual(frame.camera, { x: 50, y: 50, zoom: 1, rot: 0 });
   assert.equal(frame.words.size, 0);
 });
+
+test('Vzoom returns to the full frame when no lyric word is active', () => {
+  const project = projectWithWords();
+  const frame = vzoomAt(project, 2.2);
+  assert.deepEqual(frame.camera, { x: 50, y: 50, zoom: 1, rot: 0 });
+  assert.equal(frame.words.size, 0);
+});
