@@ -16,7 +16,7 @@ export default function VZoomPanel(){
  const record=()=>{setCameraKeyframe(playhead,{...values,easing});setDraft(null)};
  const reset=()=>{clearCameraKeyframes();setDraft(null)};
  const copy=()=>{if(currentFrame)setCopied({...currentFrame})};
- const paste=()=>{if(copied)setCameraKeyframe(playhead,{...copied,id:undefined,time:undefined})};
+ const paste=()=>{if(copied)setCameraKeyframe(playhead,{x:copied.x,y:copied.y,zoom:copied.zoom,rotation:copied.rotation,easing:copied.easing})};
  const generate=()=>{if(!lineId)return;addAutoZoom(lineId,{intensity,easing,zoomOutTime});setDraft(null)};
  const slider=(label,key,min,max,step)=> <label className="vz-control">{label}<output>{Number(values[key]??camera[key]).toFixed(key==='zoom'?2:1)}</output><input type="range" min={min} max={max} step={step} value={values[key]??camera[key]} onChange={e=>edit(key,e.target.value)}/></label>;
  return <div className="camera-panel-wrap">
