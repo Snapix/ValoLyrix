@@ -1,7 +1,7 @@
 
 import { EASES } from './vzoom.js';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-const ease=(t,name='linear')=>{t=clamp(t,0,1);const normalized=String(name).replaceAll('-',' ');const fn=EASES[name]||EASES[normalized]||EASES.linear;return clamp(fn(t),0,1)};
+const ease=(t,name='linear')=>{t=clamp(t,0,1);const aliases={'ease-in':'ease in','ease-out':'ease out','ease-in-out':'ease in-out','cubic-in':'cubic in','cubic-out':'cubic out','cubic-in-out':'cubic in-out'};const fn=EASES[name]||EASES[aliases[name]]||EASES[String(name).replaceAll('-',' ')]||EASES.linear;return clamp(fn(t),0,1)};
 const baseTransform=clip=>({...clip.transform,...clip.props,...clip.props?.transform});
 export function getClipTransformAt(clip,time){
  const base=baseTransform(clip),frames=clip.keyframes||[],keys=['x','y','scale','rotation','opacity'];
@@ -91,7 +91,6 @@ export function drawFrame(ctx,project,time,renderOptions={},legacyHeight,legacyC
    const nextTransition=nextClip?.transitionIn||{duration:0};
    const holdEnd=nextClip&&nextClip.start<=clip.start+clip.duration+.05?nextClip.start+Math.max(0,Number(nextTransition.duration||0)):clip.start+clip.duration;
    const p=clip.props||{},isText=track.type==='lyrics'||track.type==='text'||p.mediaType==='text';
-   const isVzoomWord=false,shot=null;
    if(time<clip.start||time>=clip.start+clip.duration)continue;
    if(p.visible===false)continue;
    const linkedPhoto=track.type==='person'&&clip.linkedTo?prepared.clipsById.get(clip.linkedTo):null;
