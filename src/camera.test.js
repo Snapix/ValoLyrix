@@ -21,6 +21,10 @@ test('camera holds the first and last keyframe values outside the animated range
   ]);
   assert.deepEqual(
     (({ x, y, zoom, rotation }) => ({ x, y, zoom, rotation }))(getCameraAt(project, 0)),
+    { x: 50, y: 50, zoom: 1, rotation: 0 },
+  );
+  assert.deepEqual(
+    (({ x, y, zoom, rotation }) => ({ x, y, zoom, rotation }))(getCameraAt(project, 2)),
     { x: 30, y: 40, zoom: 1.5, rotation: -8 },
   );
   assert.deepEqual(
