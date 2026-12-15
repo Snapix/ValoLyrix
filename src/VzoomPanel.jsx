@@ -80,7 +80,7 @@ export default function VZoomPanel() {
           <label>
             Focus this word
             <select
-              value={id}
+              value={activeId}
               onChange={(event) => {
                 const nextId = event.target.value;
                 setId(nextId);
@@ -88,7 +88,7 @@ export default function VZoomPanel() {
                 if (word) setPlayhead(word.start + Math.min(settings.move, word.duration * 0.9));
               }}
             >
-              <option value="">Choose a word</option>
+              <option value={words[0]?.id || ""}>First lyric word</option>
               {words.map((word) => (
                 <option key={word.id} value={word.id}>
                   {word.props.text || word.props.label || word.id} ({word.start.toFixed(1)}s)
