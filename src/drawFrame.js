@@ -22,6 +22,20 @@ export function preloadProjectImages(project, cache=decodedImages){
  for(const track of project?.tracks||[]) for(const clip of track.clips||[]){const src=clip.src||clip.props?.src||clip.props?.url;if(!src||cache.has(src))continue;const task=fetch(src).then(r=>{if(!r.ok)throw new Error('Image request failed: '+r.status);return r.blob()}).then(blob=>createImageBitmap(blob)).then(bitmap=>{cache.set(src,bitmap);cache.onLoad?.();return bitmap}).catch(error=>{cache.delete(src);console.warn('[ValoLyrix] Image decode failed',error)});cache.set(src,task);pending.push(task)}
  return Promise.all(pending);
 }
+export function prepareTextLayouts(ctx, project, width, height) {
+ const outputWidth=project?.aspect==='16:9'?1920:1080;
+ const renderScale=Math.max(.1,Math.min(1,width/outputWidth));
+ for(const track of project?.tracks||[]) for(const clip of track.clips||[]) {
+  const p=clip.props||{};
+  if(!(track.type==='lyrics'||track.type==='text'||p.mediaType==='text'))continue;
+  const text=String(p.text||p.label||'');if(!text)continue;
+  const fontSize=Math.max(12,Number(p.size||54)*2*renderScale);
+  ctx.font=String(p.weight||800)+' '+fontSize+'px "'+(p.font||'Inter')+'"';
+  let layouts=textLayouts.get(clip);if(!layouts){layouts=new Map();textLayouts.set(clip,layouts)}
+  const key=[text,ctx.font,renderScale,p.style].join('|');
+  if(!layouts.has(key)){const measured=ctx.measureText(text).width,pad=['glass','blur','translucent'].includes(p.style)?34*renderScale:0;layouts.set(key,{measured,pad,boxW:Math.min(width*.95,measured+pad*2),boxH:Math.max(42*renderScale,fontSize*1.1)+(pad?24*renderScale:0)})}
+ }
+}
 function prepareProject(project){
  const cached=preparedProjects.get(project);if(cached)return cached;
  const clipsById=new Map(),tracks=[];
