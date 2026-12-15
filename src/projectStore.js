@@ -229,11 +229,21 @@ export const useProjectStore = create(
 
       beginTransaction: () => set({ transactionBase: clone(get().project) }),
       updateClipLive: (clipId, patch) => set((state) => {
-        const project = { ...state.project, tracks: state.project.tracks.map((track) => ({ ...track, clips: track.clips.map((clip) => clip.id === clipId ? { ...clip, ...patch, props: patch.props ? { ...clip.props, ...patch.props } : clip.props } : { ...clip })) })) };
+        const project = {
+          ...state.project,
+          tracks: state.project.tracks.map((track) => {
+            const clips = track.clips.map((clip) => clip.id === clipId
+              ? { ...clip, ...patch, props: patch.props ? { ...clip.props, ...patch.props } : clip.props }
+              : clip);
+            return { ...track, clips };
+          }),
+        };
         const source = project.tracks.flatMap((track) => track.clips).find((clip) => clip.id === clipId);
-        if (source && (source.start !== undefined || source.duration !== undefined)) {
+        if (source && (patch.start !== undefined || patch.duration !== undefined)) {
           for (const track of project.tracks) if (track.type === 'person') {
-            track.clips = track.clips.map((clip) => clip.linkedTo === clipId ? { ...clip, start: source.start, duration: source.duration } : clip);
+            track.clips = track.clips.map((clip) => clip.linkedTo === clipId
+              ? { ...clip, start: source.start, duration: source.duration }
+              : clip);
           }
         }
         return { project };
