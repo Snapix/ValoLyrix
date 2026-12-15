@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useProjectStore } from './projectStore';
 import { EASES, VZ, vzoomWords } from './vzoom';
 
-export default function V-ZoomPanel() {
+export default function VZoomPanel() {
   const [open, setOpen] = useState(false);
   const [id, setId] = useState('');
   const project = useProjectStore((state) => state.project);
