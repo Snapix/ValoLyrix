@@ -1006,3 +1006,5 @@ body{font-family:Inter,system-ui,sans-serif}
  .app .timeline-editor .trim-handle{width:28px;min-width:28px}
  .app .timeline-editor .timeline-keyframe{width:16px;height:16px}
 }
+
+.app .timeline-editor .tracknames .rulerlabel{position:sticky;top:0;z-index:14;background:#14161c}
