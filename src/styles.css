@@ -561,3 +561,35 @@ body{font-family:Inter,system-ui,sans-serif}
  .app .transform-handle.rotate{top:-17px}
  .app .transform-handle.scale{right:-6px;bottom:-6px}
 }
+
+/* Compact top-right transient editor notifications */
+.app .toast{
+ position:fixed!important;
+ top:calc(env(safe-area-inset-top,0px) + 58px)!important;
+ right:12px!important;
+ bottom:auto!important;
+ left:auto!important;
+ z-index:120!important;
+ width:max-content;
+ max-width:min(320px,calc(100vw - 24px));
+ min-height:0!important;
+ padding:9px 12px!important;
+ border:1px solid #414141!important;
+ border-radius:6px!important;
+ background:#191919!important;
+ color:#ededed!important;
+ box-shadow:0 8px 22px #0009!important;
+ font-size:10px!important;
+ line-height:1.4!important;
+ pointer-events:none;
+ transform:translateY(0);
+ animation:editor-toast-in-out 2s ease forwards;
+}
+@keyframes editor-toast-in-out{
+ 0%{opacity:0;transform:translateY(-7px)}
+ 10%,78%{opacity:1;transform:translateY(0)}
+ 100%{opacity:0;transform:translateY(-4px)}
+}
+@media(max-width:900px){
+ .app .toast{top:calc(env(safe-area-inset-top,0px) + 48px)!important;right:9px!important;max-width:calc(100vw - 18px)}
+}
