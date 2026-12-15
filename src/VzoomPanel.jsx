@@ -1,6 +1,7 @@
 import React,{useEffect,useMemo,useState}from'react';
 import{useProjectStore}from'./projectStore';
 import{getCameraAt}from'./drawFrame';
+import{getPlaybackTime}from'./playbackClock';
 import{EASES,vzoomWords}from'./vzoom';
 
 export default function VZoomPanel(){
@@ -8,15 +9,15 @@ export default function VZoomPanel(){
  const setCameraKeyframe=useProjectStore(s=>s.setCameraKeyframe),clearCameraKeyframes=useProjectStore(s=>s.clearCameraKeyframes),deleteCameraKeyframe=useProjectStore(s=>s.deleteCameraKeyframe),addAutoZoom=useProjectStore(s=>s.addAutoZoom);
  const [open,setOpen]=useState(false),[cameraMode,setCameraMode]=useState(false),[lineId,setLineId]=useState(''),[intensity,setIntensity]=useState(1.35),[easing,setEasing]=useState('ease in-out'),[zoomOutTime,setZoomOutTime]=useState(.5),[draft,setDraft]=useState(null),[copied,setCopied]=useState(null);
  const camera=getCameraAt(project,playhead),frames=project.tracks.find(t=>t.type==='camera')?.clips?.[0]?.keyframes||[];
- const currentFrame=useMemo(()=>frames.reduce((best,frame)=>!best||Math.abs(frame.time-playhead)<Math.abs(best.time-playhead)?frame:best,null),[frames,playhead]);
+ const nearestFrame=()=>frames.reduce((best,frame)=>!best||Math.abs(frame.time-getPlaybackTime())<Math.abs(best.time-getPlaybackTime())?frame:best,null);
  const words=vzoomWords(project),lines=useMemo(()=>{const map=new Map();for(const word of words){const id=word.props?.lineId||word.id;if(!map.has(id))map.set(id,word)}return [...map.entries()]},[words]);
  useEffect(()=>{if(!lineId&&lines.length)setLineId(lines[0][0])},[lineId,lines]);
  const values=draft||camera;
  const edit=(key,value)=>setDraft(v=>({... (v || camera), [key]:Number(value)}));
- const record=()=>{setCameraKeyframe(playhead,{...values,easing});setDraft(null)};
+ const record=()=>{const at=getPlaybackTime(),live=getCameraAt(useProjectStore.getState().project,at);setCameraKeyframe(at,{...(draft||live),easing});setPlayhead(at);setDraft(null)};
  const reset=()=>{clearCameraKeyframes();setDraft(null)};
- const copy=()=>{if(currentFrame)setCopied({...currentFrame})};
- const paste=()=>{if(copied)setCameraKeyframe(playhead,{x:copied.x,y:copied.y,zoom:copied.zoom,rotation:copied.rotation,easing:copied.easing})};
+ const copy=()=>{const frame=nearestFrame();if(frame)setCopied({...frame})};
+ const paste=()=>{if(copied){const at=getPlaybackTime();setCameraKeyframe(at,{x:copied.x,y:copied.y,zoom:copied.zoom,rotation:copied.rotation,easing:copied.easing});setPlayhead(at)}};
  const generate=()=>{if(!lineId)return;addAutoZoom(lineId,{intensity,easing,zoomOutTime});setDraft(null)};
  const slider=(label,key,min,max,step)=> <label className="vz-control">{label}<output>{Number(values[key]??camera[key]).toFixed(key==='zoom'?2:1)}</output><input type="range" min={min} max={max} step={step} value={values[key]??camera[key]} onChange={e=>edit(key,e.target.value)}/></label>;
  return <div className="camera-panel-wrap">
@@ -30,8 +31,8 @@ export default function VZoomPanel(){
    {slider('Rotation','rotation',-180,180,1)}
    <label className="vz-control">Easing<select value={easing} onChange={e=>setEasing(e.target.value)}>{Object.keys(EASES).map(name=><option key={name}>{name}</option>)}</select></label>
    <div className="vz-word-actions"><button type="button" onClick={record}>Record keyframe</button><button type="button" onClick={()=>{setDraft(null);setCameraMode(!cameraMode);window.dispatchEvent(new CustomEvent('valolyrix:camera-mode',{detail:{enabled:!cameraMode}}))}}>{cameraMode?'Exit camera edit':'Edit in preview'}</button></div>
-   <div className="vz-word-actions"><button type="button" disabled={!currentFrame} onClick={()=>currentFrame&&setPlayhead(currentFrame.time)}>Go to keyframe</button><button type="button" disabled={!currentFrame} onClick={()=>currentFrame&&deleteCameraKeyframe(currentFrame.id)}>Delete keyframe</button></div>
-   <div className="vz-word-actions"><button type="button" disabled={!currentFrame} onClick={copy}>Copy keyframe</button><button type="button" disabled={!copied} onClick={paste}>Paste at playhead</button></div>
+   <div className="vz-word-actions"><button type="button" disabled={!frames.length} onClick={()=>{const frame=nearestFrame();if(frame)setPlayhead(frame.time)}}>Go to keyframe</button><button type="button" disabled={!frames.length} onClick={()=>{const frame=nearestFrame();if(frame)deleteCameraKeyframe(frame.id)}}>Delete keyframe</button></div>
+   <div className="vz-word-actions"><button type="button" disabled={!frames.length} onClick={copy}>Copy keyframe</button><button type="button" disabled={!copied} onClick={paste}>Paste at playhead</button></div>
    <button type="button" onClick={reset}>Reset camera · clear all keyframes</button>
    <div className="vz-section-title">V-ZOOM GENERATOR</div>
    <p className="camera-help">Generate ordinary camera keyframes from a lyric line. Every generated diamond remains editable on the Camera track.</p>
