@@ -76,6 +76,7 @@ const initialProject = {
   aspect: '9:16',
   fps: 30,
   tracks: [
+    { id: 'track-camera', type: 'camera', name: 'Camera', clips: [] },
     { id: 'track-person', type: 'person', name: 'Person', clips: [] },
     { id: 'track-text-1', type: 'text', name: 'Text', clips: [] },
     { id: 'track-media', type: 'media', name: 'Media', clips: [] },
@@ -126,39 +127,69 @@ export const useProjectStore = create(
         }
         const textTracks = lanes.length ? lanes.map((clips, index) => ({ id: `track-text-${index + 1}`, type: 'text', name: lanes.length > 1 ? `Text ${index + 1}` : 'Text', clips })) : [{ id: 'track-text-1', type: 'text', name: 'Text', clips: [] }];
         const audioTracks = song?.url ? [{ id: 'track-audio', type: 'audio', name: 'Audio', clips: [{ id: song.id || 'audio-main', start: 0, duration: Number(song.duration || 35), src: song.url, props: { label: song.title || song.name || 'Song', mediaType: 'audio', src: song.url }, transform: {}, keyframes: [], transitionIn: { type: 'cut', duration: 0 }, layerMode: 'audio' }] }] : [];
-        const cameraTrack = state.project.tracks.find((track) => track.type === 'camera' && track.clips?.length);
+        const cameraTrack = state.project.tracks.find((track) => track.type === 'camera') || { id: 'track-camera', type: 'camera', name: 'Camera', clips: [] };
         return { project: { ...state.project, tracks: [
+          cameraTrack,
           { id: 'track-person', type: 'person', name: 'Person', clips: people },
           ...textTracks,
           { id: 'track-media', type: 'media', name: 'Media', clips: media },
           ...audioTracks,
-          ...(cameraTrack ? [cameraTrack] : []),
         ] } };
+      }),
+      setCameraKeyframe: (time, patch = {}) => {
+        const at = Math.max(0, Number(time) || 0); let id = null;
+        get().transact((project) => {
+          let track = project.tracks.find((item) => item.type === 'camera');
+          if (!track) { track = { id: 'track-camera', type: 'camera', name: 'Camera', clips: [] }; project.tracks.unshift(track); }
+          let clip = track.clips[0];
+          if (!clip) { clip = { id: 'camera-global', start: 0, duration: 86400, props: { label: 'Camera' }, keyframes: [] }; track.clips = [clip]; }
+          const frames = [...(clip.keyframes || [])], index = frames.findIndex((frame) => Math.abs(frame.time - at) < 0.025);
+          const frame = { id: index >= 0 ? frames[index].id : makeId(), time: at, x: 50, y: 50, zoom: 1, rotation: 0, easing: 'linear', ...(index >= 0 ? frames[index] : {}), ...patch };
+          if (index >= 0) frames[index] = frame; else frames.push(frame);
+          clip.keyframes = frames.sort((x, y) => x.time - y.time); id = frame.id;
+        });
+        return id;
+      },
+      updateCameraAtTimeLive: (time, patch = {}) => set((state) => {
+        const project = clone(state.project);
+        let track = project.tracks.find((item) => item.type === 'camera');
+        if (!track) { track = { id: 'track-camera', type: 'camera', name: 'Camera', clips: [] }; project.tracks.unshift(track); }
+        let clip = track.clips[0];
+        if (!clip) { clip = { id: 'camera-global', start: 0, duration: 86400, props: { label: 'Camera' }, keyframes: [] }; track.clips = [clip]; }
+        const at = Math.max(0, Number(time) || 0), frames = [...(clip.keyframes || [])], index = frames.findIndex((frame) => Math.abs(frame.time - at) < 0.025);
+        const frame = { id: index >= 0 ? frames[index].id : makeId(), time: at, x: 50, y: 50, zoom: 1, rotation: 0, easing: 'linear', ...(index >= 0 ? frames[index] : {}), ...patch };
+        if (index >= 0) frames[index] = frame; else frames.push(frame);
+        clip.keyframes = frames.sort((x, y) => x.time - y.time);
+        return { project };
+      }),
+      deleteCameraKeyframe: (frameId) => get().transact((project) => {
+        const track = project.tracks.find((item) => item.type === 'camera'), clip = track?.clips?.[0];
+        if (!clip) return;
+        clip.keyframes = (clip.keyframes || []).filter((frame) => frame.id !== frameId);
+        if (!clip.keyframes.length) track.clips = [];
+      }),
+      clearCameraKeyframes: () => get().transact((project) => {
+        const track = project.tracks.find((item) => item.type === 'camera'); if (track) track.clips = [];
       }),
       addAutoZoom: (lineId, config = {}) => {
         const words = get().project.tracks.filter((track) => track.type === 'text' || track.type === 'lyrics').flatMap((track) => track.clips).filter((clip) => clip.props?.lineId === lineId).sort((a, b) => a.start - b.start);
         if (!words.length) return null;
-        const start = words[0].start, end = Math.max(...words.map((clip) => clip.start + clip.duration));
-        const zoomOutTime = Math.min(Math.max(0.1, Number(config.zoomOutTime ?? 0.5)), Math.max(0.1, end - start));
-        const intensity = Math.max(1.05, Math.min(3, Number(config.intensity ?? 1.35)));
-        const focusX = Number(words[0].props?.x ?? 50), focusY = Number(words[0].props?.y ?? 53);
-        const easing = config.easing || 'ease-in-out';
-        const duration = end - start;
-        const zoomInAt = start + Math.min(0.25, duration * 0.3);
-        const zoomOutAt = Math.max(zoomInAt, end - Math.min(zoomOutTime, duration * 0.6));
-        const frame = (time, zoom) => ({ id: makeId(), time, zoom, x: focusX, y: focusY, easing });
-        const keyframes = duration < 0.4
-          ? [frame(start, 1), frame(start + duration * 0.5, intensity), frame(end, 1)]
-          : [frame(start, 1), frame(zoomInAt, intensity), frame(zoomOutAt, intensity), frame(end, 1)];
-        const id = makeId();
+        const start = words[0].start, end = Math.max(...words.map((clip) => clip.start + clip.duration)), duration = Math.max(.1, end - start);
+        const zoomOut = Math.min(Math.max(.1, Number(config.zoomOutTime ?? .5)), duration), intensity = Math.max(1.05, Math.min(3, Number(config.intensity ?? 1.35)));
+        const focusX = Number(words[0].transform?.x ?? words[0].props?.x ?? 50), focusY = Number(words[0].transform?.y ?? words[0].props?.y ?? 50);
+        const easing = config.easing || 'ease-in-out', zoomInAt = start + Math.min(.25, duration * .3), zoomOutAt = Math.max(zoomInAt, end - Math.min(zoomOut, duration * .6));
+        const makeFrame = (time, zoom) => ({ id: makeId(), time, x: focusX, y: focusY, zoom, rotation: 0, easing });
+        const generated = duration < .4 ? [makeFrame(start,1),makeFrame(start+duration*.5,intensity),makeFrame(end,1)] : [makeFrame(start,1),makeFrame(zoomInAt,intensity),makeFrame(zoomOutAt,intensity),makeFrame(end,1)];
+        let selectedId = null;
         get().transact((project) => {
           let track = project.tracks.find((item) => item.type === 'camera');
-          if (!track) { track = { id: 'track-camera', type: 'camera', name: 'Camera', clips: [] }; project.tracks.push(track); }
-          track.clips = track.clips.filter((clip) => clip.props?.lineId !== lineId);
-          track.clips.push({ id, start, duration: end - start, props: { label: 'Auto zoom · ' + lineId, lineId, intensity, easing: config.easing || 'ease-in-out', zoomOutTime }, keyframes });
+          if (!track) { track = { id: 'track-camera', type: 'camera', name: 'Camera', clips: [] }; project.tracks.unshift(track); }
+          let clip = track.clips[0];
+          if (!clip) { clip = { id: 'camera-global', start: 0, duration: 86400, props: { label: 'Camera' }, keyframes: [] }; track.clips = [clip]; }
+          clip.keyframes = [...(clip.keyframes || []).filter((frame) => frame.time < start || frame.time > end), ...generated].sort((x,y)=>x.time-y.time);
+          selectedId = clip.id;
         });
-        set({ selectedClipId: id });
-        return id;
+        set({ selectedClipId: selectedId }); return selectedId;
       },
       updateKeyframe: (clipId, keyframeId, patch) => get().transact((project) => {
         for (const track of project.tracks) {
