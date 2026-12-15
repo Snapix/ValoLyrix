@@ -15,6 +15,13 @@ export function getClipTransformAt(clip,time){
  return {...base,...Object.fromEntries(keys.filter(k=>before[k]!=null||after[k]!=null).map(k=>{const a=Number(before[k]??base[k]??(k==='opacity'?1:k==='scale'?100:0)),b=Number(after[k]??a);return[k,a+(b-a)*progress]}))};
 }
 const preparedProjects=new WeakMap();
+const decodedImages=new Map();
+const textLayouts=new WeakMap();
+export function preloadProjectImages(project, cache=decodedImages){
+ const pending=[];
+ for(const track of project?.tracks||[]) for(const clip of track.clips||[]){const src=clip.src||clip.props?.src||clip.props?.url;if(!src||cache.has(src))continue;const task=fetch(src).then(r=>{if(!r.ok)throw new Error('Image request failed: '+r.status);return r.blob()}).then(blob=>createImageBitmap(blob)).then(bitmap=>{cache.set(src,bitmap);cache.onLoad?.();return bitmap}).catch(error=>{cache.delete(src);console.warn('[ValoLyrix] Image decode failed',error)});cache.set(src,task);pending.push(task)}
+ return Promise.all(pending);
+}
 function prepareProject(project){
  const cached=preparedProjects.get(project);if(cached)return cached;
  const clipsById=new Map(),tracks=[];
@@ -50,7 +57,7 @@ export function drawFrame(ctx,project,time,camera={},legacyHeight,legacyCache){
  const legacy=typeof camera==='number';
  const width=legacy?camera:Number(camera.width||ctx.canvas.width);
  const height=legacy?legacyHeight:Number(camera.height||ctx.canvas.height);
- const cache=legacy?(legacyCache||new Map()):(camera.cache||new Map());
+ const cache=legacy?(legacyCache||decodedImages):(camera.cache||decodedImages);
  ctx.save();ctx.clearRect(0,0,width,height);ctx.fillStyle='#11131a';ctx.fillRect(0,0,width,height);
  const vz=vzoomAt(project,time),camera=vz?null:cameraAt(project,time);
  if(vz){const c=vz.camera;ctx.translate(width/2,height/2);ctx.rotate(-c.rot*Math.PI/180);ctx.scale(c.zoom,c.zoom);ctx.translate(-c.x/100*width,-c.y/100*height)}
@@ -94,7 +101,7 @@ export function drawFrame(ctx,project,time,camera={},legacyHeight,legacyCache){
     if(mode==='pop-in'&&progress<.2)ctx.globalAlpha*=clamp(progress/.2,0,1);if(mode==='fade')ctx.globalAlpha*=clamp(progress/.2,0,1);
     const fontSize=Math.max(12,Number(p.size||54)*2*renderScale*scale);
     ctx.translate(x,y);ctx.rotate(rotation);ctx.font=String(p.weight||800)+' '+fontSize+'px "'+(p.font||'Inter')+'"';ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';
-    const measured=ctx.measureText(text).width,pad=['glass','blur','translucent'].includes(p.style)?34*renderScale:0,boxW=Math.min(width*.95,measured+pad*2),boxH=Math.max(42*renderScale,fontSize*1.1)+(pad?24*renderScale:0),radius=Math.min(26*renderScale,boxH*.22);
+    let layouts=textLayouts.get(clip);if(!layouts){layouts=new Map();textLayouts.set(clip,layouts)}const key=[text,ctx.font,renderScale,p.style].join('|');let layout=layouts.get(key);if(!layout){const measured=ctx.measureText(text).width,pad=['glass','blur','translucent'].includes(p.style)?34*renderScale:0;layout={measured,pad,boxW:Math.min(width*.95,measured+pad*2),boxH:Math.max(42*renderScale,fontSize*1.1)+(pad?24*renderScale:0)};layouts.set(key,layout)}const {measured,pad,boxW,boxH}=layout,radius=Math.min(26*renderScale,boxH*.22);
     if(['glass','blur','translucent'].includes(p.style)){ctx.save();ctx.shadowBlur=0;ctx.fillStyle=p.fillColor?(p.fillColor+(p.style==='glass'?'29':p.style==='blur'?'21':'3d')):'rgba(255,255,255,'+(p.style==='glass'?.16:p.style==='blur'?.13:.24)+')';ctx.beginPath();ctx.roundRect(-boxW/2,-boxH/2,boxW,boxH,radius);ctx.fill();if(p.style==='glass'){ctx.strokeStyle='rgba(255,255,255,.36)';ctx.lineWidth=2;ctx.stroke()}ctx.restore()}
     if(p.glow>0){ctx.shadowColor=p.glowColor||'#a78bfa';ctx.shadowBlur=Number(p.glow)*2*renderScale}else{ctx.shadowColor=p.shadow===false?'transparent':(p.shadowColor||'#000');ctx.shadowBlur=p.shadow===false?0:Number(p.shadowBlur??18)*renderScale}
     const fill=p.gradient?ctx.createLinearGradient(-measured/2,0,measured/2,0):null;if(fill){fill.addColorStop(0,p.gradientStart||'#fff');fill.addColorStop(1,p.gradientEnd||'#a78bfa')}
