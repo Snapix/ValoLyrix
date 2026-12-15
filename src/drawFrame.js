@@ -81,6 +81,8 @@ export function drawFrame(ctx,project,time,width,height,cache=new Map()){
    }
    const x=Number(tr.x??50)/100*width+dx,y=Number(tr.y??50)/100*height+dy,rotation=Number(tr.rotation||0)*Math.PI/180;
    ctx.save();ctx.globalAlpha=alpha;
+   // V-Zoom is a footage camera move: keep lyric/text overlays screen-locked.
+   if(vz&&isText)ctx.setTransform(1,0,0,1,0,0);
    if(isText){
     const original=String(p.text||p.label||'');if(!original){ctx.restore();continue}
     const progress=clamp(elapsed/Math.max(.001,clip.duration),0,1),mode=p.highlightMode||'fade';
