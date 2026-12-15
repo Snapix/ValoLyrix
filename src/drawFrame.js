@@ -62,7 +62,8 @@ export function getCameraAt(project, time) {
  const frames = [...(clip?.keyframes || [])].sort((a,b)=>a.time-b.time);
  const neutral = { x: 50, y: 50, zoom: 1, rotation: 0 };
  if (!frames.length) return neutral;
- if (time <= frames[0].time) return { ...neutral, ...frames[0] };
+ if (time < frames[0].time) return neutral;
+ if (time === frames[0].time) return { ...neutral, ...frames[0] };
  if (time >= frames[frames.length - 1].time) return { ...neutral, ...frames[frames.length - 1] };
  let low=0,high=frames.length;
  while(low<high){const mid=(low+high)>>1;if(frames[mid].time<=time)low=mid+1;else high=mid}
