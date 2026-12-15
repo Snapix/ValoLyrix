@@ -73,6 +73,7 @@ export default function VZoomPanel() {
           {!words.length && <p>Import word-timed lyrics to generate a camera move for each word.</p>}
           <div className="vz-section-title">GLOBAL CAMERA</div>
           {slider('Zoom amount', settings.zoom, 1, 5, 0.1, (zoom) => setSettings({ zoom }))}
+          {slider('Camera rotation', settings.rot, -30, 30, 1, (rot) => setSettings({ rot }))}
           {slider('Move duration', settings.move, 0.05, 1.5, 0.05, (move) => setSettings({ move }))}
           {slider('Return to full view', settings.outro, 0.2, 3, 0.1, (outro) => setSettings({ outro }))}
           {easingSelect(settings.ease, (ease) => setSettings({ ease }))}
