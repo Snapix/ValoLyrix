@@ -6,7 +6,7 @@ import{EASES,vzoomWords}from'./vzoom';
 export default function VZoomPanel(){
  const project=useProjectStore(s=>s.project),playhead=useProjectStore(s=>s.playhead),setPlayhead=useProjectStore(s=>s.setPlayhead);
  const setCameraKeyframe=useProjectStore(s=>s.setCameraKeyframe),clearCameraKeyframes=useProjectStore(s=>s.clearCameraKeyframes),deleteCameraKeyframe=useProjectStore(s=>s.deleteCameraKeyframe),addAutoZoom=useProjectStore(s=>s.addAutoZoom);
- const [open,setOpen]=useState(false),[cameraMode,setCameraMode]=useState(false),[lineId,setLineId]=useState(''),[intensity,setIntensity]=useState(1.35),[easing,setEasing]=useState('ease-in-out'),[zoomOutTime,setZoomOutTime]=useState(.5),[draft,setDraft]=useState(null),[copied,setCopied]=useState(null);
+ const [open,setOpen]=useState(false),[cameraMode,setCameraMode]=useState(false),[lineId,setLineId]=useState(''),[intensity,setIntensity]=useState(1.35),[easing,setEasing]=useState('ease in-out'),[zoomOutTime,setZoomOutTime]=useState(.5),[draft,setDraft]=useState(null),[copied,setCopied]=useState(null);
  const camera=getCameraAt(project,playhead),frames=project.tracks.find(t=>t.type==='camera')?.clips?.[0]?.keyframes||[];
  const currentFrame=useMemo(()=>frames.reduce((best,frame)=>!best||Math.abs(frame.time-playhead)<Math.abs(best.time-playhead)?frame:best,null),[frames,playhead]);
  const words=vzoomWords(project),lines=useMemo(()=>{const map=new Map();for(const word of words){const id=word.props?.lineId||word.id;if(!map.has(id))map.set(id,word)}return [...map.entries()]},[words]);
