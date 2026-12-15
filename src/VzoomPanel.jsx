@@ -61,7 +61,7 @@ export default function VZoomPanel() {
       </button>
       {open && (
         <div className="vz-panel" role="dialog" aria-label="V-Zoom camera controls">
-          <header><div><b>V-Zoom camera</b><small>Camera moves; lyric layers stay anchored</small></div><button onClick={() => setOpen(false)}>Done</button></header>
+          <header><div><b>V-Zoom camera</b><small>Footage zooms; lyrics stay locked in place</small></div><button onClick={() => setOpen(false)}>Done</button></header>
           <label className="vz-row">
             Automatic word tracking
             <input
