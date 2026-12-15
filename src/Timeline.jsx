@@ -1,7 +1,7 @@
 import React,{useCallback,useEffect,useMemo,useRef,useState}from'react';
 import{Layers3,Undo2,Redo2,Scissors,Trash2,ZoomIn,ZoomOut}from'lucide-react';
 import{useProjectStore}from'./projectStore';
-import{subscribePlayback,seekPlayback}from'./playbackClock';
+import{subscribePlayback,seekPlayback,getPlaybackTime}from'./playbackClock';
 import{nearestFreeStart,pointerToTime,snapTime,timeToPixels,placeExternalDrop,getDropStart}from'./timelineRules';
 const BASE_PPS=42,TRACK_HEIGHT=54,RULER_HEIGHT=26,clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const fmt=n=>{n=Math.max(0,n);return String(Math.floor(n/60)).padStart(2,'0')+':'+String(Math.floor(n%60)).padStart(2,'0')+'.'+Math.floor(n%1*10)};
@@ -19,7 +19,7 @@ export default function Timeline({onExternalDrop}){
  useEffect(()=>{updateView();const node=scrollRef.current;if(!node)return;const ro=new ResizeObserver(updateView);ro.observe(node);return()=>ro.disconnect()},[updateView]);
  useEffect(()=>subscribePlayback((time)=>{if(playheadRef.current)playheadRef.current.style.left=(time*pps)+'px';if(timeLabelRef.current)timeLabelRef.current.textContent=fmt(time)+' / '+fmt(maxTime);const node=scrollRef.current;if(node&&window.matchMedia('(max-width:900px)').matches&&playing&&!manualScroll.current){const target=Math.max(0,time*pps-node.clientWidth/2);if(Math.abs(node.scrollLeft-target)>3)node.scrollLeft=target}}),[pps,maxTime,playing]);
  useEffect(()=>{const node=scrollRef.current;if(!node)return;const x=playhead*pps;if(playing&&!manualScroll.current){const right=node.scrollLeft+node.clientWidth;if(x>right-48)node.scrollLeft=x-node.clientWidth+90;else if(x<node.scrollLeft+20)node.scrollLeft=Math.max(0,x-90)}lastPlayhead.current=playhead},[playhead,pps,playing]);
- const changeZoom=next=>{const node=scrollRef.current;if(!node)return;const anchor=playhead*pps,screenX=anchor-node.scrollLeft;const fitZoom=clamp((node.clientWidth-30)/(maxTime*BASE_PPS),.02,5);const nextZoom=clamp(next,fitZoom,5);setZoom(nextZoom);requestAnimationFrame(()=>{const target=playhead*BASE_PPS*nextZoom-screenX;node.scrollLeft=Math.max(0,target);updateView()})};
+ const changeZoom=next=>{const node=scrollRef.current;if(!node)return;const anchor=getPlaybackTime()*pps,screenX=anchor-node.scrollLeft;const fitZoom=clamp((node.clientWidth-30)/(maxTime*BASE_PPS),.02,5);const nextZoom=clamp(next,fitZoom,5);setZoom(nextZoom);requestAnimationFrame(()=>{const target=playhead*BASE_PPS*nextZoom-screenX;node.scrollLeft=Math.max(0,target);updateView()})};
  const fit=()=>{const node=scrollRef.current;if(!node)return;const next=clamp((node.clientWidth-30)/(maxTime*BASE_PPS),.02,5);setZoom(next);requestAnimationFrame(()=>{node.scrollLeft=0;updateView()})};
  const timeAt=(event)=>{const node=scrollRef.current,rect=node.getBoundingClientRect();return pointerToTime(event.clientX,rect.left,node.scrollLeft,pps)};
  const candidates=useMemo(()=>[playhead,...all.flatMap(c=>[c.start,clipEnd(c)]),...tracks.filter(t=>t.type==='text').flatMap(t=>t.clips.map(c=>c.start))],[playhead,all,tracks]);
