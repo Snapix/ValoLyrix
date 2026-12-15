@@ -11,12 +11,22 @@ export default function VZoomPanel() {
   const settings = { ...VZ, ...project.vzoom };
   const setSettings = (patch) => updateProjectSettings({ vzoom: { ...settings, ...patch } });
   const words = vzoomWords(project);
-  const selectedWord = words.find((word) => word.id === id);
+  const activeId = id || words[0]?.id || '';
+  const selectedWord = words.find((word) => word.id === activeId);
   const wordSettings = settings.words || {};
-  const override = wordSettings[id] || {};
+  const override = wordSettings[activeId] || {};
   const setWord = (patch) => setSettings({
-    words: { ...wordSettings, [id]: { ...override, ...patch } },
+    words: { ...wordSettings, [activeId]: { ...override, ...patch } },
   });
+  const clearWordFocus = () => {
+    const nextWords = { ...wordSettings };
+    const next = { ...(nextWords[activeId] || {}) };
+    delete next.x;
+    delete next.y;
+    if (Object.keys(next).length) nextWords[activeId] = next;
+    else delete nextWords[activeId];
+    setSettings({ words: nextWords });
+  };
   const slider = (label, value, min, max, step, onChange) => (
     <label key={label}>
       {label}<output>{value ?? 'auto'}</output>
@@ -51,9 +61,9 @@ export default function VZoomPanel() {
       </button>
       {open && (
         <div className="vz-panel" role="dialog" aria-label="V-Zoom camera controls">
-          <header><b>Vzoom</b><button onClick={() => setOpen(false)}>Done</button></header>
+          <header><div><b>V-Zoom camera</b><small>Camera moves; lyric layers stay anchored</small></div><button onClick={() => setOpen(false)}>Done</button></header>
           <label className="vz-row">
-            Enable automatic word camera
+            Automatic word tracking
             <input
               type="checkbox"
               checked={settings.on}
@@ -61,13 +71,13 @@ export default function VZoomPanel() {
             />
           </label>
           {!words.length && <p>Import word-timed lyrics to generate a camera move for each word.</p>}
+          <div className="vz-section-title">GLOBAL CAMERA</div>
+          {slider('Zoom amount', settings.zoom, 1, 5, 0.1, (zoom) => setSettings({ zoom }))}
+          {slider('Move duration', settings.move, 0.05, 1.5, 0.05, (move) => setSettings({ move }))}
+          {slider('Return to full view', settings.outro, 0.2, 3, 0.1, (outro) => setSettings({ outro }))}
           {easingSelect(settings.ease, (ease) => setSettings({ ease }))}
-          {slider('Zoom', settings.zoom, 1, 5, 0.1, (zoom) => setSettings({ zoom }))}
-          {slider('Tilt (degrees)', settings.rot, 0, 45, 1, (rot) => setSettings({ rot }))}
-          {slider('Move time (s)', settings.move, 0.05, 1.5, 0.05, (move) => setSettings({ move }))}
-          {slider('Final full view (s)', settings.outro, 0.2, 3, 0.1, (outro) => setSettings({ outro }))}
           <label>
-            Override one word
+            Focus this word
             <select
               value={id}
               onChange={(event) => {
@@ -87,15 +97,19 @@ export default function VZoomPanel() {
           </label>
           {selectedWord && (
             <>
+              <div className="vz-word-actions">
+                <button type="button" onClick={() => setPlayhead(selectedWord.start)}>Jump to word</button>
+                <button type="button" onClick={clearWordFocus}>Follow text position</button>
+              </div>
+              {slider('Camera zoom', override.zoom ?? settings.zoom, 1, 5, 0.1, (zoom) => setWord({ zoom }))}
+              {slider('Focus horizontal', override.x ?? selectedWord.props?.x ?? 50, 5, 95, 1, (x) => setWord({ x }))}
+              {slider('Focus vertical', override.y ?? selectedWord.props?.y ?? 53, 5, 95, 1, (y) => setWord({ y }))}
+              {slider('Camera rotation', override.rot ?? 0, -30, 30, 1, (rot) => setWord({ rot }))}
               {easingSelect(override.ease || '', (ease) => setWord({ ease }), true)}
-              {slider('Word zoom', override.zoom, 1, 5, 0.1, (zoom) => setWord({ zoom }))}
-              {slider('Word rotation', override.rot, -180, 180, 1, (rot) => setWord({ rot }))}
-              {slider('Position across', override.x, 5, 95, 1, (x) => setWord({ x }))}
-              {slider('Position down', override.y, 5, 95, 1, (y) => setWord({ y }))}
               <button
                 onClick={() => {
                   const nextWords = { ...wordSettings };
-                  delete nextWords[id];
+                  delete nextWords[activeId];
                   setSettings({ words: nextWords });
                 }}
               >
