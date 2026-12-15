@@ -1,6 +1,7 @@
 
+import { EASES } from './vzoom.js';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-const ease=(t,name='linear')=>{t=clamp(t,0,1);if(name==='ease-in')return t*t;if(name==='ease-out')return 1-(1-t)*(1-t);if(name==='ease-in-out')return t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2;return t};
+const ease=(t,name='linear')=>{t=clamp(t,0,1);const normalized=String(name).replaceAll('-',' ');const fn=EASES[name]||EASES[normalized]||EASES.linear;return clamp(fn(t),0,1)};
 const baseTransform=clip=>({...clip.transform,...clip.props,...clip.props?.transform});
 export function getClipTransformAt(clip,time){
  const base=baseTransform(clip),frames=clip.keyframes||[],keys=['x','y','scale','rotation','opacity'];
