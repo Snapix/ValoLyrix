@@ -84,8 +84,8 @@ export function vzoomAt(project, time) {
       end: word.start + word.duration,
       ease: override.ease || settings.ease,
       // Camera focus follows the word's authored position; never move the word itself.
-      x: override.x ?? Number(word.transform?.x ?? word.props?.x ?? 50),
-      y: override.y ?? Number(word.transform?.y ?? word.props?.y ?? 53),
+      x: override.x ?? Number(word.transform?.x ?? word.props?.transform?.x ?? word.props?.x ?? 50),
+      y: override.y ?? Number(word.transform?.y ?? word.props?.transform?.y ?? word.props?.y ?? 53),
       zoom: override.zoom ?? settings.zoom,
       rot: override.rot ?? settings.rot,
     };
