@@ -1,10 +1,11 @@
 import React,{useEffect,useMemo,useRef}from'react';
 import{useProjectStore}from'./projectStore';
-import{drawFrame,getClipTransformAt}from'./drawFrame';
+import{drawFrame,getClipTransformAt,preloadProjectImages}from'./drawFrame';
+import{subscribePlayback,getPlaybackTime}from'./playbackClock';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 export default function PreviewCanvas({portrait=true,onTransform,audioRef}){
  const canvasRef=useRef(null),stageRef=useRef(null),cache=useRef(new Map()),gesture=useRef(null);
- const project=useProjectStore(s=>s.project),playhead=useProjectStore(s=>s.playhead),playing=useProjectStore(s=>s.playing),selectedClipId=useProjectStore(s=>s.selectedClipId),updateClipPropsLive=useProjectStore(s=>s.updateClipPropsLive),beginTransaction=useProjectStore(s=>s.beginTransaction),commitTransaction=useProjectStore(s=>s.commitTransaction);
+ const project=useProjectStore(s=>s.project),playhead=useProjectStore(s=>s.playhead),selectedClipId=useProjectStore(s=>s.selectedClipId),updateClipPropsLive=useProjectStore(s=>s.updateClipPropsLive),beginTransaction=useProjectStore(s=>s.beginTransaction),commitTransaction=useProjectStore(s=>s.commitTransaction);
  const width=portrait?540:960,height=portrait?960:540;
  const clips=useMemo(()=>project.tracks.flatMap(track=>track.clips.map(clip=>({...clip,trackType:track.type,trackId:track.id}))),[project]);
  const selectedClip=clips.find(c=>c.id===selectedClipId&&playhead>=c.start&&playhead<c.start+c.duration&&c.trackType!=='audio');
@@ -18,33 +19,22 @@ export default function PreviewCanvas({portrait=true,onTransform,audioRef}){
   const canvas=canvasRef.current;if(!canvas)return;
   canvas.width=width;canvas.height=height;
   const ctx=canvas.getContext('2d',{alpha:false,desynchronized:true});if(!ctx)return;
-  let raf=0,lastDraw=0,disposed=false;
+  let raf=0,disposed=false,dirty=true,lastDraw=0;
+  const schedule=()=>{dirty=true;if(!raf)raf=requestAnimationFrame(draw)};
   const draw=stamp=>{
    raf=0;if(disposed)return;
-   const state=useProjectStore.getState();
-   const interval=1000/30;
-   if(!state.playing||!lastDraw||stamp-lastDraw>=interval){
-    const audioTime=state.playing?Number(audioRef?.current?.currentTime):NaN;
-    const frameTime=Number.isFinite(audioTime)?audioTime:state.playhead;
-    drawFrame(ctx,state.project,frameTime,width,height,cache.current);
-    lastDraw=stamp||performance.now();
-   }
-   if(state.playing)raf=requestAnimationFrame(draw);
+   const time=getPlaybackTime();
+   if(dirty||time!==lastDraw){drawFrame(ctx,useProjectStore.getState().project,time,{width,height,cache:cache.current});dirty=false;lastDraw=time}
+   if(!disposed&&playbackRunning)raf=requestAnimationFrame(draw);
   };
-  const schedule=()=>{
-   if(disposed||raf)return;
-   raf=requestAnimationFrame(draw);
-  };
+  let playbackRunning=false;
+  const unsubscribeClock=subscribePlayback((time,state)=>{playbackRunning=state.playing;schedule()});
   cache.current.onLoad=schedule;
-  const unsubscribe=useProjectStore.subscribe((next,previous)=>{
-   if(next.project!==previous.project||next.playhead!==previous.playhead||next.playing!==previous.playing){
-    if(next.playing){schedule()}
-    else{if(raf)cancelAnimationFrame(raf);raf=requestAnimationFrame(draw)}
-   }
-  });
-  draw(performance.now());
-  return()=>{disposed=true;unsubscribe();if(raf)cancelAnimationFrame(raf);cache.current.onLoad=null};
- },[width,height,audioRef]);
+  const unsubscribeStore=useProjectStore.subscribe((next,previous)=>{if(next.project!==previous.project)schedule()});
+  preloadProjectImages(project,cache.current).then(schedule);
+  schedule();
+  return()=>{disposed=true;unsubscribeClock();unsubscribeStore();if(raf)cancelAnimationFrame(raf);cache.current.onLoad=null};
+ },[width,height,project]);
  const patch=value=>{if(selected)updateClipPropsLive(selected.id,value)};
  const start=(event,mode)=>{
   if(!selected)return;event.preventDefault();event.stopPropagation();
