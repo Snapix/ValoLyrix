@@ -980,3 +980,29 @@ body{font-family:Inter,system-ui,sans-serif}
 @media(max-width:430px){
   .app .timeline-dock{flex-basis:152px;height:152px}
 }
+
+/* Timeline interaction contract: stable track geometry and pinned navigation. */
+.app .timeline-editor-body{grid-template-columns:112px minmax(0,1fr)}
+.app .timeline-editor .tracknames{position:relative;z-index:12;overflow:hidden}
+.app .timeline-editor .tracknames .rulerlabel,
+.app .timeline-editor .tracknames label{height:54px;min-height:54px;box-sizing:border-box}
+.app .timeline-editor .tracknames .rulerlabel{height:26px;min-height:26px}
+.app .timeline-editor .trackscroll{position:relative;overscroll-behavior:contain}
+.app .timeline-editor .ruler.timeline-sticky-ruler{position:sticky;top:0;z-index:10;background-color:#14161c}
+.app .timeline-editor .lane.timeline-lane{height:54px;min-height:54px;box-sizing:border-box}
+.app .timeline-editor .timeline-clip{touch-action:none}
+.app .timeline-editor .timeline-keyframe{display:none}
+.app .timeline-editor .timeline-clip.selected .timeline-keyframe{display:block}
+.app .timeline-editor .trim-handle{min-width:14px}
+@media(max-width:900px){
+ .app .timeline-editor-body{grid-template-columns:82px minmax(0,1fr)}
+ .app .timeline-editor .trackscroll:after{content:"";position:sticky;display:block;pointer-events:none;z-index:20;left:50%;top:0;width:2px;height:0;box-shadow:0 0 0 1px #f5f0ff;transform:translateX(-1px)}
+ .app .timeline-editor .timeline-playhead{display:none}
+ .app .timeline-editor .trim-handle{width:28px;min-width:28px}
+ .app .timeline-editor .trim-handle:after{width:4px;height:24px}
+ .app .timeline-editor .timeline-clip{min-height:40px}
+}
+@media(pointer:coarse){
+ .app .timeline-editor .trim-handle{width:28px;min-width:28px}
+ .app .timeline-editor .timeline-keyframe{width:16px;height:16px}
+}
