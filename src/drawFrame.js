@@ -67,7 +67,7 @@ export function drawFrame(ctx,project,time,width,height,cache=new Map()){
    const linkedPhoto=track.type==='person'&&clip.linkedTo?prepared.clipsById.get(clip.linkedTo):null;
    const tr=getClipTransformAt(clip,time);if(linkedPhoto)Object.assign(tr,getClipTransformAt(linkedPhoto,time));
    const transition=transitionAt(linkedPhoto||clip,time),elapsed=time-clip.start;
-   if(shot)Object.assign(tr,{x:shot.x,y:shot.y,rotation:shot.rot});
+   // V-Zoom transforms the camera only. Keep lyric layer transforms in world space.
    let alpha=clamp(Number(tr.opacity??1),0,1),dx=0,dy=0,scale=Number(tr.scale??100)/100;
    if(transition.type==='crossfade')alpha*=transition.progress;
    if(transition.type==='slide')dx=(1-transition.progress)*width*.18;
