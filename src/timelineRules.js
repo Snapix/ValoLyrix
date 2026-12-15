@@ -64,3 +64,17 @@ export function rippleStart(trackClips, clipId) {
   const target=trackClips.find(c=>c.id===clipId);if(!target)return null;
   return {start:target.start,duration:target.duration};
 }
+
+export function getDropStart(pointerX, trackLeft, scrollLeft, pixelsPerSecond, clipOffset = 0, candidates = [], altKey = false) {
+  const raw = pointerToTime(pointerX, trackLeft, scrollLeft, pixelsPerSecond) - Math.max(0, Number(clipOffset) || 0);
+  return snapTime(raw, candidates, pixelsPerSecond, 7, altKey);
+}
+export function hasTrackOverlaps(clips, movingId = null) {
+  const ordered = (clips || []).filter(clip => clip.id !== movingId).slice().sort((a,b)=>a.start-b.start);
+  for (let i=1;i<ordered.length;i++) if (overlaps(ordered[i-1], ordered[i])) return true;
+  return false;
+}
+export function isValidDropPosition(clips, start, duration, movingId = null) {
+  const candidate = { id: movingId || '__candidate__', start: clampTime(start), duration: Math.max(.05, Number(duration) || .05) };
+  return !(clips || []).some(clip => clip.id !== movingId && overlaps(candidate, clip));
+}
