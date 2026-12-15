@@ -1,0 +1,58 @@
+name: Import studio ZIP
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'valolyrix-studio-v1.0.0.zip'
+      - '.github/workflows/import-studio-zip.yml'
+permissions:
+  contents: write
+jobs:
+  unpack-and-commit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Safely unpack archive over repository
+        run: |
+          python3 - <<'PY'
+          import zipfile, pathlib, shutil
+          archive = pathlib.Path("valolyrix-studio-v1.0.0.zip")
+          root = pathlib.Path(".").resolve()
+          with zipfile.ZipFile(archive) as z:
+              members = [i for i in z.infolist() if not i.is_dir()]
+              if not members:
+                  raise SystemExit("Archive contains no files")
+              names = [pathlib.PurePosixPath(i.filename) for i in members]
+              if any(p.is_absolute() or ".." in p.parts for p in names):
+                  raise SystemExit("Unsafe path detected in archive")
+              # Strip a single enclosing directory when every file is inside it.
+              first = {p.parts[0] for p in names if p.parts}
+              strip = next(iter(first)) if len(first) == 1 and all(len(p.parts) > 1 for p in names) else None
+              written = 0
+              for info, parts in zip(members, names):
+                  parts = parts.parts[1:] if strip else parts.parts
+                  if not parts or parts[0] in (".git", ".github"):
+                      continue
+                  dest = (root.joinpath(*parts)).resolve()
+                  if root not in dest.parents:
+                      raise SystemExit("Archive path escapes repository")
+                  dest.parent.mkdir(parents=True, exist_ok=True)
+                  with z.open(info) as src, open(dest, "wb") as out:
+                      shutil.copyfileobj(src, out)
+                  written += 1
+              print(f"Unpacked {written} files (wrapper={strip!r})")
+          PY
+      - name: Commit imported update
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Archive produced no repository changes."
+          else
+            git commit -m "Import ValoLyrix Studio v1.0.0 update"
+            git push origin HEAD:main
+          fi
