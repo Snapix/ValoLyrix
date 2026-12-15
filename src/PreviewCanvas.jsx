@@ -1,6 +1,6 @@
 import React,{useEffect,useMemo,useRef}from'react';
 import{useProjectStore}from'./projectStore';
-import{drawFrame,getClipTransformAt,preloadProjectImages}from'./drawFrame';
+import{drawFrame,getClipTransformAt,preloadProjectImages,prepareTextLayouts}from'./drawFrame';
 import{subscribePlayback,getPlaybackTime}from'./playbackClock';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 export default function PreviewCanvas({portrait=true,onTransform,audioRef}){
@@ -19,6 +19,7 @@ export default function PreviewCanvas({portrait=true,onTransform,audioRef}){
   const canvas=canvasRef.current;if(!canvas)return;
   canvas.width=width;canvas.height=height;
   const ctx=canvas.getContext('2d',{alpha:false,desynchronized:true});if(!ctx)return;
+  prepareTextLayouts(ctx,project,width,height);
   let raf=0,disposed=false,dirty=true,lastDraw=0;
   const schedule=()=>{dirty=true;if(!raf)raf=requestAnimationFrame(draw)};
   const draw=stamp=>{
