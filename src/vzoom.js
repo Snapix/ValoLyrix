@@ -42,7 +42,7 @@ export const EASES = {
 export const VZ = {
   on: false,
   zoom: 2.2,
-  rot: 8,
+  rot: 0,
   ease: 'cubic in-out',
   move: 0.35,
   outro: 0.8,
@@ -87,7 +87,7 @@ export function vzoomAt(project, time) {
       x: override.x ?? Number(word.transform?.x ?? word.props?.x ?? 50),
       y: override.y ?? Number(word.transform?.y ?? word.props?.y ?? 53),
       zoom: override.zoom ?? settings.zoom,
-      rot: override.rot ?? 0,
+      rot: override.rot ?? settings.rot,
     };
   });
   const index = line.indexOf(current);
