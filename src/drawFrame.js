@@ -46,7 +46,11 @@ function cameraAt(project,time){
  return {zoom:Number(a.zoom??1)+(Number(b.zoom??1)-Number(a.zoom??1))*p,x:Number(a.x??50)+(Number(b.x??50)-Number(a.x??50))*p,y:Number(a.y??53)+(Number(b.y??53)-Number(a.y??53))*p};
 }
 const transitionAt=(clip,time)=>{const spec=clip.transitionIn||clip.props?.transitionIn||{type:'cut',duration:0},duration=Math.max(0,Number(spec.duration||0));return {type:spec.type||'cut',progress:duration?ease((time-clip.start)/duration,spec.easing||'linear'):1}};
-export function drawFrame(ctx,project,time,width,height,cache=new Map()){
+export function drawFrame(ctx,project,time,camera={},legacyHeight,legacyCache){
+ const legacy=typeof camera==='number';
+ const width=legacy?camera:Number(camera.width||ctx.canvas.width);
+ const height=legacy?legacyHeight:Number(camera.height||ctx.canvas.height);
+ const cache=legacy?(legacyCache||new Map()):(camera.cache||new Map());
  ctx.save();ctx.clearRect(0,0,width,height);ctx.fillStyle='#11131a';ctx.fillRect(0,0,width,height);
  const vz=vzoomAt(project,time),camera=vz?null:cameraAt(project,time);
  if(vz){const c=vz.camera;ctx.translate(width/2,height/2);ctx.rotate(-c.rot*Math.PI/180);ctx.scale(c.zoom,c.zoom);ctx.translate(-c.x/100*width,-c.y/100*height)}
@@ -98,9 +102,9 @@ export function drawFrame(ctx,project,time,width,height,cache=new Map()){
     if(mode==='karaoke'){ctx.save();ctx.beginPath();ctx.rect(-measured/2,-fontSize/2,measured*progress,fontSize);ctx.clip();ctx.shadowBlur=0;ctx.fillStyle=p.highlightColor||'#c4b5fd';ctx.fillText(text,0,0,width*.9);ctx.restore()}
    }else{
     const src=clip.src||p.src||p.url;if(!src){ctx.restore();continue}
-    let image=cache.get(src);if(!image){image=new Image();image.onload=()=>cache.onLoad?.();image.src=src;cache.set(src,image)}
-    if(!image.complete||!image.naturalWidth){ctx.restore();continue}
-    const iw=image.naturalWidth,ih=image.naturalHeight,fit=clip.layerMode==='contain'?Math.min(width/iw,height/ih):Math.max(width/iw,height/ih),w=iw*fit*scale,h=ih*fit*scale;
+    let image=cache.get(src);if(!image){const pending=fetch(src).then(r=>{if(!r.ok)throw new Error('Image request failed');return r.blob()}).then(blob=>createImageBitmap(blob)).then(bitmap=>{cache.set(src,bitmap);cache.onLoad?.();return bitmap}).catch(error=>{cache.delete(src);console.warn('[ValoLyrix] Image decode failed',error)});cache.set(src,pending);ctx.restore();continue}
+    if(typeof image.then==='function'){ctx.restore();continue}
+    const iw=image.width,ih=image.height,fit=clip.layerMode==='contain'?Math.min(width/iw,height/ih):Math.max(width/iw,height/ih),w=iw*fit*scale,h=ih*fit*scale;
     ctx.translate(x,y);ctx.rotate(rotation);ctx.filter=Number(p.blur||0)>0?'blur('+(Number(p.blur)*renderScale)+'px)':'none';
     if(transition.type==='wipe'){ctx.beginPath();ctx.rect(-w/2,-h/2,w*transition.progress,h);ctx.clip()}
     ctx.drawImage(image,-w/2,-h/2,w,h);ctx.filter='none';
