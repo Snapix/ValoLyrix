@@ -13,7 +13,7 @@ export default function Timeline({onExternalDrop}){
  const scrollRef=useRef(null),labelsRef=useRef(null),playheadRef=useRef(null),timeLabelRef=useRef(null),gesture=useRef(null),raf=useRef(0),pending=useRef(null),longPress=useRef(null),manualScroll=useRef(false),lastPlayhead=useRef(playhead),[view,setView]=useState({left:0,width:900}),[dragType,setDragType]=useState(''),[audioMenu,setAudioMenu]=useState(false);
  const tracks=useMemo(()=>tracksOf(project),[project]),all=useMemo(()=>tracks.flatMap(t=>t.clips.map(c=>({...c,trackId:t.id,trackType:t.type}))),[tracks]);
  const maxTime=Math.max(10,...all.filter(c=>c.trackType!=='camera').map(clipEnd),...tracks.filter(t=>t.type==='camera').flatMap(t=>t.clips.flatMap(c=>(c.keyframes||[]).map(k=>k.time)))),pps=BASE_PPS*zoom,centerOffset=typeof window!=='undefined'&&window.matchMedia('(max-width:900px)').matches?view.width/2:0,totalWidth=Math.max(view.width,maxTime*pps+48+centerOffset),visibleStart=Math.max(0,(view.left-centerOffset)/pps),visibleEnd=(view.left+view.width-centerOffset)/pps;
- const selected=all.find(c=>c.id===selectedId);
+ const selected=all.find(c=>c.id===selectedId&&c.trackType!=='camera');
  const step=useMemo(()=>{const raw=80/pps,p=Math.pow(10,Math.floor(Math.log10(Math.max(raw,.001)))),n=raw/p;return(n<=1?1:n<=2?2:n<=5?5:10)*p},[pps]);
  const updateView=useCallback(()=>{const node=scrollRef.current;if(node)setView({left:node.scrollLeft,width:node.clientWidth||900})},[]);
  useEffect(()=>{updateView();const node=scrollRef.current;if(!node)return;const ro=new ResizeObserver(updateView);ro.observe(node);return()=>ro.disconnect()},[updateView]);
