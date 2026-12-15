@@ -1,4 +1,3 @@
-import { vzoomAt } from './vzoom.js';
 
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const ease=(t,name='linear')=>{t=clamp(t,0,1);if(name==='ease-in')return t*t;if(name==='ease-out')return 1-(1-t)*(1-t);if(name==='ease-in-out')return t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2;return t};
@@ -57,42 +56,45 @@ const lowerBound=(clips,time)=>{
  while(low<high){const mid=(low+high)>>1;if(clips[mid].start<time)low=mid+1;else high=mid}
  return low;
 };
-function cameraAt(project,time){
- const track=project?.tracks?.find(t=>t.type==='camera'),clip=track?.clips?.find(c=>time>=c.start&&time<=c.start+c.duration);
- if(!clip)return null;
- const frames=clip.keyframes||[];if(!frames.length||time<frames[0].time||time>frames[frames.length-1].time)return null;
- let low=0,high=frames.length;while(low<high){const mid=(low+high)>>1;if(frames[mid].time<time)low=mid+1;else high=mid}
- if(low===0)return frames[0];
- const a=frames[low-1],b=frames[low]||a,p=ease((time-a.time)/Math.max(.001,b.time-a.time),a.easing||'linear');
- return {zoom:Number(a.zoom??1)+(Number(b.zoom??1)-Number(a.zoom??1))*p,x:Number(a.x??50)+(Number(b.x??50)-Number(a.x??50))*p,y:Number(a.y??53)+(Number(b.y??53)-Number(a.y??53))*p};
+export function getCameraAt(project, time) {
+ const clip = project?.tracks?.find((track) => track.type === 'camera')?.clips?.[0];
+ const frames = [...(clip?.keyframes || [])].sort((a,b)=>a.time-b.time);
+ const neutral = { x: 50, y: 50, zoom: 1, rotation: 0 };
+ if (!frames.length) return neutral;
+ if (time <= frames[0].time) return { ...neutral, ...frames[0] };
+ if (time >= frames[frames.length - 1].time) return { ...neutral, ...frames[frames.length - 1] };
+ let low=0,high=frames.length;
+ while(low<high){const mid=(low+high)>>1;if(frames[mid].time<=time)low=mid+1;else high=mid}
+ const a=frames[low-1],b=frames[low],progress=ease((time-a.time)/Math.max(.001,b.time-a.time),a.easing||'linear');
+ const value={...neutral};
+ for(const key of ['x','y','zoom','rotation']){const from=Number(a[key]??neutral[key]),to=Number(b[key]??from);value[key]=from+(to-from)*progress}
+ return value;
 }
 const transitionAt=(clip,time)=>{const spec=clip.transitionIn||clip.props?.transitionIn||{type:'cut',duration:0},duration=Math.max(0,Number(spec.duration||0));return {type:spec.type||'cut',progress:duration?ease((time-clip.start)/duration,spec.easing||'linear'):1}};
 export function drawFrame(ctx,project,time,renderOptions={},legacyHeight,legacyCache){
  const legacy=typeof renderOptions==='number';
  const width=legacy?renderOptions:Number(renderOptions.width||ctx.canvas.width);
- const height=legacy?legacyHeight:Number(camera.height||ctx.canvas.height);
+ const height=legacy?legacyHeight:Number(renderOptions.height||ctx.canvas.height);
  const cache=legacy?(legacyCache||decodedImages):(renderOptions.cache||decodedImages);
  ctx.save();ctx.clearRect(0,0,width,height);ctx.fillStyle='#11131a';ctx.fillRect(0,0,width,height);
- const vz=vzoomAt(project,time),camera=vz?null:cameraAt(project,time);
- if(vz){const c=vz.camera;ctx.translate(width/2,height/2);ctx.rotate(-c.rot*Math.PI/180);ctx.scale(c.zoom,c.zoom);ctx.translate(-c.x/100*width,-c.y/100*height)}
- if(camera&&camera.zoom>1.001){const fx=Number(camera.x??50)/100*width,fy=Number(camera.y??53)/100*height;ctx.translate(width/2,height/2);ctx.scale(camera.zoom,camera.zoom);ctx.translate(-fx,-fy)}
+ const camera=getCameraAt(project,time);
+ ctx.translate(width/2,height/2);ctx.rotate(-Number(camera.rotation||0)*Math.PI/180);ctx.scale(Math.max(.01,Number(camera.zoom||1)),Math.max(.01,Number(camera.zoom||1)));ctx.translate(-Number(camera.x??50)/100*width,-Number(camera.y??50)/100*height);
  const prepared=prepareProject(project);
  const outputWidth=project?.aspect==='16:9'?1920:1080,renderScale=Math.max(.1,Math.min(1,width/outputWidth));
  for(const track of prepared.tracks){
   if(track.type==='audio'||track.type==='camera'||!track.clips.length)continue;
-  const clips=track.clips,isVzoomTrack=vz&&(track.type==='lyrics'||track.type==='text'),startIndex=isVzoomTrack?0:lowerBound(clips,time-track.maxSpan);
+  const clips=track.clips,startIndex=lowerBound(clips,time-track.maxSpan);
   for(let index=startIndex;index<clips.length&&clips[index].start<=time;index++){
    const clip=clips[index],nextClip=track.type==='media'?clips[index+1]:null;
    const nextTransition=nextClip?.transitionIn||{duration:0};
    const holdEnd=nextClip&&nextClip.start<=clip.start+clip.duration+.05?nextClip.start+Math.max(0,Number(nextTransition.duration||0)):clip.start+clip.duration;
    const p=clip.props||{},isText=track.type==='lyrics'||track.type==='text'||p.mediaType==='text';
-   const isVzoomWord=isVzoomTrack&&Boolean(p.lineId),shot=isVzoomWord?vz.words.get(clip.id):null;
+   const isVzoomWord=false,shot=null;
    if(time<clip.start||time>=clip.start+clip.duration)continue;
    if(p.visible===false)continue;
    const linkedPhoto=track.type==='person'&&clip.linkedTo?prepared.clipsById.get(clip.linkedTo):null;
    const tr=getClipTransformAt(clip,time);if(linkedPhoto)Object.assign(tr,getClipTransformAt(linkedPhoto,time));
    const transition=transitionAt(linkedPhoto||clip,time),elapsed=time-clip.start;
-   // V-Zoom transforms the camera only. Keep lyric layer transforms in world space.
    let alpha=clamp(Number(tr.opacity??1),0,1),dx=0,dy=0,scale=Number(tr.scale??100)/100;
    if(transition.type==='crossfade')alpha*=transition.progress;
    if(transition.type==='slide')dx=(1-transition.progress)*width*.18;
@@ -106,8 +108,6 @@ export function drawFrame(ctx,project,time,renderOptions={},legacyHeight,legacyC
    }
    const x=Number(tr.x??50)/100*width+dx,y=Number(tr.y??50)/100*height+dy,rotation=Number(tr.rotation||0)*Math.PI/180;
    ctx.save();ctx.globalAlpha=alpha;
-   // V-Zoom is a footage camera move: keep lyric/text overlays screen-locked.
-   if(vz&&isText)ctx.setTransform(1,0,0,1,0,0);
    if(isText){
     const original=String(p.text||p.label||'');if(!original){ctx.restore();continue}
     const progress=clamp(elapsed/Math.max(.001,clip.duration),0,1),mode=p.highlightMode||'fade';
