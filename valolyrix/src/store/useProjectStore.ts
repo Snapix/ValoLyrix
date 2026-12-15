@@ -1,0 +1,1157 @@
+import { create } from 'zustand';
+import type {
+  AspectRatio,
+  Clip,
+  CutoutJobState,
+  EditScope,
+  Keyframe,
+  LayoutPreset,
+  MenuCategory,
+  MotionPreset,
+  Project,
+  SavedStylePreset,
+  SongMeta,
+  TextLayerMode,
+  TextStyle,
+  TimedWord,
+  Track,
+  Transform,
+  TransitionSpec,
+  VzoomSettings,
+} from '../types/project';
+import {
+  DEFAULT_TEXT_STYLE,
+  DEFAULT_TRANSFORM,
+  DEFAULT_TRANSITION,
+  DEFAULT_VZOOM,
+} from '../types/project';
+import { nearestFreeStart, syncLinkedClips } from '../engine/timelineRules';
+import { generateVzoomKeyframes, getLyricClips } from '../engine/vzoom';
+import { normalizePhoto } from '../engine/photoNormalize';
+import {
+  deleteStylePreset,
+  loadAssetBlob,
+  loadCutoutBlob,
+  loadLatestProjectFromDb,
+  loadStylePresets,
+  saveAssetBlob,
+  saveCutoutBlob,
+  saveProjectToDb,
+  saveStylePreset,
+} from '../engine/storage';
+import { getCameraAt, preloadProjectImages } from '../engine/drawFrame';
+import { playbackClock } from '../engine/playbackClock';
+import { loadGoogleFont } from '../constants/fonts';
+
+const uid = (prefix: string) =>
+  `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+
+function createEmptyProject(): Project {
+  return {
+    id: uid('proj'),
+    name: 'Untitled Lyric Video',
+    aspect: '9:16',
+    fps: 30,
+    duration: 30,
+    song: null,
+    tracks: [
+      {
+        id: 'track-camera',
+        type: 'camera',
+        name: 'Camera',
+        visible: true,
+        locked: false,
+        clips: [
+          {
+            id: 'camera-global',
+            type: 'camera',
+            name: 'Global Camera',
+            start: 0,
+            duration: 86400,
+            visible: true,
+            locked: false,
+            transform: { ...DEFAULT_TRANSFORM },
+            keyframes: [],
+            transitionIn: { ...DEFAULT_TRANSITION },
+            motionPreset: 'none',
+          },
+        ],
+      },
+      { id: 'track-person', type: 'person', name: 'Person', visible: true, locked: false, clips: [] },
+      { id: 'track-text-1', type: 'text', name: 'Text', visible: true, locked: false, clips: [] },
+      { id: 'track-media', type: 'media', name: 'Media', visible: true, locked: false, clips: [] },
+      { id: 'track-audio', type: 'audio', name: 'Audio', visible: true, locked: false, clips: [] },
+    ],
+    vzoom: { ...DEFAULT_VZOOM },
+    updatedAt: Date.now(),
+  };
+}
+
+let autosaveTimer: ReturnType<typeof setTimeout> | null = null;
+function scheduleAutosave(project: Project) {
+  if (autosaveTimer) clearTimeout(autosaveTimer);
+  autosaveTimer = setTimeout(() => {
+    void saveProjectToDb(project).catch(() => {});
+  }, 800);
+}
+
+let cutoutWorker: Worker | null = null;
+function getCutoutWorker(): Worker {
+  if (!cutoutWorker) {
+    cutoutWorker = new Worker(new URL('../workers/personCutout.worker.ts', import.meta.url), {
+      type: 'module',
+    });
+  }
+  return cutoutWorker;
+}
+
+const cloneProject = (p: Project): Project => structuredClone(p);
+
+interface ProjectStoreState {
+  project: Project;
+  past: Project[];
+  future: Project[];
+  gestureSnapshot: Project | null;
+
+  selectedClipId: string | null;
+  selectedKeyframeId: string | null;
+  editScope: EditScope;
+  activeCategory: MenuCategory;
+  snapEnabled: boolean;
+  autoKey: boolean;
+  showSafeGuides: boolean;
+  pixelsPerSecond: number;
+  clipboardClip: Clip | null;
+
+  showImportModal: boolean;
+  showExportModal: boolean;
+  refineClipId: string | null;
+
+  cutoutJobs: Record<string, CutoutJobState>;
+  savedPresets: SavedStylePreset[];
+  recentColors: string[];
+  toastMessage: string | null;
+
+  hydrate: () => Promise<void>;
+  setToast: (msg: string | null) => void;
+
+  beginGesture: () => void;
+  commitGesture: () => void;
+  undo: () => void;
+  redo: () => void;
+
+  setProjectName: (name: string) => void;
+  setAspect: (aspect: AspectRatio) => void;
+  setFps: (fps: number) => void;
+
+  selectClip: (clipId: string | null) => void;
+  selectKeyframe: (kfId: string | null) => void;
+  setEditScope: (scope: EditScope) => void;
+  setActiveCategory: (cat: MenuCategory) => void;
+  setSnapEnabled: (enabled: boolean) => void;
+  setAutoKey: (enabled: boolean) => void;
+  setShowSafeGuides: (show: boolean) => void;
+  setPixelsPerSecond: (pps: number) => void;
+  setShowImportModal: (show: boolean) => void;
+  setShowExportModal: (show: boolean) => void;
+  setRefineClipId: (clipId: string | null) => void;
+  pushRecentColor: (color: string) => void;
+
+  applyImportedSong: (song: SongMeta, words: TimedWord[]) => void;
+
+  importPhotoFiles: (files: File[], dropTime?: number) => Promise<void>;
+  runPersonCutout: (mediaClipId: string, photoBlob: Blob, assetKey: string) => Promise<void>;
+  cancelCutoutJob: (mediaClipId: string) => void;
+  updateCutoutFromRefine: (mediaClipId: string, refinedBlob: Blob) => Promise<void>;
+  removeCutoutForPhoto: (mediaClipId: string) => void;
+
+  addTextClipAt: (time: number, text?: string) => void;
+  updateClip: (clipId: string, patch: Partial<Clip>, recordHistory?: boolean) => void;
+  updateClipTransform: (clipId: string, patch: Partial<Transform>, time?: number, recordHistory?: boolean) => void;
+  updateTextStyleScoped: (clipId: string, patch: Partial<TextStyle>, recordHistory?: boolean) => void;
+  setTextLayerModeScoped: (clipId: string, mode: TextLayerMode) => void;
+  setClipMotion: (clipId: string, motion: MotionPreset) => void;
+  setClipTransition: (clipId: string, transition: Partial<TransitionSpec>) => void;
+  moveClip: (clipId: string, start: number, duration?: number, recordHistory?: boolean) => void;
+  splitClipAtPlayhead: (clipId: string, time: number) => void;
+  deleteClip: (clipId: string, ripple?: boolean) => void;
+  copySelectedClip: () => void;
+  pasteClipAt: (time: number) => void;
+  duplicateClip: (clipId: string) => void;
+  toggleTrackVisible: (trackId: string) => void;
+  toggleTrackLocked: (trackId: string) => void;
+  toggleClipVisible: (clipId: string) => void;
+  toggleClipLocked: (clipId: string) => void;
+
+  addOrUpdateClipKeyframe: (clipId: string, time: number, patch?: Partial<Keyframe>) => void;
+  deleteClipKeyframe: (clipId: string, kfId: string) => void;
+  updateClipKeyframe: (clipId: string, kfId: string, patch: Partial<Keyframe>, recordHistory?: boolean) => void;
+  setCameraAtTime: (time: number, patch: Partial<{ x: number; y: number; zoom: number; rotation: number }>, forceKeyframe?: boolean, recordHistory?: boolean) => void;
+  resetCamera: () => void;
+  updateVzoomSettings: (patch: Partial<VzoomSettings>) => void;
+  applyVzoom: (scope: 'selected' | 'all') => void;
+  applyLayoutPreset: (preset: LayoutPreset) => void;
+
+  saveCurrentStyleAsPreset: (name: string, style: TextStyle) => Promise<void>;
+  removeStylePreset: (id: string) => Promise<void>;
+}
+
+const MAX_HISTORY = 60;
+
+export const useProjectStore = create<ProjectStoreState>((set, get) => {
+  const commitProject = (updater: (prev: Project) => Project, recordHistory = true) => {
+    set((state) => {
+      const next = updater(state.project);
+      scheduleAutosave(next);
+      playbackClock.setFallbackDuration(next.duration);
+      if (!recordHistory) return { project: next };
+      const past = [...state.past, cloneProject(state.project)].slice(-MAX_HISTORY);
+      return { project: next, past, future: [] };
+    });
+  };
+
+  return {
+    project: createEmptyProject(),
+    past: [],
+    future: [],
+    gestureSnapshot: null,
+
+    selectedClipId: null,
+    selectedKeyframeId: null,
+    editScope: 'all',
+    activeCategory: 'media',
+    snapEnabled: true,
+    autoKey: true,
+    showSafeGuides: false,
+    pixelsPerSecond: 60,
+    clipboardClip: null,
+
+    showImportModal: true,
+    showExportModal: false,
+    refineClipId: null,
+
+    cutoutJobs: {},
+    savedPresets: [],
+    recentColors: ['#ffffff', '#7c5cff', '#f43f5e', '#38bdf8', '#facc15', '#090a0d'],
+    toastMessage: null,
+
+    setToast: (msg) => set({ toastMessage: msg }),
+
+    hydrate: async () => {
+      try {
+        const [saved, presets] = await Promise.all([loadLatestProjectFromDb(), loadStylePresets()]);
+        set({ savedPresets: presets });
+        if (saved && saved.tracks?.length) {
+          const restored = cloneProject(saved);
+          for (const track of restored.tracks) {
+            for (const clip of track.clips) {
+              if (clip.type === 'media' && clip.assetKey) {
+                const blob = await loadAssetBlob(clip.assetKey);
+                if (blob) clip.src = URL.createObjectURL(blob);
+              } else if (clip.type === 'person' && clip.assetKey) {
+                const blob = await loadCutoutBlob(clip.assetKey);
+                if (blob) clip.src = URL.createObjectURL(blob);
+              } else if (clip.type === 'text' && clip.style?.font) {
+                loadGoogleFont(clip.style.font);
+              }
+            }
+          }
+          if (restored.song?.audioSrc?.startsWith('blob:')) {
+            const audioBlob = await loadAssetBlob(`audio-${restored.id}`);
+            if (audioBlob) {
+              restored.song.audioSrc = URL.createObjectURL(audioBlob);
+              const audioTrack = restored.tracks.find((t) => t.type === 'audio');
+              if (audioTrack?.clips[0]) audioTrack.clips[0].src = restored.song.audioSrc;
+            }
+          }
+          playbackClock.setFallbackDuration(restored.duration);
+          const hasContent =
+            Boolean(restored.song) ||
+            restored.tracks.some((t) => t.type !== 'camera' && t.clips.length > 0);
+          set({ project: restored, showImportModal: !hasContent });
+          void preloadProjectImages(restored);
+        }
+      } catch {}
+    },
+
+    beginGesture: () => {
+      const state = get();
+      if (!state.gestureSnapshot) set({ gestureSnapshot: cloneProject(state.project) });
+    },
+
+    commitGesture: () => {
+      set((state) => {
+        if (!state.gestureSnapshot) return {};
+        const past = [...state.past, state.gestureSnapshot].slice(-MAX_HISTORY);
+        scheduleAutosave(state.project);
+        return { past, future: [], gestureSnapshot: null };
+      });
+    },
+
+    undo: () => {
+      set((state) => {
+        if (!state.past.length) return {};
+        const previous = state.past[state.past.length - 1];
+        const past = state.past.slice(0, -1);
+        const future = [cloneProject(state.project), ...state.future].slice(0, MAX_HISTORY);
+        scheduleAutosave(previous);
+        return { project: previous, past, future, gestureSnapshot: null };
+      });
+    },
+
+    redo: () => {
+      set((state) => {
+        if (!state.future.length) return {};
+        const next = state.future[0];
+        const future = state.future.slice(1);
+        const past = [...state.past, cloneProject(state.project)].slice(-MAX_HISTORY);
+        scheduleAutosave(next);
+        return { project: next, past, future, gestureSnapshot: null };
+      });
+    },
+
+    setProjectName: (name) => commitProject((p) => ({ ...p, name })),
+    setAspect: (aspect) => commitProject((p) => ({ ...p, aspect })),
+    setFps: (fps) => commitProject((p) => ({ ...p, fps: Math.max(24, Math.min(60, fps)) })),
+
+    selectClip: (clipId) => set({ selectedClipId: clipId, selectedKeyframeId: null }),
+    selectKeyframe: (kfId) => set({ selectedKeyframeId: kfId }),
+    setEditScope: (editScope) => set({ editScope }),
+    setActiveCategory: (activeCategory) => set({ activeCategory }),
+    setSnapEnabled: (snapEnabled) => set({ snapEnabled }),
+    setAutoKey: (autoKey) => set({ autoKey }),
+    setShowSafeGuides: (showSafeGuides) => set({ showSafeGuides }),
+    setPixelsPerSecond: (pps) => set({ pixelsPerSecond: Math.max(8, Math.min(600, pps)) }),
+    setShowImportModal: (showImportModal) => set({ showImportModal }),
+    setShowExportModal: (showExportModal) => set({ showExportModal }),
+    setRefineClipId: (refineClipId) => set({ refineClipId }),
+
+    pushRecentColor: (color) =>
+      set((state) => ({
+        recentColors: [color, ...state.recentColors.filter((c) => c.toLowerCase() !== color.toLowerCase())].slice(0, 8),
+      })),
+
+    applyImportedSong: (song, words) => {
+      loadGoogleFont(DEFAULT_TEXT_STYLE.font);
+      commitProject((prev) => {
+        const maxWordEnd = words.reduce((m, w) => Math.max(m, w.end), 0);
+        const duration = Math.max(5, song.duration || 0, maxWordEnd + 1);
+
+        const textLanes: Clip[][] = [[]];
+        const sortedWords = [...words].sort((a, b) => a.start - b.start);
+        for (const w of sortedWords) {
+          const clip: Clip = {
+            id: uid('word'),
+            type: 'text',
+            name: w.text,
+            text: w.text,
+            lineId: w.lineId,
+            start: Math.max(0, w.start),
+            duration: Math.max(0.08, w.end - w.start),
+            visible: true,
+            locked: false,
+            layerMode: 'behind',
+            transform: { ...DEFAULT_TRANSFORM, x: 50, y: 52 },
+            keyframes: [],
+            transitionIn: { ...DEFAULT_TRANSITION },
+            motionPreset: 'none',
+            style: { ...DEFAULT_TEXT_STYLE },
+          };
+          let placed = false;
+          for (const lane of textLanes) {
+            const last = lane[lane.length - 1];
+            if (!last || last.start + last.duration <= clip.start + 0.002) {
+              lane.push(clip);
+              placed = true;
+              break;
+            }
+          }
+          if (!placed) textLanes.push([clip]);
+        }
+
+        const textTracks: Track[] = textLanes.map((clips, idx) => ({
+          id: idx === 0 ? 'track-text-1' : `track-text-${idx + 1}`,
+          type: 'text',
+          name: idx === 0 ? 'Text' : `Text ${idx + 1}`,
+          visible: true,
+          locked: false,
+          clips,
+        }));
+
+        const audioClips: Clip[] = song.audioSrc
+          ? [
+              {
+                id: uid('audio'),
+                type: 'audio',
+                name: song.title || song.audioFileName || 'Audio Track',
+                start: 0,
+                duration,
+                src: song.audioSrc,
+                visible: true,
+                locked: false,
+                transform: { ...DEFAULT_TRANSFORM },
+                keyframes: [],
+                transitionIn: { ...DEFAULT_TRANSITION },
+                motionPreset: 'none',
+              },
+            ]
+          : [];
+
+        const cameraTrack = prev.tracks.find((t) => t.type === 'camera')!;
+        const personTrack = prev.tracks.find((t) => t.type === 'person')!;
+        const mediaTrack = prev.tracks.find((t) => t.type === 'media')!;
+        const audioTrack: Track = { id: 'track-audio', type: 'audio', name: 'Audio', visible: true, locked: false, clips: audioClips };
+
+        return {
+          ...prev,
+          name: song.title || prev.name,
+          duration,
+          song,
+          tracks: [cameraTrack, personTrack, ...textTracks, mediaTrack, audioTrack],
+        };
+      });
+      set({ showImportModal: false });
+      void preloadProjectImages(get().project);
+    },
+
+    importPhotoFiles: async (files, dropTime) => {
+      const imageFiles = files.filter((f) => f.type.startsWith('image/'));
+      if (!imageFiles.length) {
+        set({ toastMessage: 'Photos only — videos are not supported in ValoLyrix.' });
+        return;
+      }
+
+      const startAt = dropTime ?? playbackClock.getTime();
+      let cursor = startAt;
+
+      for (const file of imageFiles) {
+        try {
+          const normalized = await normalizePhoto(file);
+          await saveAssetBlob(normalized.assetKey, normalized.blob);
+
+          const mediaClipId = uid('photo');
+          const defaultDur = Math.max(4, Math.min(8, get().project.duration / Math.max(1, imageFiles.length)));
+
+          commitProject((prev) => {
+            const mediaTrack = prev.tracks.find((t) => t.type === 'media');
+            if (!mediaTrack) return prev;
+            const freeStart = nearestFreeStart(mediaTrack.clips, cursor, defaultDur, null, 0);
+            cursor = freeStart + defaultDur;
+            const clip: Clip = {
+              id: mediaClipId,
+              type: 'media',
+              name: file.name,
+              start: freeStart,
+              duration: defaultDur,
+              src: normalized.url,
+              assetKey: normalized.assetKey,
+              visible: true,
+              locked: false,
+              transform: { ...DEFAULT_TRANSFORM },
+              keyframes: [],
+              transitionIn: { ...DEFAULT_TRANSITION },
+              motionPreset: 'none',
+              fitMode: 'cover',
+              blur: 0,
+            };
+            const nextDuration = Math.max(prev.duration, clip.start + clip.duration);
+            return {
+              ...prev,
+              duration: nextDuration,
+              tracks: prev.tracks.map((t) =>
+                t.id === mediaTrack.id ? { ...t, clips: [...t.clips, clip].sort((a, b) => a.start - b.start) } : t
+              ),
+            };
+          });
+
+          set({ selectedClipId: mediaClipId });
+          void preloadProjectImages(get().project);
+          void get().runPersonCutout(mediaClipId, normalized.blob, normalized.assetKey);
+        } catch (err: any) {
+          set({ toastMessage: err?.message || `Failed to import ${file.name}` });
+        }
+      }
+    },
+
+    runPersonCutout: async (mediaClipId, photoBlob, assetKey) => {
+      const cached = await loadCutoutBlob(assetKey);
+      const attachCutout = (cutoutBlob: Blob, stage: CutoutJobState['stage'], message?: string) => {
+        const url = URL.createObjectURL(cutoutBlob);
+        commitProject((prev) => {
+          const mediaClip = prev.tracks.find((t) => t.type === 'media')?.clips.find((c) => c.id === mediaClipId);
+          if (!mediaClip) return prev;
+          const personTrack = prev.tracks.find((t) => t.type === 'person');
+          if (!personTrack) return prev;
+          const existing = personTrack.clips.find((c) => c.linkedTo === mediaClipId);
+          const cutoutClip: Clip = existing
+            ? { ...existing, src: url, assetKey, start: mediaClip.start, duration: mediaClip.duration }
+            : {
+                id: uid('person'),
+                type: 'person',
+                name: `${mediaClip.name} (Cutout)`,
+                start: mediaClip.start,
+                duration: mediaClip.duration,
+                src: url,
+                assetKey,
+                linkedTo: mediaClipId,
+                visible: true,
+                locked: false,
+                transform: { ...mediaClip.transform },
+                keyframes: [],
+                transitionIn: { ...mediaClip.transitionIn },
+                motionPreset: mediaClip.motionPreset,
+                fitMode: mediaClip.fitMode,
+              };
+          return {
+            ...prev,
+            tracks: prev.tracks.map((t) =>
+              t.id === personTrack.id
+                ? {
+                    ...t,
+                    clips: existing
+                      ? t.clips.map((c) => (c.id === existing.id ? cutoutClip : c))
+                      : [...t.clips, cutoutClip].sort((a, b) => a.start - b.start),
+                  }
+                : t
+            ),
+          };
+        }, false);
+
+        set((state) => ({
+          cutoutJobs: {
+            ...state.cutoutJobs,
+            [mediaClipId]: { clipId: mediaClipId, stage, progress: 100, message },
+          },
+        }));
+        void preloadProjectImages(get().project);
+      };
+
+      if (cached) {
+        attachCutout(cached, 'complete');
+        return;
+      }
+
+      set((state) => ({
+        cutoutJobs: { ...state.cutoutJobs, [mediaClipId]: { clipId: mediaClipId, stage: 'downloading', progress: 0 } },
+      }));
+
+      const worker = getCutoutWorker();
+      const handleMsg = async (event: MessageEvent) => {
+        const data = event.data;
+        if (!data || data.id !== mediaClipId) return;
+
+        if (data.stage === 'downloading' || data.stage === 'processing') {
+          set((state) => ({
+            cutoutJobs: {
+              ...state.cutoutJobs,
+              [mediaClipId]: { clipId: mediaClipId, stage: data.stage, progress: data.progress ?? null },
+            },
+          }));
+          return;
+        }
+
+        worker.removeEventListener('message', handleMsg);
+
+        if (data.stage === 'complete' && data.person) {
+          await saveCutoutBlob(assetKey, data.person);
+          attachCutout(data.person, 'complete');
+        } else if (data.stage === 'no-person') {
+          if (data.person) {
+            await saveCutoutBlob(assetKey, data.person);
+            attachCutout(data.person, 'no-person', data.message);
+          } else {
+            set((state) => ({
+              cutoutJobs: {
+                ...state.cutoutJobs,
+                [mediaClipId]: { clipId: mediaClipId, stage: 'no-person', progress: 100, message: data.message },
+              },
+            }));
+          }
+          set({ toastMessage: data.message || 'No person detected — you can refine manually or continue without cutout.' });
+        } else if (data.stage === 'cancelled') {
+          set((state) => ({
+            cutoutJobs: { ...state.cutoutJobs, [mediaClipId]: { clipId: mediaClipId, stage: 'cancelled', progress: null } },
+          }));
+        } else if (data.stage === 'error') {
+          set((state) => ({
+            cutoutJobs: { ...state.cutoutJobs, [mediaClipId]: { clipId: mediaClipId, stage: 'error', progress: null, message: data.message } },
+          }));
+          set({ toastMessage: data.message || 'Cutout extraction failed.' });
+        }
+      };
+
+      worker.addEventListener('message', handleMsg);
+      worker.postMessage({ type: 'extract', id: mediaClipId, blob: photoBlob });
+    },
+
+    cancelCutoutJob: (mediaClipId) => {
+      if (cutoutWorker) cutoutWorker.postMessage({ type: 'cancel', id: mediaClipId });
+      set((state) => ({
+        cutoutJobs: { ...state.cutoutJobs, [mediaClipId]: { clipId: mediaClipId, stage: 'cancelled', progress: null } },
+      }));
+    },
+
+    updateCutoutFromRefine: async (mediaClipId, refinedBlob) => {
+      const mediaClip = get().project.tracks.find((t) => t.type === 'media')?.clips.find((c) => c.id === mediaClipId);
+      if (!mediaClip) return;
+      const assetKey = mediaClip.assetKey || mediaClipId;
+      await saveCutoutBlob(assetKey, refinedBlob);
+      const url = URL.createObjectURL(refinedBlob);
+
+      commitProject((prev) => {
+        const personTrack = prev.tracks.find((t) => t.type === 'person');
+        if (!personTrack) return prev;
+        const existing = personTrack.clips.find((c) => c.linkedTo === mediaClipId);
+        const cutoutClip: Clip = existing
+          ? { ...existing, src: url, assetKey }
+          : {
+              id: uid('person'),
+              type: 'person',
+              name: `${mediaClip.name} (Cutout)`,
+              start: mediaClip.start,
+              duration: mediaClip.duration,
+              src: url,
+              assetKey,
+              linkedTo: mediaClipId,
+              visible: true,
+              locked: false,
+              transform: { ...mediaClip.transform },
+              keyframes: [],
+              transitionIn: { ...mediaClip.transitionIn },
+              motionPreset: mediaClip.motionPreset,
+              fitMode: mediaClip.fitMode,
+            };
+        return {
+          ...prev,
+          tracks: prev.tracks.map((t) =>
+            t.id === personTrack.id
+              ? {
+                  ...t,
+                  clips: existing
+                    ? t.clips.map((c) => (c.id === existing.id ? cutoutClip : c))
+                    : [...t.clips, cutoutClip].sort((a, b) => a.start - b.start),
+                }
+              : t
+          ),
+        };
+      });
+
+      set((state) => ({
+        refineClipId: null,
+        cutoutJobs: { ...state.cutoutJobs, [mediaClipId]: { clipId: mediaClipId, stage: 'complete', progress: 100 } },
+      }));
+      void preloadProjectImages(get().project);
+    },
+
+    removeCutoutForPhoto: (mediaClipId) => {
+      commitProject((prev) => ({
+        ...prev,
+        tracks: prev.tracks.map((t) =>
+          t.type === 'person' ? { ...t, clips: t.clips.filter((c) => c.linkedTo !== mediaClipId) } : t
+        ),
+      }));
+      set((state) => {
+        const nextJobs = { ...state.cutoutJobs };
+        delete nextJobs[mediaClipId];
+        return { cutoutJobs: nextJobs };
+      });
+    },
+
+    addTextClipAt: (time, text = 'New Lyric') => {
+      const id = uid('text');
+      commitProject((prev) => {
+        const textTrack = prev.tracks.find((t) => t.type === 'text');
+        if (!textTrack) return prev;
+        const freeStart = nearestFreeStart(textTrack.clips, time, 2.5, null, 0);
+        const clip: Clip = {
+          id,
+          type: 'text',
+          name: text,
+          text,
+          lineId: uid('line'),
+          start: freeStart,
+          duration: 2.5,
+          visible: true,
+          locked: false,
+          layerMode: 'behind',
+          transform: { ...DEFAULT_TRANSFORM, x: 50, y: 50 },
+          keyframes: [],
+          transitionIn: { ...DEFAULT_TRANSITION },
+          motionPreset: 'none',
+          style: { ...DEFAULT_TEXT_STYLE },
+        };
+        return {
+          ...prev,
+          duration: Math.max(prev.duration, clip.start + clip.duration),
+          tracks: prev.tracks.map((t) =>
+            t.id === textTrack.id ? { ...t, clips: [...t.clips, clip].sort((a, b) => a.start - b.start) } : t
+          ),
+        };
+      });
+      set({ selectedClipId: id });
+    },
+
+    updateClip: (clipId, patch, recordHistory = true) => {
+      commitProject((prev) => {
+        const updated: Project = {
+          ...prev,
+          tracks: prev.tracks.map((t) => ({
+            ...t,
+            clips: t.clips.map((c) => (c.id === clipId ? { ...c, ...patch } : c)),
+          })),
+        };
+        return syncLinkedClips(updated, clipId);
+      }, recordHistory);
+    },
+
+    updateClipTransform: (clipId, patch, time, recordHistory = true) => {
+      const { autoKey } = get();
+      commitProject((prev) => {
+        const updated: Project = {
+          ...prev,
+          tracks: prev.tracks.map((t) => ({
+            ...t,
+            clips: t.clips.map((c) => {
+              if (c.id !== clipId) return c;
+              const nextTransform = { ...c.transform, ...patch };
+              let nextKeyframes = c.keyframes;
+              if (autoKey && time != null && c.keyframes.length > 0) {
+                const idx = c.keyframes.findIndex((k) => Math.abs(k.time - time) < 0.04);
+                if (idx >= 0) {
+                  nextKeyframes = c.keyframes.map((k, i) => (i === idx ? { ...k, ...patch } : k));
+                } else {
+                  nextKeyframes = [
+                    ...c.keyframes,
+                    { id: uid('kf'), time, ...nextTransform, easing: 'ease-in-out' as const },
+                  ].sort((a, b) => a.time - b.time);
+                }
+              }
+              return { ...c, transform: nextTransform, keyframes: nextKeyframes };
+            }),
+          })),
+        };
+        return syncLinkedClips(updated, clipId);
+      }, recordHistory);
+    },
+
+    updateTextStyleScoped: (clipId, patch, recordHistory = true) => {
+      if (patch.font) loadGoogleFont(patch.font);
+      const scope = get().editScope;
+      commitProject((prev) => {
+        const allText = prev.tracks.filter((t) => t.type === 'text').flatMap((t) => t.clips);
+        const target = allText.find((c) => c.id === clipId);
+        if (!target) return prev;
+        return {
+          ...prev,
+          tracks: prev.tracks.map((t) => {
+            if (t.type !== 'text') return t;
+            return {
+              ...t,
+              clips: t.clips.map((c) => {
+                const matches =
+                  scope === 'all' ||
+                  (scope === 'line' && target.lineId && c.lineId === target.lineId) ||
+                  c.id === clipId;
+                if (!matches) return c;
+                return { ...c, style: { ...DEFAULT_TEXT_STYLE, ...c.style, ...patch } };
+              }),
+            };
+          }),
+        };
+      }, recordHistory);
+    },
+
+    setTextLayerModeScoped: (clipId, mode) => {
+      const scope = get().editScope;
+      commitProject((prev) => {
+        const allText = prev.tracks.filter((t) => t.type === 'text').flatMap((t) => t.clips);
+        const target = allText.find((c) => c.id === clipId);
+        if (!target) return prev;
+        return {
+          ...prev,
+          tracks: prev.tracks.map((t) => {
+            if (t.type !== 'text') return t;
+            return {
+              ...t,
+              clips: t.clips.map((c) => {
+                const matches =
+                  scope === 'all' ||
+                  (scope === 'line' && target.lineId && c.lineId === target.lineId) ||
+                  c.id === clipId;
+                return matches ? { ...c, layerMode: mode } : c;
+              }),
+            };
+          }),
+        };
+      });
+    },
+
+    setClipMotion: (clipId, motion) => get().updateClip(clipId, { motionPreset: motion }, true),
+
+    setClipTransition: (clipId, transition) => {
+      commitProject((prev) => {
+        const updated: Project = {
+          ...prev,
+          tracks: prev.tracks.map((t) => ({
+            ...t,
+            clips: t.clips.map((c) =>
+              c.id === clipId ? { ...c, transitionIn: { ...c.transitionIn, ...transition } } : c
+            ),
+          })),
+        };
+        return syncLinkedClips(updated, clipId);
+      });
+    },
+
+    moveClip: (clipId, start, duration, recordHistory = true) => {
+      commitProject((prev) => {
+        let changed = false;
+        const tracks = prev.tracks.map((t) => {
+          const clip = t.clips.find((c) => c.id === clipId);
+          if (!clip || clip.locked || t.locked || clip.type === 'person') return t;
+          const nextDur = duration != null ? Math.max(0.08, duration) : clip.duration;
+          const transDur = clip.transitionIn?.type !== 'cut' ? clip.transitionIn?.duration || 0 : 0;
+          const safeStart = nearestFreeStart(t.clips, start, nextDur, clipId, transDur);
+          changed = true;
+          return {
+            ...t,
+            clips: t.clips
+              .map((c) => (c.id === clipId ? { ...c, start: safeStart, duration: nextDur } : c))
+              .sort((a, b) => a.start - b.start),
+          };
+        });
+        if (!changed) return prev;
+        const maxEnd = tracks
+          .filter((t) => t.type !== 'camera')
+          .flatMap((t) => t.clips)
+          .reduce((m, c) => Math.max(m, c.start + c.duration), prev.duration);
+        return syncLinkedClips({ ...prev, duration: maxEnd, tracks }, clipId);
+      }, recordHistory);
+    },
+
+    splitClipAtPlayhead: (clipId, time) => {
+      commitProject((prev) => {
+        for (const track of prev.tracks) {
+          if (track.type === 'camera' || track.type === 'person' || track.locked) continue;
+          const clip = track.clips.find((c) => c.id === clipId);
+          if (!clip || clip.locked) continue;
+          if (time <= clip.start + 0.08 || time >= clip.start + clip.duration - 0.08) return prev;
+
+          const firstDur = time - clip.start;
+          const secondDur = clip.start + clip.duration - time;
+          const first: Clip = { ...clip, duration: firstDur };
+          const second: Clip = { ...structuredClone(clip), id: uid(clip.type), start: time, duration: secondDur };
+          const updated: Project = {
+            ...prev,
+            tracks: prev.tracks.map((t) =>
+              t.id === track.id
+                ? {
+                    ...t,
+                    clips: t.clips.flatMap((c) => (c.id === clipId ? [first, second] : [c])).sort((a, b) => a.start - b.start),
+                  }
+                : t
+            ),
+          };
+          return syncLinkedClips(updated, clipId);
+        }
+        return prev;
+      });
+    },
+
+    deleteClip: (clipId, ripple = false) => {
+      commitProject((prev) => {
+        let removedTrackId: string | null = null;
+        let removedStart = 0;
+        let removedDur = 0;
+
+        for (const track of prev.tracks) {
+          const found = track.clips.find((c) => c.id === clipId);
+          if (found) {
+            if (found.type === 'camera') return prev;
+            removedTrackId = track.id;
+            removedStart = found.start;
+            removedDur = found.duration;
+            break;
+          }
+        }
+        if (!removedTrackId) return prev;
+
+        const tracks = prev.tracks.map((t) => {
+          let clips = t.clips.filter((c) => c.id !== clipId && c.linkedTo !== clipId);
+          if (ripple && t.id === removedTrackId) {
+            clips = clips.map((c) =>
+              c.start >= removedStart + removedDur - 0.01 ? { ...c, start: Math.max(0, c.start - removedDur) } : c
+            );
+          }
+          return { ...t, clips };
+        });
+
+        return { ...prev, tracks };
+      });
+      if (get().selectedClipId === clipId) set({ selectedClipId: null, selectedKeyframeId: null });
+    },
+
+    copySelectedClip: () => {
+      const { project, selectedClipId } = get();
+      if (!selectedClipId) return;
+      const clip = project.tracks.flatMap((t) => t.clips).find((c) => c.id === selectedClipId);
+      if (clip && clip.type !== 'camera' && clip.type !== 'person') {
+        set({ clipboardClip: structuredClone(clip), toastMessage: `Copied "${clip.name}"` });
+      }
+    },
+
+    pasteClipAt: (time) => {
+      const { clipboardClip } = get();
+      if (!clipboardClip) return;
+      const newId = uid(clipboardClip.type);
+      commitProject((prev) => {
+        const track = prev.tracks.find((t) => t.type === clipboardClip.type);
+        if (!track) return prev;
+        const freeStart = nearestFreeStart(track.clips, time, clipboardClip.duration, null, 0);
+        const pasted: Clip = { ...structuredClone(clipboardClip), id: newId, start: freeStart };
+        return {
+          ...prev,
+          tracks: prev.tracks.map((t) =>
+            t.id === track.id ? { ...t, clips: [...t.clips, pasted].sort((a, b) => a.start - b.start) } : t
+          ),
+        };
+      });
+      set({ selectedClipId: newId });
+    },
+
+    duplicateClip: (clipId) => {
+      const clip = get().project.tracks.flatMap((t) => t.clips).find((c) => c.id === clipId);
+      if (!clip || clip.type === 'camera' || clip.type === 'person') return;
+      const newId = uid(clip.type);
+      commitProject((prev) => {
+        const track = prev.tracks.find((t) => t.clips.some((c) => c.id === clipId));
+        if (!track) return prev;
+        const freeStart = nearestFreeStart(track.clips, clip.start + clip.duration, clip.duration, null, 0);
+        const dup: Clip = { ...structuredClone(clip), id: newId, start: freeStart };
+        return {
+          ...prev,
+          tracks: prev.tracks.map((t) =>
+            t.id === track.id ? { ...t, clips: [...t.clips, dup].sort((a, b) => a.start - b.start) } : t
+          ),
+        };
+      });
+      set({ selectedClipId: newId });
+    },
+
+    toggleTrackVisible: (trackId) =>
+      commitProject((prev) => ({
+        ...prev,
+        tracks: prev.tracks.map((t) => (t.id === trackId ? { ...t, visible: !t.visible } : t)),
+      })),
+
+    toggleTrackLocked: (trackId) =>
+      commitProject((prev) => ({
+        ...prev,
+        tracks: prev.tracks.map((t) => (t.id === trackId ? { ...t, locked: !t.locked } : t)),
+      })),
+
+    toggleClipVisible: (clipId) =>
+      commitProject((prev) => ({
+        ...prev,
+        tracks: prev.tracks.map((t) => ({
+          ...t,
+          clips: t.clips.map((c) => (c.id === clipId ? { ...c, visible: !c.visible } : c)),
+        })),
+      })),
+
+    toggleClipLocked: (clipId) =>
+      commitProject((prev) => ({
+        ...prev,
+        tracks: prev.tracks.map((t) => ({
+          ...t,
+          clips: t.clips.map((c) => (c.id === clipId ? { ...c, locked: !c.locked } : c)),
+        })),
+      })),
+
+    addOrUpdateClipKeyframe: (clipId, time, patch) => {
+      const kfId = uid('kf');
+      commitProject((prev) => ({
+        ...prev,
+        tracks: prev.tracks.map((t) => ({
+          ...t,
+          clips: t.clips.map((c) => {
+            if (c.id !== clipId) return c;
+            const existingIdx = c.keyframes.findIndex((k) => Math.abs(k.time - time) < 0.04);
+            if (existingIdx >= 0) {
+              const updated = c.keyframes.map((k, i) => (i === existingIdx ? { ...k, ...patch } : k));
+              return { ...c, keyframes: updated };
+            }
+            const baseVals = c.type === 'camera' ? getCameraAt(prev, time) : { ...c.transform };
+            const nextKf: Keyframe = { id: kfId, time: Math.max(0, time), ...baseVals, easing: 'ease-in-out', ...patch };
+            return { ...c, keyframes: [...c.keyframes, nextKf].sort((a, b) => a.time - b.time) };
+          }),
+        })),
+      }));
+    },
+
+    deleteClipKeyframe: (clipId, kfId) => {
+      commitProject((prev) => ({
+        ...prev,
+        tracks: prev.tracks.map((t) => ({
+          ...t,
+          clips: t.clips.map((c) =>
+            c.id === clipId ? { ...c, keyframes: c.keyframes.filter((k) => k.id !== kfId) } : c
+          ),
+        })),
+      }));
+      if (get().selectedKeyframeId === kfId) set({ selectedKeyframeId: null });
+    },
+
+    updateClipKeyframe: (clipId, kfId, patch, recordHistory = true) => {
+      commitProject(
+        (prev) => ({
+          ...prev,
+          tracks: prev.tracks.map((t) => ({
+            ...t,
+            clips: t.clips.map((c) =>
+              c.id === clipId
+                ? { ...c, keyframes: c.keyframes.map((k) => (k.id === kfId ? { ...k, ...patch } : k)).sort((a, b) => a.time - b.time) }
+                : c
+            ),
+          })),
+        }),
+        recordHistory
+      );
+    },
+
+    setCameraAtTime: (time, patch, forceKeyframe = false, recordHistory = true) => {
+      const { autoKey } = get();
+      commitProject((prev) => {
+        const camTrack = prev.tracks.find((t) => t.type === 'camera');
+        const camClip = camTrack?.clips[0];
+        if (!camClip) return prev;
+        const current = getCameraAt(prev, time);
+        const merged = { ...current, ...patch };
+        if (!autoKey && !forceKeyframe && camClip.keyframes.length === 0) return prev;
+        const existingIdx = camClip.keyframes.findIndex((k) => Math.abs(k.time - time) < 0.04);
+        let nextKeyframes: Keyframe[];
+        if (existingIdx >= 0) {
+          nextKeyframes = camClip.keyframes.map((k, i) => (i === existingIdx ? { ...k, ...merged } : k));
+        } else {
+          nextKeyframes = [
+            ...camClip.keyframes,
+            { id: uid('camkf'), time: Math.max(0, time), ...merged, easing: 'cubic-in-out' as const },
+          ].sort((a, b) => a.time - b.time);
+        }
+        return {
+          ...prev,
+          tracks: prev.tracks.map((t) =>
+            t.type === 'camera' ? { ...t, clips: [{ ...camClip, keyframes: nextKeyframes }] } : t
+          ),
+        };
+      }, recordHistory);
+    },
+
+    resetCamera: () => {
+      commitProject((prev) => ({
+        ...prev,
+        tracks: prev.tracks.map((t) =>
+          t.type === 'camera' ? { ...t, clips: t.clips.map((c) => ({ ...c, keyframes: [] })) } : t
+        ),
+      }));
+    },
+
+    updateVzoomSettings: (patch) => {
+      commitProject((prev) => ({ ...prev, vzoom: { ...prev.vzoom, ...patch } }), false);
+    },
+
+    applyVzoom: (scope) => {
+      const { project, selectedClipId } = get();
+      const allLyrics = getLyricClips(project);
+      let targets = allLyrics;
+      if (scope === 'selected' && selectedClipId) {
+        const selected = allLyrics.find((c) => c.id === selectedClipId);
+        if (selected?.lineId) targets = allLyrics.filter((c) => c.lineId === selected.lineId);
+      }
+      if (!targets.length) {
+        set({ toastMessage: 'No lyric clips available for Vzoom.' });
+        return;
+      }
+      const generated = generateVzoomKeyframes(targets, project.vzoom);
+      commitProject((prev) => ({
+        ...prev,
+        tracks: prev.tracks.map((t) =>
+          t.type === 'camera'
+            ? {
+                ...t,
+                clips: t.clips.map((c) => ({
+                  ...c,
+                  keyframes:
+                    scope === 'all'
+                      ? generated
+                      : [
+                          ...c.keyframes.filter(
+                            (k) => k.time < generated[0].time - 0.02 || k.time > generated[generated.length - 1].time + 0.02
+                          ),
+                          ...generated,
+                        ].sort((a, b) => a.time - b.time),
+                })),
+              }
+            : t
+        ),
+      }));
+      set({
+        selectedClipId: 'camera-global',
+        toastMessage: `Generated ${generated.length} editable camera keyframes (${scope === 'all' ? 'all lyrics' : 'selected line'}).`,
+      });
+    },
+
+    applyLayoutPreset: (preset) => {
+      commitProject((prev) => {
+        const lyrics = getLyricClips(prev);
+        if (!lyrics.length) return prev;
+        const lineIds = [...new Set(lyrics.map((c) => c.lineId || c.id))];
+        const posMap = new Map<string, { x: number; y: number }>();
+
+        lineIds.forEach((lineId, idx) => {
+          if (preset === 'stacked') {
+            posMap.set(lineId, { x: 50, y: 38 + (idx % 4) * 10 });
+          } else if (preset === 'staggered') {
+            const side = idx % 2 === 0 ? 34 : 66;
+            posMap.set(lineId, { x: side, y: 34 + (idx % 3) * 16 });
+          } else {
+            const angle = idx * 2.39996;
+            const radius = 18 + (idx % 3) * 8;
+            posMap.set(lineId, {
+              x: Math.round(50 + Math.cos(angle) * radius),
+              y: Math.round(50 + Math.sin(angle) * radius),
+            });
+          }
+        });
+
+        return {
+          ...prev,
+          tracks: prev.tracks.map((t) =>
+            t.type !== 'text'
+              ? t
+              : {
+                  ...t,
+                  clips: t.clips.map((c) => {
+                    const pos = posMap.get(c.lineId || c.id);
+                    if (!pos) return c;
+                    return { ...c, transform: { ...c.transform, x: pos.x, y: pos.y } };
+                  }),
+                }
+          ),
+        };
+      });
+      set({ toastMessage: `Applied "${preset}" world-space layout.` });
+    },
+
+    saveCurrentStyleAsPreset: async (name, style) => {
+      const preset: SavedStylePreset = { id: uid('preset'), name: name.trim() || 'Custom Look', style: { ...style } };
+      await saveStylePreset(preset);
+      set((state) => ({ savedPresets: [...state.savedPresets, preset], toastMessage: `Saved look "${preset.name}"` }));
+    },
+
+    removeStylePreset: async (id) => {
+      await deleteStylePreset(id);
+      set((state) => ({ savedPresets: state.savedPresets.filter((p) => p.id !== id) }));
+    },
+  };
+});

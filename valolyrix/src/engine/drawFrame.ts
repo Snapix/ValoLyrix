@@ -1,0 +1,445 @@
+import type { CameraState, Clip, Project, TextStyle, Transform } from '../types/project';
+import { ASPECT_DIMENSIONS, DEFAULT_TEXT_STYLE } from '../types/project';
+import { evaluateEasing } from '../constants/easings';
+
+export interface ImageCache {
+  get(src: string): ImageBitmap | Promise<ImageBitmap> | undefined;
+  set(src: string, value: ImageBitmap | Promise<ImageBitmap>): void;
+  delete(src: string): boolean;
+  onLoad?: () => void;
+}
+
+const defaultImageCache: ImageCache = new Map();
+const textLayoutCache = new WeakMap<Clip, Map<string, { measured: number; pad: number; boxW: number; boxH: number }>>();
+const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
+
+export function getClipTransformAt(clip: Clip, time: number): Transform {
+  const base = clip.transform;
+  const frames = clip.keyframes;
+  if (!frames || !frames.length) return base;
+
+  const sorted = [...frames].sort((a, b) => a.time - b.time);
+  if (time <= sorted[0].time) {
+    return {
+      x: sorted[0].x ?? base.x,
+      y: sorted[0].y ?? base.y,
+      scale: sorted[0].scale ?? base.scale,
+      rotation: sorted[0].rotation ?? base.rotation,
+      opacity: sorted[0].opacity ?? base.opacity,
+    };
+  }
+  const last = sorted[sorted.length - 1];
+  if (time >= last.time) {
+    return {
+      x: last.x ?? base.x,
+      y: last.y ?? base.y,
+      scale: last.scale ?? base.scale,
+      rotation: last.rotation ?? base.rotation,
+      opacity: last.opacity ?? base.opacity,
+    };
+  }
+
+  let low = 0;
+  let high = sorted.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (sorted[mid].time <= time) low = mid + 1;
+    else high = mid;
+  }
+  const a = sorted[low - 1];
+  const b = sorted[low];
+  const rawProgress = (time - a.time) / Math.max(0.001, b.time - a.time);
+  const p = evaluateEasing(rawProgress, a.easing || 'linear', a.cubicBezier);
+
+  const lerp = (k: keyof Transform) => {
+    const vA = a[k] ?? base[k];
+    const vB = b[k] ?? vA;
+    return vA + (vB - vA) * p;
+  };
+
+  return { x: lerp('x'), y: lerp('y'), scale: lerp('scale'), rotation: lerp('rotation'), opacity: lerp('opacity') };
+}
+
+export function getCameraAt(project: Project, time: number): CameraState {
+  const neutral: CameraState = { x: 50, y: 50, zoom: 1, rotation: 0 };
+  const camTrack = project.tracks.find((t) => t.type === 'camera');
+  const camClip = camTrack?.clips[0];
+  if (!camClip || !camClip.keyframes.length) return neutral;
+
+  const frames = [...camClip.keyframes].sort((a, b) => a.time - b.time);
+  if (time < frames[0].time) return neutral;
+  if (time === frames[0].time) {
+    return {
+      x: frames[0].x ?? neutral.x,
+      y: frames[0].y ?? neutral.y,
+      zoom: frames[0].zoom ?? neutral.zoom,
+      rotation: frames[0].rotation ?? neutral.rotation,
+    };
+  }
+  const last = frames[frames.length - 1];
+  if (time >= last.time) {
+    return {
+      x: last.x ?? neutral.x,
+      y: last.y ?? neutral.y,
+      zoom: last.zoom ?? neutral.zoom,
+      rotation: last.rotation ?? neutral.rotation,
+    };
+  }
+
+  let low = 0;
+  let high = frames.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (frames[mid].time <= time) low = mid + 1;
+    else high = mid;
+  }
+  const a = frames[low - 1];
+  const b = frames[low];
+  const rawProgress = (time - a.time) / Math.max(0.001, b.time - a.time);
+  const p = evaluateEasing(rawProgress, a.easing || 'linear', a.cubicBezier);
+
+  const lerp = (k: keyof CameraState) => {
+    const vA = a[k] ?? neutral[k];
+    const vB = b[k] ?? vA;
+    return vA + (vB - vA) * p;
+  };
+
+  return { x: lerp('x'), y: lerp('y'), zoom: Math.max(0.05, lerp('zoom')), rotation: lerp('rotation') };
+}
+
+export async function preloadProjectImages(project: Project, cache: ImageCache = defaultImageCache): Promise<void> {
+  const tasks: Promise<unknown>[] = [];
+  const srcs = new Set<string>();
+  if (project.song?.coverArtUrl) srcs.add(project.song.coverArtUrl);
+  for (const track of project.tracks) {
+    if (track.type !== 'media' && track.type !== 'person') continue;
+    for (const clip of track.clips) if (clip.src) srcs.add(clip.src);
+  }
+  for (const src of srcs) {
+    if (cache.get(src)) continue;
+    const task = fetch(src)
+      .then((res) => { if (!res.ok) throw new Error(`HTTP ${res.status}`); return res.blob(); })
+      .then((blob) => createImageBitmap(blob))
+      .then((bitmap) => { cache.set(src, bitmap); cache.onLoad?.(); return bitmap; })
+      .catch(() => { cache.delete(src); });
+    cache.set(src, task as Promise<ImageBitmap>);
+    tasks.push(task);
+  }
+  await Promise.all(tasks);
+}
+
+export function getDefaultImageCache(): ImageCache { return defaultImageCache; }
+
+function getTransitionProgress(clip: Clip, time: number): { type: string; progress: number } {
+  const spec = clip.transitionIn;
+  if (!spec || spec.type === 'cut' || spec.duration <= 0) return { type: 'cut', progress: 1 };
+  const raw = clamp((time - clip.start) / spec.duration, 0, 1);
+  return { type: spec.type, progress: evaluateEasing(raw, spec.easing || 'ease-in-out', spec.cubicBezier) };
+}
+
+function drawImageClip(
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  clip: Clip,
+  sourceClip: Clip,
+  time: number,
+  width: number,
+  height: number,
+  renderScale: number,
+  cache: ImageCache
+): void {
+  const src = clip.src;
+  if (!src) return;
+  const cached = cache.get(src);
+  if (!cached) {
+    const task = fetch(src)
+      .then((r) => r.blob())
+      .then((b) => createImageBitmap(b))
+      .then((bmp) => { cache.set(src, bmp); cache.onLoad?.(); return bmp; })
+      .catch(() => { cache.delete(src); });
+    cache.set(src, task as Promise<ImageBitmap>);
+    return;
+  }
+  if (typeof (cached as Promise<ImageBitmap>).then === 'function') return;
+  const img = cached as ImageBitmap;
+
+  const tr = getClipTransformAt(sourceClip, time);
+  const transition = getTransitionProgress(sourceClip, time);
+  const elapsed = Math.max(0, time - sourceClip.start);
+
+  let alpha = clamp(tr.opacity, 0, 1);
+  let dx = 0;
+  let dy = 0;
+  let scale = tr.scale / 100;
+
+  if (transition.type === 'crossfade') alpha *= transition.progress;
+  if (transition.type === 'slide') dx = (1 - transition.progress) * width * 0.2;
+  if (transition.type === 'zoom') scale *= 0.8 + 0.2 * transition.progress;
+
+  const motion = sourceClip.motionPreset;
+  if (motion && motion !== 'none') {
+    const mRaw = clamp(elapsed / Math.max(0.01, sourceClip.duration), 0, 1);
+    const mp = evaluateEasing(mRaw, sourceClip.motionEasing || 'linear');
+    if (motion === 'zoom-in') scale *= 1 + 0.18 * mp;
+    else if (motion === 'zoom-out') scale *= 1.18 - 0.18 * mp;
+    else if (motion === 'pan-left') dx += width * 0.12 * (0.5 - mp);
+    else if (motion === 'pan-right') dx += width * 0.12 * (mp - 0.5);
+    else if (motion === 'drift') {
+      dx += Math.sin(mp * Math.PI * 2) * width * 0.025;
+      dy += Math.cos(mp * Math.PI * 2) * height * 0.02;
+    }
+  }
+
+  const fit = sourceClip.fitMode === 'contain' ? Math.min(width / img.width, height / img.height) : Math.max(width / img.width, height / img.height);
+  const drawW = img.width * fit * scale;
+  const drawH = img.height * fit * scale;
+  const x = (tr.x / 100) * width + dx;
+  const y = (tr.y / 100) * height + dy;
+  const rot = (tr.rotation * Math.PI) / 180;
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  if (clip.type === 'media' && sourceClip.blur && sourceClip.blur > 0) {
+    ctx.filter = `blur(${sourceClip.blur * renderScale}px)`;
+  }
+  if (transition.type === 'wipe') {
+    ctx.beginPath();
+    ctx.rect(-drawW / 2, -drawH / 2, drawW * transition.progress, drawH);
+    ctx.clip();
+  }
+  ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
+  ctx.filter = 'none';
+  ctx.restore();
+}
+
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace('#', '');
+  if (clean.length === 6) {
+    const r = parseInt(clean.slice(0, 2), 16);
+    const g = parseInt(clean.slice(2, 4), 16);
+    const b = parseInt(clean.slice(4, 6), 16);
+    if (!Number.isNaN(r) && !Number.isNaN(g) && !Number.isNaN(b)) {
+      return `rgba(${r},${g},${b},${clamp(alpha, 0, 1)})`;
+    }
+  }
+  return `rgba(255,255,255,${clamp(alpha, 0, 1)})`;
+}
+
+function drawTextClip(
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  clip: Clip,
+  time: number,
+  width: number,
+  height: number,
+  renderScale: number
+): void {
+  const original = String(clip.text || clip.name || '').trim();
+  if (!original) return;
+
+  const style: TextStyle = { ...DEFAULT_TEXT_STYLE, ...clip.style };
+  const tr = getClipTransformAt(clip, time);
+  const elapsed = Math.max(0, time - clip.start);
+  const progress = clamp(elapsed / Math.max(0.001, clip.duration), 0, 1);
+
+  let text = original;
+  let alpha = clamp(tr.opacity, 0, 1);
+  let animScale = 1;
+
+  if (style.highlightMode === 'typewriter') {
+    text = original.slice(0, Math.max(1, Math.ceil(original.length * progress)));
+  } else if (style.highlightMode === 'pop-in') {
+    const p = clamp(progress / 0.22, 0, 1);
+    const eased = evaluateEasing(p, 'back-out');
+    animScale = 0.72 + 0.28 * eased;
+    alpha *= clamp(progress / 0.12, 0, 1);
+  } else if (style.highlightMode === 'fade') {
+    alpha *= clamp(progress / 0.2, 0, 1);
+  }
+
+  const fontSize = Math.max(12, style.size * 2 * renderScale * (tr.scale / 100) * animScale);
+  const x = (tr.x / 100) * width;
+  const y = (tr.y / 100) * height;
+  const rot = (tr.rotation * Math.PI) / 180;
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.font = `${style.weight} ${fontSize}px "${style.font}", Inter, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+
+  let layouts = textLayoutCache.get(clip);
+  if (!layouts) { layouts = new Map(); textLayoutCache.set(clip, layouts); }
+  const cacheKey = `${text}|${ctx.font}|${renderScale}|${style.material}`;
+  let layout = layouts.get(cacheKey);
+  if (!layout) {
+    const measured = ctx.measureText(text).width;
+    const pad = style.material !== 'none' ? 30 * renderScale : 0;
+    layout = {
+      measured,
+      pad,
+      boxW: Math.min(width * 0.94, measured + pad * 2),
+      boxH: Math.max(40 * renderScale, fontSize * 1.15) + (pad ? 22 * renderScale : 0),
+    };
+    layouts.set(cacheKey, layout);
+  }
+
+  if (style.material !== 'none') {
+    const radius = Math.min(24 * renderScale, layout.boxH * 0.25);
+    ctx.save();
+    ctx.shadowBlur = 0;
+    const op = style.materialOpacity ?? (style.material === 'glass' ? 0.18 : style.material === 'blur' ? 0.14 : 0.26);
+    ctx.fillStyle = hexToRgba(style.materialColor || '#ffffff', op);
+    ctx.beginPath();
+    ctx.roundRect(-layout.boxW / 2, -layout.boxH / 2, layout.boxW, layout.boxH, radius);
+    ctx.fill();
+    if (style.material === 'glass') {
+      ctx.strokeStyle = 'rgba(255,255,255,0.38)';
+      ctx.lineWidth = Math.max(1, 2 * renderScale);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  if (style.glow > 0) {
+    ctx.shadowColor = style.glowColor || '#7c5cff';
+    ctx.shadowBlur = style.glow * 2 * renderScale;
+  } else if (style.shadow) {
+    ctx.shadowColor = style.shadowColor || '#000000';
+    ctx.shadowBlur = style.shadowBlur * renderScale;
+  } else {
+    ctx.shadowBlur = 0;
+  }
+
+  if (style.gradient) {
+    const grad = ctx.createLinearGradient(-layout.measured / 2, 0, layout.measured / 2, 0);
+    grad.addColorStop(0, style.gradientStart || '#ffffff');
+    grad.addColorStop(1, style.gradientEnd || '#7c5cff');
+    ctx.fillStyle = grad;
+  } else {
+    ctx.fillStyle = style.color;
+  }
+
+  if (style.outline && style.outlineWidth > 0) {
+    ctx.strokeStyle = style.outlineColor || '#090a0d';
+    ctx.lineWidth = style.outlineWidth * 2 * renderScale;
+    ctx.strokeText(text, 0, 0, width * 0.92);
+  }
+  ctx.fillText(text, 0, 0, width * 0.92);
+
+  if (style.highlightMode === 'karaoke') {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(-layout.measured / 2, -fontSize * 0.65, layout.measured * progress, fontSize * 1.3);
+    ctx.clip();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = style.highlightColor || '#7c5cff';
+    ctx.fillText(text, 0, 0, width * 0.92);
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+export interface DrawFrameOptions {
+  width?: number;
+  height?: number;
+  cache?: ImageCache;
+  showSafeGuides?: boolean;
+}
+
+export function drawFrame(
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  project: Project,
+  time: number,
+  options: DrawFrameOptions = {}
+): void {
+  const width = options.width ?? ctx.canvas.width;
+  const height = options.height ?? ctx.canvas.height;
+  const cache = options.cache ?? defaultImageCache;
+  const baseDim = ASPECT_DIMENSIONS[project.aspect] || ASPECT_DIMENSIONS['9:16'];
+  const renderScale = Math.max(0.1, Math.min(2, width / baseDim.width));
+
+  ctx.save();
+  ctx.clearRect(0, 0, width, height);
+  ctx.fillStyle = '#090a0d';
+  ctx.fillRect(0, 0, width, height);
+
+  const camera = getCameraAt(project, time);
+  ctx.translate(width / 2, height / 2);
+  ctx.rotate((-camera.rotation * Math.PI) / 180);
+  ctx.scale(camera.zoom, camera.zoom);
+  ctx.translate((-camera.x / 100) * width, (-camera.y / 100) * height);
+
+  const clipsById = new Map<string, Clip>();
+  const mediaClips: Clip[] = [];
+  const personClips: Clip[] = [];
+  const textBehind: Clip[] = [];
+  const textFront: Clip[] = [];
+
+  for (const track of project.tracks) {
+    if (!track.visible) continue;
+    for (const clip of track.clips) {
+      clipsById.set(clip.id, clip);
+      if (!clip.visible) continue;
+      if (time < clip.start || time >= clip.start + clip.duration) continue;
+
+      if (track.type === 'media') mediaClips.push(clip);
+      else if (track.type === 'person') personClips.push(clip);
+      else if (track.type === 'text') {
+        if (clip.layerMode === 'front') textFront.push(clip);
+        else textBehind.push(clip);
+      }
+    }
+  }
+
+  if (mediaClips.length > 0) {
+    for (const photo of mediaClips) {
+      drawImageClip(ctx, photo, photo, time, width, height, renderScale, cache);
+    }
+  } else if (project.song?.coverArtUrl) {
+    const fallbackClip: Clip = {
+      id: '__cover__',
+      type: 'media',
+      name: 'Cover Art',
+      start: 0,
+      duration: Math.max(1, project.duration),
+      src: project.song.coverArtUrl,
+      visible: true,
+      locked: true,
+      transform: { x: 50, y: 50, scale: 100, rotation: 0, opacity: 0.7 },
+      keyframes: [],
+      transitionIn: { type: 'cut', duration: 0, easing: 'linear' },
+      motionPreset: 'none',
+      fitMode: 'cover',
+      blur: 8,
+    };
+    drawImageClip(ctx, fallbackClip, fallbackClip, time, width, height, renderScale, cache);
+  }
+
+  for (const clip of textBehind) drawTextClip(ctx, clip, time, width, height, renderScale);
+
+  for (const cutout of personClips) {
+    const parent = cutout.linkedTo ? clipsById.get(cutout.linkedTo) : undefined;
+    drawImageClip(ctx, cutout, parent || cutout, time, width, height, renderScale, cache);
+  }
+
+  for (const clip of textFront) drawTextClip(ctx, clip, time, width, height, renderScale);
+
+  ctx.restore();
+
+  if (options.showSafeGuides) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([6, 4]);
+    const mx = width * 0.08;
+    const mt = height * 0.12;
+    const mb = height * 0.16;
+    ctx.strokeRect(mx, mt, width - mx * 2, height - mt - mb);
+    ctx.restore();
+  }
+}

@@ -1,0 +1,82 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg-base: #090a0d;
+  --bg-surface: #111318;
+  --bg-elevated: #171a21;
+  --bg-hover: #1f232d;
+  --bg-active: #272c38;
+  --border-default: #262a35;
+  --border-strong: #373d4d;
+  --text-primary: #f4f5f8;
+  --text-secondary: #a7aec0;
+  --text-muted: #6f778c;
+  --accent: #7c5cff;
+  --accent-hover: #6c4bf2;
+  --accent-contrast: #ffffff;
+  --danger: #e5484d;
+  --success: #30a46c;
+  --warning: #e5a00d;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --sat: env(safe-area-inset-top, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+  --sal: env(safe-area-inset-left, 0px);
+  --sar: env(safe-area-inset-right, 0px);
+}
+
+@layer base {
+  html, body, #root {
+    height: 100dvh;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: var(--bg-base);
+    color: var(--text-primary);
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    font-size: 13px;
+    line-height: 1.4;
+    -webkit-tap-highlight-color: transparent;
+  }
+  * { box-sizing: border-box; border-color: var(--border-default); }
+}
+
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: var(--bg-base); }
+::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
+
+@media (pointer: coarse) {
+  .touch-target { min-height: 44px; min-width: 44px; }
+}
+
+input[type='range'].vl-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  background: var(--border-strong);
+  border-radius: 2px;
+  outline: none;
+}
+input[type='range'].vl-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--accent);
+  border: 1px solid var(--text-primary);
+  cursor: pointer;
+}
+input[type='range'].vl-slider::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--accent);
+  border: 1px solid var(--text-primary);
+  cursor: pointer;
+}

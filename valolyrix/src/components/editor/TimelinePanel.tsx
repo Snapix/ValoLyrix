@@ -1,0 +1,653 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Copy,
+  CopyPlus,
+  Diamond,
+  Eye,
+  EyeOff,
+  Lock,
+  Magnet,
+  Maximize,
+  Scissors,
+  Trash2,
+  Unlock,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+import { useProjectStore } from '../../store/useProjectStore';
+import { playbackClock } from '../../engine/playbackClock';
+import { pointerToTime, snapTime, timeToPixels } from '../../engine/timelineRules';
+import type { Clip, Keyframe, Track } from '../../types/project';
+
+interface TimelinePanelProps {
+  isMobile?: boolean;
+}
+
+const LABEL_COL_W = 108;
+const RULER_H = 26;
+const TRACK_H = 38;
+
+export function TimelinePanel({ isMobile = false }: TimelinePanelProps) {
+  const project = useProjectStore((s) => s.project);
+  const selectedClipId = useProjectStore((s) => s.selectedClipId);
+  const selectedKeyframeId = useProjectStore((s) => s.selectedKeyframeId);
+  const snapEnabled = useProjectStore((s) => s.snapEnabled);
+  const pixelsPerSecond = useProjectStore((s) => s.pixelsPerSecond);
+  const cutoutJobs = useProjectStore((s) => s.cutoutJobs);
+
+  const selectClip = useProjectStore((s) => s.selectClip);
+  const selectKeyframe = useProjectStore((s) => s.selectKeyframe);
+  const setSnapEnabled = useProjectStore((s) => s.setSnapEnabled);
+  const setPixelsPerSecond = useProjectStore((s) => s.setPixelsPerSecond);
+  const moveClip = useProjectStore((s) => s.moveClip);
+  const splitClipAtPlayhead = useProjectStore((s) => s.splitClipAtPlayhead);
+  const deleteClip = useProjectStore((s) => s.deleteClip);
+  const copySelectedClip = useProjectStore((s) => s.copySelectedClip);
+  const duplicateClip = useProjectStore((s) => s.duplicateClip);
+  const toggleTrackVisible = useProjectStore((s) => s.toggleTrackVisible);
+  const toggleTrackLocked = useProjectStore((s) => s.toggleTrackLocked);
+  const updateClipKeyframe = useProjectStore((s) => s.updateClipKeyframe);
+  const deleteClipKeyframe = useProjectStore((s) => s.deleteClipKeyframe);
+  const beginGesture = useProjectStore((s) => s.beginGesture);
+  const commitGesture = useProjectStore((s) => s.commitGesture);
+  const importPhotoFiles = useProjectStore((s) => s.importPhotoFiles);
+
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const playheadRef = useRef<HTMLDivElement>(null);
+  const userScrolledRef = useRef(false);
+  const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [viewportWidth, setViewportWidth] = useState(800);
+  const [scrollLeft, setScrollLeft] = useState(0);
+
+  const dragClipRef = useRef<{
+    clipId: string;
+    mode: 'move' | 'trim-left' | 'trim-right';
+    startX: number;
+    initStart: number;
+    initDur: number;
+  } | null>(null);
+
+  const dragKfRef = useRef<{
+    clipId: string;
+    kfId: string;
+    startX: number;
+    initTime: number;
+  } | null>(null);
+
+  const scrubbingRef = useRef(false);
+  const pinchZoomRef = useRef<{ dist: number; initPps: number } | null>(null);
+
+  const totalDuration = Math.max(10, project.duration);
+  const minZoom = Math.max(8, (viewportWidth - (isMobile ? 40 : LABEL_COL_W + 40)) / totalDuration);
+  const maxZoom = 420;
+  const pps = Math.max(minZoom, Math.min(maxZoom, pixelsPerSecond));
+  const timelineWidth = Math.max(viewportWidth, Math.ceil((totalDuration + 4) * pps));
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setViewportWidth(el.clientWidth));
+    ro.observe(el);
+    setViewportWidth(el.clientWidth);
+    return () => ro.disconnect();
+  }, []);
+
+  // Subscribe to master playback clock — move playhead directly via DOM transform (zero React re-renders per frame)
+  useEffect(() => {
+    const updatePlayhead = (time: number, playing: boolean) => {
+      const px = timeToPixels(time, pps);
+      if (isMobile) {
+        if (scrollRef.current && playing && !scrubbingRef.current) {
+          scrollRef.current.scrollLeft = px;
+        }
+      } else {
+        if (playheadRef.current) {
+          playheadRef.current.style.transform = `translate3d(${LABEL_COL_W + px}px, 0, 0)`;
+        }
+        if (playing && scrollRef.current && !userScrolledRef.current) {
+          const el = scrollRef.current;
+          const visibleW = el.clientWidth - LABEL_COL_W;
+          if (px > el.scrollLeft + visibleW - 40 || px < el.scrollLeft) {
+            el.scrollLeft = Math.max(0, px - visibleW * 0.25);
+          }
+        }
+      }
+    };
+
+    updatePlayhead(playbackClock.getTime(), playbackClock.isPlaying());
+    return playbackClock.subscribe((time, snap) => updatePlayhead(time, snap.playing));
+  }, [pps, isMobile]);
+
+  // Snap candidates: clip edges, playhead, lyric line starts
+  const snapCandidates = useMemo(() => {
+    const set = new Set<number>([0, playbackClock.getTime()]);
+    for (const t of project.tracks) {
+      for (const c of t.clips) {
+        if (c.type === 'camera') continue;
+        set.add(c.start);
+        set.add(c.start + c.duration);
+      }
+    }
+    return [...set];
+  }, [project.tracks]);
+
+  const zoomCenteredOnPlayhead = (nextPps: number) => {
+    const clamped = Math.max(minZoom, Math.min(maxZoom, nextPps));
+    const t = playbackClock.getTime();
+    setPixelsPerSecond(clamped);
+    requestAnimationFrame(() => {
+      if (!scrollRef.current) return;
+      if (isMobile) {
+        scrollRef.current.scrollLeft = timeToPixels(t, clamped);
+      } else {
+        const half = Math.max(0, (scrollRef.current.clientWidth - LABEL_COL_W) / 2);
+        scrollRef.current.scrollLeft = Math.max(0, timeToPixels(t, clamped) - half);
+      }
+    });
+  };
+
+  const handleRulerPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const el = scrollRef.current;
+    if (!el) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    scrubbingRef.current = true;
+    const rect = el.getBoundingClientRect();
+    const offsetLeft = isMobile ? rect.left + rect.width / 2 : rect.left + LABEL_COL_W;
+    const t = pointerToTime(e.clientX, offsetLeft, el.scrollLeft, pps);
+    playbackClock.seek(t);
+  };
+
+  const handleRulerPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!scrubbingRef.current || !scrollRef.current) return;
+    const rect = scrollRef.current.getBoundingClientRect();
+    const offsetLeft = isMobile ? rect.left + rect.width / 2 : rect.left + LABEL_COL_W;
+    const t = pointerToTime(e.clientX, offsetLeft, scrollRef.current.scrollLeft, pps);
+    playbackClock.seek(t);
+  };
+
+  const handleRulerPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!scrubbingRef.current) return;
+    e.currentTarget.releasePointerCapture(e.pointerId);
+    scrubbingRef.current = false;
+  };
+
+  // Clip drag & trim handlers using pointer capture
+  const startClipDrag = (
+    e: React.PointerEvent,
+    clip: Clip,
+    mode: 'move' | 'trim-left' | 'trim-right'
+  ) => {
+    e.stopPropagation();
+    selectClip(clip.id);
+    if (clip.locked || clip.type === 'camera' || clip.type === 'person') return;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    beginGesture();
+    dragClipRef.current = {
+      clipId: clip.id,
+      mode,
+      startX: e.clientX,
+      initStart: clip.start,
+      initDur: clip.duration,
+    };
+  };
+
+  const handleTimelinePointerMove = (e: React.PointerEvent) => {
+    if (dragClipRef.current) {
+      const d = dragClipRef.current;
+      const dt = (e.clientX - d.startX) / pps;
+      const disableSnap = !snapEnabled || e.altKey;
+      if (d.mode === 'move') {
+        const rawStart = Math.max(0, d.initStart + dt);
+        const snapped = snapTime(rawStart, snapCandidates, pps, 8, disableSnap);
+        moveClip(d.clipId, snapped, d.initDur, false);
+      } else if (d.mode === 'trim-right') {
+        const rawEnd = Math.max(d.initStart + 0.1, d.initStart + d.initDur + dt);
+        const snappedEnd = snapTime(rawEnd, snapCandidates, pps, 8, disableSnap);
+        moveClip(d.clipId, d.initStart, Math.max(0.1, snappedEnd - d.initStart), false);
+      } else if (d.mode === 'trim-left') {
+        const maxStart = d.initStart + d.initDur - 0.1;
+        const rawStart = Math.max(0, Math.min(maxStart, d.initStart + dt));
+        const snappedStart = snapTime(rawStart, snapCandidates, pps, 8, disableSnap);
+        const nextDur = d.initStart + d.initDur - snappedStart;
+        moveClip(d.clipId, snappedStart, Math.max(0.1, nextDur), false);
+      }
+      return;
+    }
+
+    if (dragKfRef.current) {
+      const k = dragKfRef.current;
+      const dt = (e.clientX - k.startX) / pps;
+      const nextTime = Math.max(0, k.initTime + dt);
+      updateClipKeyframe(k.clipId, k.kfId, { time: Number(nextTime.toFixed(3)) }, false);
+    }
+  };
+
+  const handleTimelinePointerUp = () => {
+    if (dragClipRef.current || dragKfRef.current) {
+      dragClipRef.current = null;
+      dragKfRef.current = null;
+      commitGesture();
+    }
+  };
+
+  // Virtualized horizontal window
+  const visStartTime = Math.max(0, (scrollLeft - 200) / pps);
+  const visEndTime = (scrollLeft + viewportWidth + 400) / pps;
+
+  // When zoomed out far (< 28 px/s), group lyric words into single line blocks
+  const groupWordsByLine = pps < 28;
+
+  const renderTrackClips = (track: Track) => {
+    if (track.type === 'camera') {
+      const camClip = track.clips[0];
+      if (!camClip) return null;
+      return (
+        <div
+          onClick={() => selectClip(camClip.id)}
+          className={`relative h-full w-full cursor-pointer ${
+            selectedClipId === camClip.id ? 'bg-accent/15' : 'bg-bg-base'
+          }`}
+        >
+          {camClip.keyframes.map((kf) => (
+            <button
+              key={kf.id}
+              type="button"
+              title={`Camera keyframe @ ${kf.time.toFixed(2)}s (zoom ${kf.zoom ?? 1}x)`}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                selectClip(camClip.id);
+                selectKeyframe(kf.id);
+                playbackClock.seek(kf.time);
+                (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+                beginGesture();
+                dragKfRef.current = { clipId: camClip.id, kfId: kf.id, startX: e.clientX, initTime: kf.time };
+              }}
+              style={{ left: timeToPixels(kf.time, pps) - 6 }}
+              className={`absolute top-1/2 flex h-3.5 w-3.5 -translate-y-1/2 items-center justify-center ${
+                selectedKeyframeId === kf.id ? 'text-text-primary' : 'text-accent'
+              }`}
+            >
+              <Diamond className="h-3.5 w-3.5" fill="currentColor" />
+            </button>
+          ))}
+        </div>
+      );
+    }
+
+    let clipsToRender = track.clips.filter(
+      (c) => c.start + c.duration >= visStartTime && c.start <= visEndTime
+    );
+
+    if (track.type === 'text' && groupWordsByLine) {
+      const byLine = new Map<string, Clip>();
+      for (const c of clipsToRender) {
+        const key = c.lineId || c.id;
+        const existing = byLine.get(key);
+        if (!existing) {
+          byLine.set(key, { ...c });
+        } else {
+          const end = Math.max(existing.start + existing.duration, c.start + c.duration);
+          existing.start = Math.min(existing.start, c.start);
+          existing.duration = end - existing.start;
+          existing.name = `${existing.name} ${c.name}`;
+        }
+      }
+      clipsToRender = [...byLine.values()];
+    }
+
+    return clipsToRender.map((clip) => {
+      const left = timeToPixels(clip.start, pps);
+      const width = Math.max(6, timeToPixels(clip.duration, pps));
+      const isSelected = clip.id === selectedClipId;
+      const cutoutJob = clip.type === 'media' ? cutoutJobs[clip.id] : undefined;
+      const isExtracting =
+        cutoutJob && (cutoutJob.stage === 'downloading' || cutoutJob.stage === 'processing');
+
+      const clipBg =
+        track.type === 'media'
+          ? 'bg-bg-elevated border-warning/70'
+          : track.type === 'person'
+            ? 'bg-bg-elevated border-success/70'
+            : track.type === 'text'
+              ? 'bg-bg-elevated border-accent/70'
+              : 'bg-bg-elevated border-border-strong';
+
+      return (
+        <div
+          key={clip.id}
+          data-testid={`timeline-clip-${clip.id}`}
+          onPointerDown={(e) => startClipDrag(e, clip, 'move')}
+          style={{ left, width }}
+          className={`group absolute top-1 bottom-1 flex select-none items-center overflow-hidden rounded-sm border px-1.5 text-[11px] ${clipBg} ${
+            isSelected ? 'ring-1 ring-accent border-accent' : ''
+          }`}
+        >
+          {/* Left Trim Handle */}
+          {!clip.locked && clip.type !== 'person' && width > 18 && (
+            <div
+              onPointerDown={(e) => startClipDrag(e, clip, 'trim-left')}
+              className="absolute left-0 top-0 bottom-0 w-1.5 cursor-ew-resize bg-transparent hover:bg-accent"
+            />
+          )}
+
+          {/* Label (hidden on tiny clips < 28px) */}
+          {width >= 28 && (
+            <span className="truncate font-medium text-text-primary">{clip.name}</span>
+          )}
+
+          {/* Person cutout progress bar on media clip */}
+          {isExtracting && (
+            <div className="absolute bottom-0 left-0 right-0 h-1 bg-bg-base">
+              <div
+                className="h-full bg-accent"
+                style={{ width: cutoutJob.progress != null ? `${cutoutJob.progress}%` : '60%' }}
+              />
+            </div>
+          )}
+
+          {/* Keyframe diamonds on selected clip */}
+          {isSelected &&
+            clip.keyframes.map((kf: Keyframe) => (
+              <button
+                key={kf.id}
+                type="button"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  selectKeyframe(kf.id);
+                  playbackClock.seek(kf.time);
+                  (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+                  beginGesture();
+                  dragKfRef.current = { clipId: clip.id, kfId: kf.id, startX: e.clientX, initTime: kf.time };
+                }}
+                style={{ left: Math.max(2, timeToPixels(kf.time - clip.start, pps) - 5) }}
+                className="absolute bottom-0.5 text-accent"
+              >
+                <Diamond className="h-2.5 w-2.5" fill="currentColor" />
+              </button>
+            ))}
+
+          {/* Right Trim Handle */}
+          {!clip.locked && clip.type !== 'person' && width > 18 && (
+            <div
+              onPointerDown={(e) => startClipDrag(e, clip, 'trim-right')}
+              className="absolute right-0 top-0 bottom-0 w-1.5 cursor-ew-resize bg-transparent hover:bg-accent"
+            />
+          )}
+        </div>
+      );
+    });
+  };
+
+  // Ruler ticks
+  const tickStep = pps > 120 ? 0.5 : pps > 50 ? 1 : pps > 20 ? 5 : 10;
+  const ticks: number[] = [];
+  for (let t = 0; t <= totalDuration + 2; t += tickStep) {
+    ticks.push(Number(t.toFixed(2)));
+  }
+
+  const selectedClip = project.tracks.flatMap((t) => t.clips).find((c) => c.id === selectedClipId) || null;
+
+  return (
+    <section
+      aria-label="Timeline"
+      data-testid="timeline-panel"
+      onPointerMove={handleTimelinePointerMove}
+      onPointerUp={handleTimelinePointerUp}
+      className="flex h-full min-h-0 flex-col border-t border-border bg-bg-surface"
+    >
+      {/* Timeline Action & Zoom Bar */}
+      <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border px-2.5">
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => selectedClip && splitClipAtPlayhead(selectedClip.id, playbackClock.getTime())}
+            disabled={!selectedClip || selectedClip.type === 'camera' || selectedClip.type === 'person'}
+            title="Split at playhead (S)"
+            className="inline-flex h-7 items-center gap-1 rounded-sm border border-border bg-bg-elevated px-2 text-[11px] text-text-primary hover:bg-bg-hover disabled:opacity-35"
+          >
+            <Scissors className="h-3 w-3" />
+            <span className="hidden sm:inline">Split</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => selectedClip && deleteClip(selectedClip.id, false)}
+            disabled={!selectedClip || selectedClip.type === 'camera'}
+            title="Delete clip (Delete)"
+            className="inline-flex h-7 items-center gap-1 rounded-sm border border-border bg-bg-elevated px-2 text-[11px] text-text-primary hover:bg-bg-hover hover:text-danger disabled:opacity-35"
+          >
+            <Trash2 className="h-3 w-3" />
+            <span className="hidden sm:inline">Delete</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => selectedClip && deleteClip(selectedClip.id, true)}
+            disabled={!selectedClip || selectedClip.type === 'camera'}
+            title="Ripple Delete (Shift+Delete)"
+            className="hidden h-7 items-center gap-1 rounded-sm border border-border bg-bg-elevated px-2 text-[11px] text-text-secondary hover:bg-bg-hover hover:text-danger disabled:opacity-35 md:inline-flex"
+          >
+            Ripple
+          </button>
+
+          <button
+            type="button"
+            onClick={copySelectedClip}
+            disabled={!selectedClip || selectedClip.type === 'camera' || selectedClip.type === 'person'}
+            title="Copy (Ctrl+C)"
+            className="hidden h-7 w-7 items-center justify-center rounded-sm border border-border bg-bg-elevated text-text-secondary hover:text-text-primary disabled:opacity-35 sm:flex"
+          >
+            <Copy className="h-3 w-3" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => selectedClip && duplicateClip(selectedClip.id)}
+            disabled={!selectedClip || selectedClip.type === 'camera' || selectedClip.type === 'person'}
+            title="Duplicate"
+            className="hidden h-7 w-7 items-center justify-center rounded-sm border border-border bg-bg-elevated text-text-secondary hover:text-text-primary disabled:opacity-35 sm:flex"
+          >
+            <CopyPlus className="h-3 w-3" />
+          </button>
+
+          {selectedKeyframeId && selectedClip && (
+            <button
+              type="button"
+              onClick={() => deleteClipKeyframe(selectedClip.id, selectedKeyframeId)}
+              className="inline-flex h-7 items-center gap-1 rounded-sm border border-danger bg-bg-base px-2 text-[11px] text-danger"
+            >
+              Delete Keyframe
+            </button>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setSnapEnabled(!snapEnabled)}
+            title="Toggle timeline snapping"
+            className={`flex h-7 w-7 items-center justify-center rounded-sm border ${
+              snapEnabled ? 'border-accent bg-bg-active text-accent' : 'border-border bg-bg-elevated text-text-muted'
+            }`}
+          >
+            <Magnet className="h-3.5 w-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => zoomCenteredOnPlayhead(pps * 0.75)}
+            title="Zoom out"
+            className="flex h-7 w-7 items-center justify-center rounded-sm border border-border bg-bg-elevated text-text-secondary hover:text-text-primary"
+          >
+            <ZoomOut className="h-3.5 w-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => zoomCenteredOnPlayhead(minZoom)}
+            title="Fit entire project"
+            className="flex h-7 w-7 items-center justify-center rounded-sm border border-border bg-bg-elevated text-text-secondary hover:text-text-primary"
+          >
+            <Maximize className="h-3.5 w-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => zoomCenteredOnPlayhead(pps * 1.35)}
+            title="Zoom in"
+            className="flex h-7 w-7 items-center justify-center rounded-sm border border-border bg-bg-elevated text-text-secondary hover:text-text-primary"
+          >
+            <ZoomIn className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Scrollable Track Grid */}
+      <div
+        ref={scrollRef}
+        onScroll={(e) => {
+          const sl = e.currentTarget.scrollLeft;
+          setScrollLeft(sl);
+          if (isMobile && !playbackClock.isPlaying()) {
+            playbackClock.seek(sl / pps);
+          } else if (playbackClock.isPlaying()) {
+            userScrolledRef.current = true;
+            if (scrollTimerRef.current) clearTimeout(scrollTimerRef.current);
+            scrollTimerRef.current = setTimeout(() => {
+              userScrolledRef.current = false;
+            }, 1500);
+          }
+        }}
+        onTouchStart={(e) => {
+          if (e.touches.length === 2) {
+            const dist = Math.hypot(
+              e.touches[1].clientX - e.touches[0].clientX,
+              e.touches[1].clientY - e.touches[0].clientY
+            );
+            pinchZoomRef.current = { dist, initPps: pps };
+          }
+        }}
+        onTouchMove={(e) => {
+          if (pinchZoomRef.current && e.touches.length === 2) {
+            const dist = Math.hypot(
+              e.touches[1].clientX - e.touches[0].clientX,
+              e.touches[1].clientY - e.touches[0].clientY
+            );
+            zoomCenteredOnPlayhead(pinchZoomRef.current.initPps * (dist / Math.max(1, pinchZoomRef.current.dist)));
+          }
+        }}
+        onTouchEnd={() => {
+          pinchZoomRef.current = null;
+        }}
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
+          e.preventDefault();
+          const files = Array.from(e.dataTransfer.files || []);
+          if (!files.length || !scrollRef.current) return;
+          const rect = scrollRef.current.getBoundingClientRect();
+          const dropT = pointerToTime(
+            e.clientX,
+            isMobile ? rect.left + rect.width / 2 : rect.left + LABEL_COL_W,
+            scrollRef.current.scrollLeft,
+            pps
+          );
+          void importPhotoFiles(files, dropT);
+        }}
+        className="relative min-h-0 flex-1 overflow-auto bg-bg-base"
+      >
+        <div
+          style={{
+            width: isMobile ? timelineWidth + viewportWidth : LABEL_COL_W + timelineWidth,
+            paddingLeft: isMobile ? viewportWidth / 2 : 0,
+            paddingRight: isMobile ? viewportWidth / 2 : 0,
+          }}
+          className="relative min-h-full"
+        >
+          {/* Sticky Time Ruler */}
+          <div
+            onPointerDown={handleRulerPointerDown}
+            onPointerMove={handleRulerPointerMove}
+            onPointerUp={handleRulerPointerUp}
+            style={{ height: RULER_H }}
+            className="sticky top-0 z-20 flex cursor-ew-resize border-b border-border bg-bg-surface"
+          >
+            {!isMobile && (
+              <div
+                style={{ width: LABEL_COL_W }}
+                className="sticky left-0 z-30 flex shrink-0 items-center border-r border-border bg-bg-surface px-2 font-mono text-[10px] text-text-muted"
+              >
+                TRACKS
+              </div>
+            )}
+            <div className="relative flex-1">
+              {ticks.map((t) => (
+                <div
+                  key={t}
+                  style={{ left: timeToPixels(t, pps) }}
+                  className="absolute top-0 bottom-0 border-l border-border pl-1 font-mono text-[10px] leading-6 text-text-muted"
+                >
+                  {t}s
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Tracks in strict order: Camera, Person, Text, Media, Audio */}
+          {project.tracks.map((track) => (
+            <div
+              key={track.id}
+              data-testid={`timeline-track-${track.type}`}
+              style={{ height: TRACK_H }}
+              className="flex border-b border-border"
+            >
+              {!isMobile && (
+                <div
+                  style={{ width: LABEL_COL_W }}
+                  className="sticky left-0 z-10 flex shrink-0 items-center justify-between gap-1 border-r border-border bg-bg-surface px-2"
+                >
+                  <span className="truncate text-[11px] font-medium text-text-primary">{track.name}</span>
+                  <div className="flex items-center gap-0.5">
+                    <button
+                      type="button"
+                      onClick={() => toggleTrackVisible(track.id)}
+                      className="p-0.5 text-text-muted hover:text-text-primary"
+                    >
+                      {track.visible ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleTrackLocked(track.id)}
+                      className="p-0.5 text-text-muted hover:text-text-primary"
+                    >
+                      {track.locked ? <Lock className="h-3 w-3 text-warning" /> : <Unlock className="h-3 w-3" />}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="relative flex-1 bg-bg-base">{renderTrackClips(track)}</div>
+            </div>
+          ))}
+
+          {/* Desktop Playhead Line & Knob */}
+          {!isMobile && (
+            <div
+              ref={playheadRef}
+              style={{ transform: `translate3d(${LABEL_COL_W}px, 0, 0)` }}
+              className="pointer-events-none absolute top-0 bottom-0 left-0 z-30 w-px bg-accent"
+            >
+              <div className="-ml-1.5 h-3 w-3 rounded-full bg-accent border border-text-primary" />
+            </div>
+          )}
+        </div>
+
+        {/* Mobile Fixed Center Playhead */}
+        {isMobile && (
+          <div className="pointer-events-none sticky left-1/2 top-0 bottom-0 z-30 -mt-[220px] h-[220px] w-px bg-accent">
+            <div className="-ml-1.5 h-3 w-3 rounded-full bg-accent border border-text-primary" />
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
