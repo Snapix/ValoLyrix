@@ -83,10 +83,11 @@ export function vzoomAt(project, time) {
       start: word.start,
       end: word.start + word.duration,
       ease: override.ease || settings.ease,
-      x: override.x ?? (line.length > 1 ? (index % 2 ? 64 : 36) : 50),
-      y: override.y ?? (22 + 56 * (index + 0.5) / line.length),
+      // Camera focus follows the word's authored position; never move the word itself.
+      x: override.x ?? Number(word.transform?.x ?? word.props?.x ?? 50),
+      y: override.y ?? Number(word.transform?.y ?? word.props?.y ?? 53),
       zoom: override.zoom ?? settings.zoom,
-      rot: override.rot ?? (line.length > 1 ? (index % 2 ? 1 : -1) * settings.rot : 0),
+      rot: override.rot ?? 0,
     };
   });
   const index = line.indexOf(current);
