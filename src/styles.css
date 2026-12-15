@@ -1008,3 +1008,9 @@ body{font-family:Inter,system-ui,sans-serif}
 }
 
 .app .timeline-editor .tracknames .rulerlabel{position:sticky;top:0;z-index:14;background:#14161c}
+
+@media(max-width:900px){
+ .app .timeline-editor .ruler,
+ .app .timeline-editor .lane,
+ .app .timeline-editor .timeline-playhead{transform:translateX(var(--timeline-leading-space,0px))}
+}
