@@ -1,125 +1,45 @@
-import React, { useState } from 'react';
-import { useProjectStore } from './projectStore';
-import { EASES, VZ, vzoomWords } from './vzoom';
+import React,{useEffect,useMemo,useState}from'react';
+import{useProjectStore}from'./projectStore';
+import{getCameraAt}from'./drawFrame';
+import{EASES,vzoomWords}from'./vzoom';
 
-export default function VZoomPanel() {
-  const [open, setOpen] = useState(false);
-  const [id, setId] = useState('');
-  const project = useProjectStore((state) => state.project);
-  const updateProjectSettings = useProjectStore((state) => state.updateProjectSettings);
-  const setPlayhead = useProjectStore((state) => state.setPlayhead);
-  const settings = { ...VZ, ...project.vzoom };
-  const setSettings = (patch) => updateProjectSettings({ vzoom: { ...settings, ...patch } });
-  const words = vzoomWords(project);
-  const activeId = id || words[0]?.id || '';
-  const selectedWord = words.find((word) => word.id === activeId);
-  const wordSettings = settings.words || {};
-  const override = wordSettings[activeId] || {};
-  const setWord = (patch) => setSettings({
-    words: { ...wordSettings, [activeId]: { ...override, ...patch } },
-  });
-  const clearWordFocus = () => {
-    const nextWords = { ...wordSettings };
-    const next = { ...(nextWords[activeId] || {}) };
-    delete next.x;
-    delete next.y;
-    if (Object.keys(next).length) nextWords[activeId] = next;
-    else delete nextWords[activeId];
-    setSettings({ words: nextWords });
-  };
-  const slider = (label, value, min, max, step, onChange) => (
-    <label key={label}>
-      {label}<output>{value ?? 'auto'}</output>
-      <input
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={value ?? (min + max) / 2}
-        onChange={(event) => onChange(Number(event.target.value))}
-      />
-    </label>
-  );
-  const easingSelect = (value, onChange, allowDefault = false) => (
-    <label>
-      Animation
-      <select value={value} onChange={(event) => onChange(event.target.value)}>
-        {allowDefault && <option value="">Same as all</option>}
-        {Object.keys(EASES).map((name) => <option key={name}>{name}</option>)}
-      </select>
-    </label>
-  );
-
-  return (
-    <>
-      <button
-        className={`vz-toggle${settings.on ? ' on' : ''}`}
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        Vzoom
-      </button>
-      {open && (
-        <div className="vz-panel" role="dialog" aria-label="V-Zoom camera controls">
-          <header><div><b>V-Zoom camera</b><small>Footage zooms; lyrics stay locked in place</small></div><button onClick={() => setOpen(false)}>Done</button></header>
-          <label className="vz-row">
-            Automatic word tracking
-            <input
-              type="checkbox"
-              checked={settings.on}
-              onChange={(event) => setSettings({ on: event.target.checked })}
-            />
-          </label>
-          {!words.length && <p>Import word-timed lyrics to generate a camera move for each word.</p>}
-          <div className="vz-section-title">GLOBAL CAMERA</div>
-          {slider('Zoom amount', settings.zoom, 1, 5, 0.1, (zoom) => setSettings({ zoom }))}
-          {slider('Camera rotation', settings.rot, -30, 30, 1, (rot) => setSettings({ rot }))}
-          {slider('Move duration', settings.move, 0.05, 1.5, 0.05, (move) => setSettings({ move }))}
-          {slider('Return to full view', settings.outro, 0.2, 3, 0.1, (outro) => setSettings({ outro }))}
-          {easingSelect(settings.ease, (ease) => setSettings({ ease }))}
-          <label>
-            Focus this word
-            <select
-              value={activeId}
-              onChange={(event) => {
-                const nextId = event.target.value;
-                setId(nextId);
-                const word = words.find((item) => item.id === nextId);
-                if (word) setPlayhead(word.start + Math.min(settings.move, word.duration * 0.9));
-              }}
-            >
-              <option value={words[0]?.id || ""}>First lyric word</option>
-              {words.map((word) => (
-                <option key={word.id} value={word.id}>
-                  {word.props.text || word.props.label || word.id} ({word.start.toFixed(1)}s)
-                </option>
-              ))}
-            </select>
-          </label>
-          {selectedWord && (
-            <>
-              <div className="vz-word-actions">
-                <button type="button" onClick={() => setPlayhead(selectedWord.start)}>Jump to word</button>
-                <button type="button" onClick={clearWordFocus}>Follow text position</button>
-              </div>
-              {slider('Camera zoom', override.zoom ?? settings.zoom, 1, 5, 0.1, (zoom) => setWord({ zoom }))}
-              {slider('Focus horizontal', override.x ?? selectedWord.props?.x ?? 50, 5, 95, 1, (x) => setWord({ x }))}
-              {slider('Focus vertical', override.y ?? selectedWord.props?.y ?? 53, 5, 95, 1, (y) => setWord({ y }))}
-              {slider('Camera rotation', override.rot ?? 0, -30, 30, 1, (rot) => setWord({ rot }))}
-              {easingSelect(override.ease || '', (ease) => setWord({ ease }), true)}
-              <button
-                onClick={() => {
-                  const nextWords = { ...wordSettings };
-                  delete nextWords[activeId];
-                  setSettings({ words: nextWords });
-                }}
-              >
-                Reset word
-              </button>
-            </>
-          )}
-        </div>
-      )}
-    </>
-  );
+export default function VZoomPanel(){
+ const project=useProjectStore(s=>s.project),playhead=useProjectStore(s=>s.playhead),setPlayhead=useProjectStore(s=>s.setPlayhead);
+ const setCameraKeyframe=useProjectStore(s=>s.setCameraKeyframe),clearCameraKeyframes=useProjectStore(s=>s.clearCameraKeyframes),deleteCameraKeyframe=useProjectStore(s=>s.deleteCameraKeyframe),addAutoZoom=useProjectStore(s=>s.addAutoZoom);
+ const [open,setOpen]=useState(false),[cameraMode,setCameraMode]=useState(false),[lineId,setLineId]=useState(''),[intensity,setIntensity]=useState(1.35),[easing,setEasing]=useState('ease-in-out'),[zoomOutTime,setZoomOutTime]=useState(.5),[draft,setDraft]=useState(null),[copied,setCopied]=useState(null);
+ const camera=getCameraAt(project,playhead),frames=project.tracks.find(t=>t.type==='camera')?.clips?.[0]?.keyframes||[];
+ const currentFrame=useMemo(()=>frames.reduce((best,frame)=>!best||Math.abs(frame.time-playhead)<Math.abs(best.time-playhead)?frame:best,null),[frames,playhead]);
+ const words=vzoomWords(project),lines=useMemo(()=>{const map=new Map();for(const word of words){const id=word.props?.lineId||word.id;if(!map.has(id))map.set(id,word)}return [...map.entries()]},[words]);
+ useEffect(()=>{if(!lineId&&lines.length)setLineId(lines[0][0])},[lineId,lines]);
+ const values=draft||camera;
+ const edit=(key,value)=>setDraft(v=>({...v||camera,[key]:Number(value)}));
+ const record=()=>{setCameraKeyframe(playhead,{...values,easing});setDraft(null)};
+ const reset=()=>{clearCameraKeyframes();setDraft(null)};
+ const copy=()=>{if(currentFrame)setCopied({...currentFrame})};
+ const paste=()=>{if(copied)setCameraKeyframe(playhead,{...copied,id:undefined,time:undefined})};
+ const generate=()=>{if(!lineId)return;addAutoZoom(lineId,{intensity,easing,zoomOutTime});setDraft(null)};
+ const slider=(label,key,min,max,step)=> <label className="vz-control">{label}<output>{Number(values[key]??camera[key]).toFixed(key==='zoom'?2:1)}</output><input type="range" min={min} max={max} step={step} value={values[key]??camera[key]} onChange={e=>edit(key,e.target.value)}/></label>;
+ return <div className="camera-panel-wrap">
+  <button className={'vz-toggle'+(cameraMode?' on':'')} aria-pressed={cameraMode} onClick={()=>{const next=!cameraMode;setCameraMode(next);window.dispatchEvent(new CustomEvent('valolyrix:camera-mode',{detail:{enabled:next}}));setOpen(true)}}>Camera</button>
+  {open&&<section className="vz-panel camera-panel" role="dialog" aria-label="Global camera properties">
+   <header><div><b>Global camera</b><small>One transform for photos, lyrics and cutouts</small></div><button onClick={()=>{setOpen(false);setCameraMode(false);window.dispatchEvent(new CustomEvent('valolyrix:camera-mode',{detail:{enabled:false}}))}}>Done</button></header>
+   <div className="vz-section-title">CAMERA AT PLAYHEAD · {playhead.toFixed(2)}s</div>
+   {slider('Horizontal position','x',-50,150,1)}
+   {slider('Vertical position','y',-50,150,1)}
+   {slider('Zoom','zoom',.1,5,.05)}
+   {slider('Rotation','rotation',-180,180,1)}
+   <label className="vz-control">Easing<select value={easing} onChange={e=>setEasing(e.target.value)}>{Object.keys(EASES).map(name=><option key={name}>{name}</option>)}</select></label>
+   <div className="vz-word-actions"><button type="button" onClick={record}>Record keyframe</button><button type="button" onClick={()=>{setDraft(null);setCameraMode(!cameraMode);window.dispatchEvent(new CustomEvent('valolyrix:camera-mode',{detail:{enabled:!cameraMode}}))}}>{cameraMode?'Exit camera edit':'Edit in preview'}</button></div>
+   <div className="vz-word-actions"><button type="button" disabled={!currentFrame} onClick={()=>currentFrame&&setPlayhead(currentFrame.time)}>Go to keyframe</button><button type="button" disabled={!currentFrame} onClick={()=>currentFrame&&deleteCameraKeyframe(currentFrame.id)}>Delete keyframe</button></div>
+   <div className="vz-word-actions"><button type="button" disabled={!currentFrame} onClick={copy}>Copy keyframe</button><button type="button" disabled={!copied} onClick={paste}>Paste at playhead</button></div>
+   <button type="button" onClick={reset}>Reset camera · clear all keyframes</button>
+   <div className="vz-section-title">V-ZOOM GENERATOR</div>
+   <p className="camera-help">Generate ordinary camera keyframes from a lyric line. Every generated diamond remains editable on the Camera track.</p>
+   <label className="vz-control">Lyric line<select value={lineId} onChange={e=>setLineId(e.target.value)}>{lines.map(([id,word])=><option key={id} value={id}>{word.props?.text||word.props?.label||id}</option>)}</select></label>
+   <label className="vz-control">Zoom intensity<output>{intensity.toFixed(2)}×</output><input type="range" min="1.05" max="3" step=".05" value={intensity} onChange={e=>setIntensity(Number(e.target.value))}/></label>
+   <label className="vz-control">Return duration<output>{zoomOutTime.toFixed(2)}s</output><input type="range" min=".1" max="3" step=".1" value={zoomOutTime} onChange={e=>setZoomOutTime(Number(e.target.value))}/></label>
+   <button type="button" disabled={!lines.length} onClick={generate}>Generate camera keyframes</button>
+   <small className="camera-count">{frames.length} camera keyframes · {lines.length} lyric lines</small>
+  </section>}
+ </div>;
 }
