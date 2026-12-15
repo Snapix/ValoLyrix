@@ -996,7 +996,7 @@ body{font-family:Inter,system-ui,sans-serif}
 .app .timeline-editor .trim-handle{min-width:14px}
 @media(max-width:900px){
  .app .timeline-editor-body{grid-template-columns:82px minmax(0,1fr)}
- .app .timeline-editor .trackscroll:after{content:"";position:sticky;display:block;pointer-events:none;z-index:20;left:50%;top:0;width:2px;height:0;box-shadow:0 0 0 1px #f5f0ff;transform:translateX(-1px)}
+ .app .timeline-editor .trackscroll:before{content:"";position:absolute;pointer-events:none;z-index:20;left:50%;top:26px;bottom:0;width:2px;background:#f5f0ff;box-shadow:0 0 0 1px #5d5470;transform:translateX(-1px)}
  .app .timeline-editor .timeline-playhead{display:none}
  .app .timeline-editor .trim-handle{width:28px;min-width:28px}
  .app .timeline-editor .trim-handle:after{width:4px;height:24px}
