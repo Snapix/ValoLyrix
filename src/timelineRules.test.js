@@ -40,6 +40,6 @@ test('overlap validation detects invalid placements',()=>{
 });
 test('drop position maps pointer coordinates, scroll and clip grab offset correctly',()=>{
   assert.equal(getDropStart(260,100,80,20,1.5),10.5);
-  assert.equal(getDropStart(260,100,80,20,1.5,[10],false),10);
+  assert.equal(getDropStart(260,100,80,20,1.5,[10.4],false),10.4);
   assert.equal(getDropStart(260,100,80,20,1.5,[10],true),10.5);
 });
