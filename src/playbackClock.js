@@ -14,6 +14,13 @@ export function attachPlaybackAudio(audio) {
   emit(true);
 }
 
+export function seekPlayback(time) {
+  if (!audioElement) return;
+  const duration = Number.isFinite(audioElement.duration) ? audioElement.duration : Infinity;
+  audioElement.currentTime = Math.max(0, Math.min(duration, Number(time) || 0));
+  emit(true, true);
+}
+
 export function getPlaybackTime() {
   return audioElement ? Number(audioElement.currentTime) || 0 : 0;
 }
