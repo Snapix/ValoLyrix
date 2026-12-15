@@ -20,7 +20,8 @@ test('Vzoom recognizes lyric words on the editor text tracks', () => {
   assert.deepEqual(vzoomWords(project).map((word) => word.id), ['one', 'two']);
   const frame = vzoomAt(project, 0.5);
 
-  assert.equal(frame.camera.x, 43);
+  assert.equal(frame.camera.x, 50);
+  assert.equal(frame.camera.y, 53);
   assert.equal(frame.camera.zoom, 2);
   assert.deepEqual([...frame.words.keys()], ['one']);
 });
@@ -30,7 +31,7 @@ test('Vzoom applies per-word camera overrides and exits to a full view', () => {
   project.vzoom.words = { two: { x: 80, y: 25, zoom: 4, rot: 20 } };
 
   const wordFrame = vzoomAt(project, 1.25);
-  assert.equal(wordFrame.camera.x, 47);
+  assert.equal(wordFrame.camera.x, 57.5);
   assert.equal(wordFrame.camera.zoom, 3.25);
   assert.deepEqual([...wordFrame.words.keys()], ['one', 'two']);
 
