@@ -12,7 +12,7 @@ export default function VZoomPanel(){
  const words=vzoomWords(project),lines=useMemo(()=>{const map=new Map();for(const word of words){const id=word.props?.lineId||word.id;if(!map.has(id))map.set(id,word)}return [...map.entries()]},[words]);
  useEffect(()=>{if(!lineId&&lines.length)setLineId(lines[0][0])},[lineId,lines]);
  const values=draft||camera;
- const edit=(key,value)=>setDraft(v=>({...v||camera,[key]:Number(value)}));
+ const edit=(key,value)=>setDraft(v=>({... (v || camera), [key]:Number(value)}));
  const record=()=>{setCameraKeyframe(playhead,{...values,easing});setDraft(null)};
  const reset=()=>{clearCameraKeyframes();setDraft(null)};
  const copy=()=>{if(currentFrame)setCopied({...currentFrame})};
