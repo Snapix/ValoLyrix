@@ -22,16 +22,16 @@ export default function PreviewCanvas({portrait=true,onTransform,audioRef}){
   const canvas=canvasRef.current;if(!canvas)return;
   canvas.width=width;canvas.height=height;
   const ctx=canvas.getContext('2d',{alpha:false,desynchronized:true});if(!ctx)return;
-  prepareTextLayouts(ctx,project,width,height);
+  prepareTextLayouts(ctx,useProjectStore.getState().project,width,height);
   let raf=0,disposed=false,dirty=true,lastDraw=-1,playbackRunning=false;
   const schedule=()=>{dirty=true;if(!raf)raf=requestAnimationFrame(draw)};
   const draw=()=>{raf=0;if(disposed)return;const time=getPlaybackTime();if(dirty||time!==lastDraw){drawFrame(ctx,useProjectStore.getState().project,time,{width,height,cache:cache.current});dirty=false;lastDraw=time}if(!disposed&&playbackRunning)raf=requestAnimationFrame(draw)};
   const unsubscribeClock=subscribePlayback((time,state)=>{playbackRunning=state.playing;schedule()});
   cache.current.onLoad=schedule;
-  const unsubscribeStore=useProjectStore.subscribe((next,previous)=>{if(next.project!==previous.project)schedule()});
-  preloadProjectImages(project,cache.current).then(schedule);schedule();
+  const unsubscribeStore=useProjectStore.subscribe((next,previous)=>{if(next.project!==previous.project){prepareTextLayouts(ctx,next.project,width,height);preloadProjectImages(next.project,cache.current).then(schedule);schedule()}});
+  preloadProjectImages(useProjectStore.getState().project,cache.current).then(schedule);schedule();
   return()=>{disposed=true;unsubscribeClock();unsubscribeStore();if(raf)cancelAnimationFrame(raf);cache.current.onLoad=null};
- },[width,height,project]);
+ },[width,height]);
  const start=(event,mode)=>{
   if(cameraMode){
    event.preventDefault();event.stopPropagation();event.currentTarget.setPointerCapture(event.pointerId);
