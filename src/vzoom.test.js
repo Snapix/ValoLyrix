@@ -21,8 +21,9 @@ test('Vzoom recognizes lyric words on the editor text tracks', () => {
   const frame = vzoomAt(project, 0.5);
 
   assert.equal(frame.camera.x, 50);
-  assert.equal(frame.camera.y, 53);
+  assert.equal(frame.camera.y, 51.5);
   assert.equal(frame.camera.zoom, 2);
+  assert.equal(frame.camera.rot, 5);
   assert.deepEqual([...frame.words.keys()], ['one']);
 });
 
@@ -37,7 +38,7 @@ test('Vzoom applies per-word camera overrides and exits to a full view', () => {
 
   const outroFrame = vzoomAt(project, 1.8);
   assert.equal(outroFrame.camera.x, 62);
-  assert.equal(outroFrame.camera.y, 40);
+  assert.equal(outroFrame.camera.y, 36.2);
 });
 
 test('Vzoom stays disabled until enabled and returns a full view before lyrics', () => {
