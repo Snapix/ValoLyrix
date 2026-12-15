@@ -1070,3 +1070,6 @@ body{font-family:Inter,system-ui,sans-serif}
 .app .camera-panel .vz-control select{min-height:30px;background:#090909;color:#eee;border:1px solid #3a3a3a}
 .app .camera-panel .camera-help{font-size:10px;line-height:1.5;color:#999}
 .app .camera-panel .camera-count{display:block;margin-top:10px;color:#888;font:9px 'DM Mono',monospace}
+
+.app .camera-transform-box{touch-action:none;user-select:none}
+.app .camera-panel .vz-control input[type=range]{accent-color:#dedede}
