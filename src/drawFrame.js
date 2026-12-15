@@ -67,11 +67,11 @@ function cameraAt(project,time){
  return {zoom:Number(a.zoom??1)+(Number(b.zoom??1)-Number(a.zoom??1))*p,x:Number(a.x??50)+(Number(b.x??50)-Number(a.x??50))*p,y:Number(a.y??53)+(Number(b.y??53)-Number(a.y??53))*p};
 }
 const transitionAt=(clip,time)=>{const spec=clip.transitionIn||clip.props?.transitionIn||{type:'cut',duration:0},duration=Math.max(0,Number(spec.duration||0));return {type:spec.type||'cut',progress:duration?ease((time-clip.start)/duration,spec.easing||'linear'):1}};
-export function drawFrame(ctx,project,time,camera={},legacyHeight,legacyCache){
- const legacy=typeof camera==='number';
- const width=legacy?camera:Number(camera.width||ctx.canvas.width);
+export function drawFrame(ctx,project,time,renderOptions={},legacyHeight,legacyCache){
+ const legacy=typeof renderOptions==='number';
+ const width=legacy?renderOptions:Number(renderOptions.width||ctx.canvas.width);
  const height=legacy?legacyHeight:Number(camera.height||ctx.canvas.height);
- const cache=legacy?(legacyCache||decodedImages):(camera.cache||decodedImages);
+ const cache=legacy?(legacyCache||decodedImages):(renderOptions.cache||decodedImages);
  ctx.save();ctx.clearRect(0,0,width,height);ctx.fillStyle='#11131a';ctx.fillRect(0,0,width,height);
  const vz=vzoomAt(project,time),camera=vz?null:cameraAt(project,time);
  if(vz){const c=vz.camera;ctx.translate(width/2,height/2);ctx.rotate(-c.rot*Math.PI/180);ctx.scale(c.zoom,c.zoom);ctx.translate(-c.x/100*width,-c.y/100*height)}
