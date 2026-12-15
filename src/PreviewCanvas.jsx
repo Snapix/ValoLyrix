@@ -34,9 +34,15 @@ export default function PreviewCanvas({portrait=true,onTransform,audioRef}){
  },[width,height,project]);
  const start=(event,mode)=>{
   if(cameraMode){
-   event.preventDefault();event.stopPropagation();event.currentTarget.setPointerCapture(event.pointerId);beginTransaction();
+   event.preventDefault();event.stopPropagation();event.currentTarget.setPointerCapture(event.pointerId);
+   if(gesture.current?.camera&&event.pointerType==='touch'){
+    const g=gesture.current;g.pointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
+    const points=[...g.pointers.values()];if(points.length>=2){const dx=points[1].x-points[0].x,dy=points[1].y-points[0].y;g.pinch={distance:Math.max(1,Math.hypot(dx,dy)),midX:(points[0].x+points[1].x)/2,midY:(points[0].y+points[1].y)/2,zoom:g.zoom,x:g.x,y:g.y};}
+    return;
+   }
+   beginTransaction();
    const rect=stageRef.current.getBoundingClientRect();
-   gesture.current={camera:true,mode,pointerId:event.pointerId,capture:event.currentTarget,sx:event.clientX,sy:event.clientY,x:camera.x,y:camera.y,zoom:camera.zoom,rotation:camera.rotation,w:rect.width,h:rect.height};
+   gesture.current={camera:true,mode,pointerId:event.pointerId,capture:event.currentTarget,pointers:new Map([[event.pointerId,{x:event.clientX,y:event.clientY}]]),sx:event.clientX,sy:event.clientY,x:camera.x,y:camera.y,zoom:camera.zoom,rotation:camera.rotation,w:rect.width,h:rect.height};
    return;
   }
   if(!selected)return;event.preventDefault();event.stopPropagation();event.currentTarget.setPointerCapture(event.pointerId);beginTransaction();
@@ -47,6 +53,15 @@ export default function PreviewCanvas({portrait=true,onTransform,audioRef}){
   const g=gesture.current;if(!g||g.pointerId!==event.pointerId)return;
   const dx=(event.clientX-g.sx)/Math.max(1,g.w)*100,dy=(event.clientY-g.sy)/Math.max(1,g.h)*100;
   if(g.camera){
+   if(g.pointers?.has(event.pointerId)){
+    g.pointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
+    const points=[...g.pointers.values()];
+    if(points.length>=2&&g.pinch){
+     const dx=points[1].x-points[0].x,dy=points[1].y-points[0].y,dist=Math.max(1,Math.hypot(dx,dy)),midX=(points[0].x+points[1].x)/2,midY=(points[0].y+points[1].y)/2;
+     updateCameraAtTimeLive(getPlaybackTime(),{zoom:clamp(g.pinch.zoom*dist/g.pinch.distance,.1,8),x:clamp(g.pinch.x-(midX-g.pinch.midX)/g.w*100,-100,200),y:clamp(g.pinch.y-(midY-g.pinch.midY)/g.h*100,-100,200)});
+     return;
+    }
+   }
    if(g.mode==='move')updateCameraAtTimeLive(getPlaybackTime(),{x:clamp(g.x-dx,-100,200),y:clamp(g.y-dy,-100,200)});
    if(g.mode==='zoom')updateCameraAtTimeLive(getPlaybackTime(),{zoom:clamp(g.zoom+dx*.035,.1,8)});
    if(g.mode==='rotate')updateCameraAtTimeLive(getPlaybackTime(),{rotation:clamp(g.rotation+dx*2,-180,180)});
@@ -59,6 +74,7 @@ export default function PreviewCanvas({portrait=true,onTransform,audioRef}){
  const end=event=>{
   const g=gesture.current;if(!g||g.pointerId!==event.pointerId)return;
   if(g.capture?.hasPointerCapture(event.pointerId))g.capture.releasePointerCapture(event.pointerId);
+  if(g.pointers)g.pointers.delete(event.pointerId);
   commitTransaction();
   if(!g.camera&&selected){const id=selected.id;const clip=useProjectStore.getState().project.tracks.flatMap(t=>t.clips).find(c=>c.id===id);if(clip)onTransform?.(id,{x:clip.props?.x,y:clip.props?.y,scale:clip.props?.scale,rotation:clip.props?.rotation,opacity:clip.props?.opacity})}
   gesture.current=null;
