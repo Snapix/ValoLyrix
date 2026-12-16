@@ -242,7 +242,7 @@ function drawTextClip(
   const elapsed = Math.max(0, time - clip.start);
   const progress = clamp(elapsed / Math.max(0.001, clip.duration), 0, 1);
 
-  let text = original;
+  let text = style.uppercase ? original.toLocaleUpperCase() : original;
   let alpha = clamp(tr.opacity, 0, 1);
   let animScale = 1;
 
@@ -287,19 +287,28 @@ function drawTextClip(
     layouts.set(cacheKey, layout);
   }
 
+  // Text materials are applied to glyphs, not a panel behind the text.
   if (style.material !== 'none') {
-    const radius = Math.min(24 * renderScale, layout.boxH * 0.25);
     ctx.save();
     ctx.shadowBlur = 0;
-    const op = style.materialOpacity ?? (style.material === 'glass' ? 0.18 : style.material === 'blur' ? 0.14 : 0.26);
-    ctx.fillStyle = hexToRgba(style.materialColor || '#ffffff', op);
-    ctx.beginPath();
-    ctx.roundRect(-layout.boxW / 2, -layout.boxH / 2, layout.boxW, layout.boxH, radius);
-    ctx.fill();
     if (style.material === 'glass') {
-      ctx.strokeStyle = 'rgba(255,255,255,0.38)';
-      ctx.lineWidth = Math.max(1, 2 * renderScale);
-      ctx.stroke();
+      const glass = ctx.createLinearGradient(0, -fontSize * 0.55, 0, fontSize * 0.55);
+      glass.addColorStop(0, '#ffffff');
+      glass.addColorStop(0.42, style.materialColor || '#e8f4ff');
+      glass.addColorStop(0.72, '#a9c8df');
+      glass.addColorStop(1, '#ffffff');
+      ctx.fillStyle = glass;
+      ctx.shadowColor = 'rgba(180,220,255,0.8)';
+      ctx.shadowBlur = 5 * renderScale;
+      ctx.strokeStyle = 'rgba(255,255,255,0.72)';
+      ctx.lineWidth = Math.max(0.7, renderScale);
+      ctx.strokeText(text, 0, 0, width * 0.92);
+    } else {
+      ctx.shadowColor = style.materialColor || 'rgba(255,255,255,0.7)';
+      ctx.shadowBlur = (style.material === 'blur' ? 9 : 4) * renderScale;
+      ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+      ctx.lineWidth = 1.3 * renderScale;
+      ctx.strokeText(text, 0, 0, width * 0.92);
     }
     ctx.restore();
   }
@@ -367,6 +376,26 @@ export function drawFrame(
   ctx.clearRect(0, 0, width, height);
   ctx.fillStyle = '#090a0d';
   ctx.fillRect(0, 0, width, height);
+
+  // Blurred, enlarged copy of the active image fills exposed edges during camera zoom.
+  const activeBackdrop = project.tracks
+    .filter((track) => track.type === 'media' && track.visible)
+    .flatMap((track) => track.clips)
+    .find((clip) => clip.visible && time >= clip.start && time < clip.start + clip.duration && clip.src);
+  const backdropSrc = activeBackdrop?.src || project.song?.coverArtUrl;
+  if (backdropSrc) {
+    const backdrop = cache.get(backdropSrc);
+    if (backdrop && typeof (backdrop as Promise<ImageBitmap>).then !== 'function') {
+      const bitmap = backdrop as ImageBitmap;
+      const cover = Math.max(width / bitmap.width, height / bitmap.height) * 1.2;
+      const bw = bitmap.width * cover, bh = bitmap.height * cover;
+      ctx.save();
+      ctx.globalAlpha = 0.62;
+      ctx.filter = 'blur(' + Math.max(12, Math.round(Math.min(width, height) * 0.025)) + 'px) brightness(0.58)';
+      ctx.drawImage(bitmap, (width - bw) / 2, (height - bh) / 2, bw, bh);
+      ctx.restore();
+    }
+  }
 
   const camera = getCameraAt(project, time);
   ctx.translate(width / 2, height / 2);
