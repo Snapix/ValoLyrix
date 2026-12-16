@@ -86,11 +86,11 @@ export function ImportModal() {
         });
       }
       setAudioFile(file);
-      const filenameTitle = file.name.replace(/\\.[^.]+$/, '').trim();
+      const filenameTitle = file.name.replace(/\.[^.]+$/, '').trim();
       const filenameParts = filenameTitle.split(/\\s+-\\s+/);
       const inferredTitle = parsed.title && parsed.title !== filenameTitle ? parsed.title : (filenameParts.length > 1 ? filenameParts.slice(1).join(' - ') : filenameTitle);
       const inferredArtist = parsed.artist !== 'Unknown Artist' ? parsed.artist : (filenameParts.length > 1 ? filenameParts[0] : '');
-      const resolvedTitle = parsed.title || inferredTitle;
+      const resolvedTitle = inferredTitle;
       const resolvedArtist = inferredArtist || parsed.artist;
       const resolvedMeta = {
         title: resolvedTitle,
@@ -109,7 +109,7 @@ export function ImportModal() {
       }
 
       setSummary(null);
-      if (resolvedTitle && resolvedArtist && resolvedArtist !== 'Unknown Artist') {
+      if (resolvedTitle) {
         setLookupMessage('Reading song metadata and searching lyric sources…');
         try {
           const found = await fetchAutoLyrics(resolvedTitle, resolvedArtist, duration);
@@ -119,7 +119,7 @@ export function ImportModal() {
           setLookupMessage(lookupError?.message || 'No lyrics found automatically. You can retry below or upload an LRC file.');
         }
       } else {
-        setLookupMessage('Audio metadata has no artist tag. Add the artist name, then use Fetch Lyrics.');
+        setLookupMessage('Song title was read from the filename. Add the artist for a more accurate lyric match.');
       }
     });
   };
