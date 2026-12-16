@@ -33,8 +33,8 @@ export function EditorShell() {
   // Resizable desktop panel sizes
   const [leftWidth, setLeftWidth] = useState(272);
   const [rightWidth, setRightWidth] = useState(288);
-  const [timelineHeight, setTimelineHeight] = useState(230);
-  const resizeRef = useRef<{ target: 'left' | 'right' | 'timeline'; startPos: number; initSize: number } | null>(null);
+  const [timelineHeight, setTimelineHeight] = useState(260);
+  const resizeRef = useRef<{ target: 'left' | 'right' | 'timeline' | 'mobileTimeline'; startPos: number; initSize: number } | null>(null);
 
   // Mobile bottom sheet state ('none' | 'tool' | 'properties')
   const [mobileSheet, setMobileSheet] = useState<'none' | 'tool' | 'properties'>('none');
@@ -106,6 +106,8 @@ export function EditorShell() {
       setRightWidth(Math.max(240, Math.min(420, r.initSize - (e.clientX - r.startPos))));
     } else if (r.target === 'timeline') {
       setTimelineHeight(Math.max(160, Math.min(420, r.initSize - (e.clientY - r.startPos))));
+    } else if (r.target === 'mobileTimeline') {
+      setTimelineHeight(Math.max(170, Math.min(window.innerHeight * 0.62, r.initSize - (e.clientY - r.startPos))));
     }
   };
 
@@ -126,7 +128,7 @@ export function EditorShell() {
       {isMobile ? (
         /* MOBILE SINGLE-COLUMN LAYOUT */
         <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-          <div className="min-h-0 flex-1">
+          <div className="min-h-0 flex-1 overflow-hidden">
             <ErrorBoundary panelName="Preview">
               <PreviewPanel />
             </ErrorBoundary>
@@ -147,7 +149,26 @@ export function EditorShell() {
             </div>
           )}
 
-          <div className="h-44 shrink-0">
+          <div
+            role="separator"
+            aria-label="Resize preview and timeline"
+            aria-orientation="horizontal"
+            aria-valuenow={timelineHeight}
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowUp') setTimelineHeight((h) => Math.max(170, h - 20));
+              if (e.key === 'ArrowDown') setTimelineHeight((h) => Math.min(window.innerHeight * 0.62, h + 20));
+            }}
+            onPointerDown={(e) => {
+              e.preventDefault();
+              e.currentTarget.setPointerCapture(e.pointerId);
+              resizeRef.current = { target: 'mobileTimeline', startPos: e.clientY, initSize: timelineHeight };
+            }}
+            className="group flex h-3 shrink-0 cursor-row-resize touch-none items-center justify-center border-y border-border bg-bg-elevated"
+          >
+            <span className="h-1 w-12 rounded-full bg-border-strong transition-colors group-hover:bg-accent" />
+          </div>
+          <div style={{ height: timelineHeight }} className="min-h-0 shrink-0 overflow-hidden">
             <ErrorBoundary panelName="Timeline">
               <TimelinePanel isMobile />
             </ErrorBoundary>
