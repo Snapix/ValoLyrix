@@ -91,7 +91,7 @@ export function ImportModal() {
       const inferredTitle = parsed.title && parsed.title !== filenameTitle ? parsed.title : (filenameParts.length > 1 ? filenameParts.slice(1).join(' - ') : filenameTitle);
       const inferredArtist = parsed.artist !== 'Unknown Artist' ? parsed.artist : (filenameParts.length > 1 ? filenameParts[0] : '');
       const resolvedTitle = inferredTitle;
-      const resolvedArtist = inferredArtist || parsed.artist;
+      const resolvedArtist = inferredArtist || (parsed.artist === 'Unknown Artist' ? '' : parsed.artist);
       const resolvedMeta = {
         title: resolvedTitle,
         artist: resolvedArtist,
