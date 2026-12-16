@@ -185,6 +185,24 @@ export async function fetchYtMusicLyrics(videoId: string): Promise<{ words: Time
   return { words: data.words || [], timingType: 'line', source: 'YouTube Music' };
 }
 
+
+export async function fetchAutoLyrics(trackName: string, artistName: string, duration?: number): Promise<{ words: TimedWord[]; timingType: 'word' | 'line' | 'plain'; source: string }> {
+  const params = new URLSearchParams({ title: trackName.trim(), artist: artistName.trim() });
+  if (duration && duration > 0) params.set('duration', String(Math.round(duration)));
+  const res = await fetch(`/api/lyrics/auto?${params.toString()}`);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Automatic lyrics lookup failed (HTTP ${res.status})`);
+  if (Array.isArray(data.words) && data.words.length) {
+    return { words: data.words, timingType: data.timing === 'word' ? 'word' : 'line', source: data.source || 'Automatic lyrics lookup' };
+  }
+  const raw = String(data.lyrics || data.syncedLyrics || data.plainLyrics || '');
+  if (raw.trim()) {
+    const parsed = parseLrc(raw, duration || 180);
+    if (parsed.words.length) return { words: parsed.words, timingType: parsed.timingType, source: data.source || 'Automatic lyrics lookup' };
+  }
+  throw new Error('No usable lyrics were returned for this song.');
+}
+
 export interface YtSearchSong {
   videoId: string;
   name: string;
