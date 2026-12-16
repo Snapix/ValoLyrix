@@ -32,7 +32,8 @@ import {
   deleteStylePreset,
   loadAssetBlob,
   loadCutoutBlob,
-  loadLatestProjectFromDb,
+  loadProjectById,
+  loadProjectsFromDb,
   loadStylePresets,
   saveAssetBlob,
   saveCutoutBlob,
@@ -46,11 +47,11 @@ import { loadGoogleFont } from '../constants/fonts';
 const uid = (prefix: string) =>
   `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 
-function createEmptyProject(): Project {
+function createEmptyProject(aspect: AspectRatio = '9:16'): Project {
   return {
     id: uid('proj'),
     name: 'Untitled Lyric Video',
-    aspect: '9:16',
+    aspect,
     fps: 30,
     duration: 30,
     song: null,
@@ -133,6 +134,13 @@ interface ProjectStoreState {
   toastMessage: string | null;
 
   hydrate: () => Promise<void>;
+  refreshRecentProjects: () => Promise<void>;
+  startNewProject: (aspect: AspectRatio) => Promise<void>;
+  openProject: (id: string) => Promise<void>;
+  returnToProjects: () => Promise<void>;
+  isEditorOpen: boolean;
+  isHydrated: boolean;
+  recentProjects: Project[];
   setToast: (msg: string | null) => void;
 
   beginGesture: () => void;
@@ -212,6 +220,9 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
 
   return {
     project: createEmptyProject(),
+    isEditorOpen: false,
+    isHydrated: false,
+    recentProjects: [],
     past: [],
     future: [],
     gestureSnapshot: null,
@@ -237,41 +248,85 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
 
     setToast: (msg) => set({ toastMessage: msg }),
 
+    refreshRecentProjects: async () => {
+      const recentProjects = await loadProjectsFromDb();
+      set({ recentProjects });
+    },
+
     hydrate: async () => {
       try {
-        const [saved, presets] = await Promise.all([loadLatestProjectFromDb(), loadStylePresets()]);
-        set({ savedPresets: presets });
-        if (saved && saved.tracks?.length) {
-          const restored = cloneProject(saved);
-          for (const track of restored.tracks) {
-            for (const clip of track.clips) {
-              if (clip.type === 'media' && clip.assetKey) {
-                const blob = await loadAssetBlob(clip.assetKey);
-                if (blob) clip.src = URL.createObjectURL(blob);
-              } else if (clip.type === 'person' && clip.assetKey) {
-                const blob = await loadCutoutBlob(clip.assetKey);
-                if (blob) clip.src = URL.createObjectURL(blob);
-              } else if (clip.type === 'text' && clip.style?.font) {
-                loadGoogleFont(clip.style.font);
-              }
-            }
+        const [recentProjects, presets] = await Promise.all([loadProjectsFromDb(), loadStylePresets()]);
+        set({ recentProjects, savedPresets: presets, isHydrated: true });
+      } catch {
+        set({ isHydrated: true });
+      }
+    },
+
+    startNewProject: async (aspect) => {
+      const project = createEmptyProject(aspect);
+      playbackClock.setFallbackDuration(project.duration);
+      set({
+        project,
+        past: [],
+        future: [],
+        gestureSnapshot: null,
+        selectedClipId: null,
+        selectedKeyframeId: null,
+        showImportModal: true,
+        isEditorOpen: true,
+      });
+      await saveProjectToDb(project).catch(() => {});
+      await get().refreshRecentProjects();
+    },
+
+    openProject: async (id) => {
+      const saved = await loadProjectById(id);
+      if (!saved) {
+        await get().refreshRecentProjects();
+        return;
+      }
+      const restored = cloneProject(saved);
+      for (const track of restored.tracks) {
+        for (const clip of track.clips) {
+          if (clip.type === 'media' && clip.assetKey) {
+            const blob = await loadAssetBlob(clip.assetKey);
+            if (blob) clip.src = URL.createObjectURL(blob);
+          } else if (clip.type === 'person' && clip.assetKey) {
+            const blob = await loadCutoutBlob(clip.assetKey);
+            if (blob) clip.src = URL.createObjectURL(blob);
+          } else if (clip.type === 'text' && clip.style?.font) {
+            loadGoogleFont(clip.style.font);
           }
-          if (restored.song?.audioSrc?.startsWith('blob:')) {
-            const audioBlob = await loadAssetBlob(`audio-${restored.id}`);
-            if (audioBlob) {
-              restored.song.audioSrc = URL.createObjectURL(audioBlob);
-              const audioTrack = restored.tracks.find((t) => t.type === 'audio');
-              if (audioTrack?.clips[0]) audioTrack.clips[0].src = restored.song.audioSrc;
-            }
-          }
-          playbackClock.setFallbackDuration(restored.duration);
-          const hasContent =
-            Boolean(restored.song) ||
-            restored.tracks.some((t) => t.type !== 'camera' && t.clips.length > 0);
-          set({ project: restored, showImportModal: !hasContent });
-          void preloadProjectImages(restored);
         }
-      } catch {}
+      }
+      if (restored.song?.audioSrc?.startsWith('blob:')) {
+        const audioBlob = await loadAssetBlob(`audio-${restored.id}`);
+        if (audioBlob) {
+          restored.song.audioSrc = URL.createObjectURL(audioBlob);
+          const audioTrack = restored.tracks.find((t) => t.type === 'audio');
+          if (audioTrack?.clips[0]) audioTrack.clips[0].src = restored.song.audioSrc;
+        }
+      }
+      playbackClock.setFallbackDuration(restored.duration);
+      set({
+        project: restored,
+        past: [],
+        future: [],
+        gestureSnapshot: null,
+        selectedClipId: null,
+        selectedKeyframeId: null,
+        showImportModal: false,
+        isEditorOpen: true,
+      });
+      void preloadProjectImages(restored);
+      await get().refreshRecentProjects();
+    },
+
+    returnToProjects: async () => {
+      const current = get().project;
+      await saveProjectToDb(current).catch(() => {});
+      await get().refreshRecentProjects();
+      set({ isEditorOpen: false, showImportModal: false, selectedClipId: null, selectedKeyframeId: null });
     },
 
     beginGesture: () => {
