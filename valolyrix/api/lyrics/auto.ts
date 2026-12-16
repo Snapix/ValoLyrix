@@ -93,7 +93,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const data = await fetchJson(`https://lrclib.net/api/get?${params.toString()}`);
     const raw = data?.syncedLyrics || data?.plainLyrics || '';
     if (raw.trim()) return res.status(200).json({ source: 'LRCLIB', lyrics: raw, timing: data.syncedLyrics ? 'synced' : 'plain', matchedTitle: data.trackName || title, matchedArtist: data.artistName || artist });
-    if (!artist) {\n      const searchParams = new URLSearchParams({ q: title });\n      const matches = await fetchJson(`https://lrclib.net/api/search?${searchParams.toString()}`);\n      const candidates = Array.isArray(matches) ? matches : [];\n      const exact = candidates.find((item: any) => String(item.trackName || '').toLowerCase() === title.toLowerCase()) || candidates[0];\n      if (exact?.syncedLyrics || exact?.plainLyrics) return res.status(200).json({ source: 'LRCLIB', lyrics: exact.syncedLyrics || exact.plainLyrics, timing: exact.syncedLyrics ? 'synced' : 'plain', matchedTitle: exact.trackName || title, matchedArtist: exact.artistName || '' });\n    }\n    errors.push('LRCLIB: no match');
+    if (!artist) {
+      const searchParams = new URLSearchParams({ q: title });
+      const matches = await fetchJson(`https://lrclib.net/api/search?${searchParams.toString()}`);
+      const candidates = Array.isArray(matches) ? matches : [];
+      const exact = candidates.find((item: any) => String(item.trackName || '').toLowerCase() === title.toLowerCase()) || candidates[0];
+      if (exact?.syncedLyrics || exact?.plainLyrics) return res.status(200).json({ source: 'LRCLIB', lyrics: exact.syncedLyrics || exact.plainLyrics, timing: exact.syncedLyrics ? 'synced' : 'plain', matchedTitle: exact.trackName || title, matchedArtist: exact.artistName || '' });
+    }
+    errors.push('LRCLIB: no match');
   } catch { errors.push('LRCLIB: unavailable'); }
 
   // 2. Apple Music catalogue lookup -> Zarz word-level timed lyrics.
