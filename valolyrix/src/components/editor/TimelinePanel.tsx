@@ -367,7 +367,7 @@ export function TimelinePanel({ isMobile = false }: TimelinePanelProps) {
             ))}
 
           {/* Right Trim Handle */}
-          {!clip.locked && clip.type !== 'person' && width > 18 && (
+          {!clip.locked && width > 18 && (
             <div
               onPointerDown={(e) => startClipDrag(e, clip, 'trim-right')}
               className="absolute right-0 top-0 bottom-0 w-1.5 cursor-ew-resize bg-transparent hover:bg-accent"
