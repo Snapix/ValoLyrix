@@ -92,6 +92,9 @@ export function TopBar() {
           <Redo2 className="h-3.5 w-3.5" />
         </button>
 
+        <button type="button" onClick={() => setShowImportModal(true)} title="Import song and lyrics" aria-label="Import song and lyrics" className="touch-target inline-flex h-8 items-center gap-1.5 rounded-sm border border-border-strong bg-bg-elevated px-2.5 text-xs font-medium text-text-primary hover:bg-bg-hover">
+          <FolderOpen className="h-3.5 w-3.5 text-accent" /><span className="hidden sm:inline">Song & Lyrics</span>
+        </button>
         <button type="button" onClick={() => void returnToProjects()} title="All projects" aria-label="All projects" className="touch-target inline-flex h-8 items-center gap-1.5 rounded-sm border border-border-strong bg-bg-elevated px-2.5 text-xs font-medium text-text-primary hover:bg-bg-hover">
           <FolderOpen className="h-3.5 w-3.5 text-accent" /><span className="hidden sm:inline">Projects</span>
         </button>
