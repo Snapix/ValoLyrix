@@ -33,12 +33,12 @@ function CollapsibleSection({ title, defaultOpen = false, children }: Collapsibl
       <button
         type="button"
         onClick={() => setOpen(!open)}
-        className="sticky top-0 z-10 flex w-full items-center justify-between bg-bg-surface px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-text-secondary hover:bg-bg-hover hover:text-text-primary"
+        className="sticky top-0 z-10 flex w-full items-center justify-between bg-bg-surface px-3 py-2 text-left text-sm font-semibold normal-case tracking-normal text-text-primary hover:bg-bg-hover hover:text-text-primary"
       >
         <span>{title}</span>
         {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
       </button>
-      {open && <div className="flex flex-col gap-2 px-3 pb-2.5 pt-1">{children}</div>}
+      {open && <div className="flex flex-col gap-3 px-4 pb-4 pt-2">{children}</div>}
     </div>
   );
 }
@@ -83,7 +83,7 @@ export function PropertiesPanel() {
   if (!selectedClip) {
     return (
       <div className="flex h-full flex-col bg-bg-surface">
-        <div className="border-b border-border px-3 py-2.5 text-xs font-semibold uppercase tracking-wider text-text-secondary">
+        <div className="border-b border-border px-4 py-3 text-xs font-semibold uppercase tracking-wider text-text-secondary">
           Properties
         </div>
         <EmptyState
@@ -107,7 +107,7 @@ export function PropertiesPanel() {
     null;
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-bg-surface">
+    <div className="flex h-full min-h-0 flex-col bg-bg-surface text-[13px]">
       {/* Selected-State Clarity Header */}
       <div className="flex shrink-0 flex-col gap-2 border-b border-border px-3 py-2.5">
         <div className="flex items-center justify-between gap-2">
@@ -285,7 +285,7 @@ export function PropertiesPanel() {
                   type="text"
                   value={selectedClip.text || ''}
                   onChange={(e) => updateClip(selectedClip.id, { text: e.target.value, name: e.target.value })}
-                  className="rounded-sm border border-border bg-bg-base px-2.5 py-1.5 text-xs text-text-primary outline-none focus:border-accent"
+                  className="rounded-lg border border-border bg-bg-base px-3 py-2.5 text-sm text-text-primary outline-none focus:border-accent"
                 />
               </div>
 
@@ -308,6 +308,12 @@ export function PropertiesPanel() {
                     </button>
                   ))}
                 </div>
+              </div>
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-bg-base p-3">
+                <div><div className="text-sm font-semibold text-text-primary">Uppercase lyrics</div><div className="text-xs text-text-muted">Use the selected edit scope</div></div>
+                <button type="button" role="switch" aria-checked={Boolean(style.uppercase)} onClick={() => updateTextStyleScoped(selectedClip.id, { uppercase: !style.uppercase })} className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${style.uppercase ? 'bg-accent' : 'border border-border bg-bg-elevated'}`}>
+                  <span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-transform ${style.uppercase ? 'translate-x-6' : 'translate-x-1'}`} />
+                </button>
               </div>
 
               {/* Font Family Picker (40 Google Fonts, Categories, Search, Recents) */}
@@ -509,7 +515,7 @@ export function PropertiesPanel() {
                       key={mat}
                       type="button"
                       onClick={() => updateTextStyleScoped(selectedClip.id, { material: mat })}
-                      className={`rounded-sm border py-1 text-[11px] capitalize ${
+                      className={`rounded-lg border py-2 text-xs font-semibold capitalize ${
                         style.material === mat
                           ? 'border-accent bg-bg-active text-text-primary'
                           : 'border-border bg-bg-base text-text-secondary'
