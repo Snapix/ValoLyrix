@@ -832,7 +832,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
     splitClipAtPlayhead: (clipId, time) => {
       commitProject((prev) => {
         for (const track of prev.tracks) {
-          if (track.type === 'camera' || track.type === 'person' || track.locked) continue;
+          if (track.type === 'camera' || track.locked) continue;
           const clip = track.clips.find((c) => c.id === clipId);
           if (!clip || clip.locked) continue;
           if (time <= clip.start + 0.08 || time >= clip.start + clip.duration - 0.08) return prev;
@@ -895,7 +895,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       const { project, selectedClipId } = get();
       if (!selectedClipId) return;
       const clip = project.tracks.flatMap((t) => t.clips).find((c) => c.id === selectedClipId);
-      if (clip && clip.type !== 'camera' && clip.type !== 'person') {
+      if (clip && clip.type !== 'camera') {
         set({ clipboardClip: structuredClone(clip), toastMessage: `Copied "${clip.name}"` });
       }
     },
@@ -921,7 +921,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
 
     duplicateClip: (clipId) => {
       const clip = get().project.tracks.flatMap((t) => t.clips).find((c) => c.id === clipId);
-      if (!clip || clip.type === 'camera' || clip.type === 'person') return;
+      if (!clip || clip.type === 'camera') return;
       const newId = uid(clip.type);
       commitProject((prev) => {
         const track = prev.tracks.find((t) => t.clips.some((c) => c.id === clipId));
