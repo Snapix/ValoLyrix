@@ -15,6 +15,7 @@ import { useProjectStore } from '../../store/useProjectStore';
 import {
   buildImportSummary,
   fetchLrcLibLyrics,
+  fetchAutoLyrics,
   fetchYtMusicLyrics,
   fetchZarzLyrics,
   parseLrc,
@@ -47,6 +48,7 @@ export function ImportModal() {
   const [selectedYtSong, setSelectedYtSong] = useState<YtSearchSong | null>(null);
 
   const [summary, setSummary] = useState<ImportSummary | null>(null);
+  const [lookupMessage, setLookupMessage] = useState<string | null>(null);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => () => { if (timeoutRef.current) clearTimeout(timeoutRef.current); }, []);
@@ -58,8 +60,8 @@ export function ImportModal() {
     timeoutRef.current = setTimeout(() => {
       timedOut = true;
       setLoading(false);
-      setError('Request timed out after 15 seconds. You can upload an .lrc file directly.');
-    }, 15000);
+      setError('Lyrics lookup timed out after 30 seconds. You can upload an .lrc file directly.');
+    }, 30000);
     try {
       await fn();
     } catch (err: any) {
@@ -84,19 +86,40 @@ export function ImportModal() {
         });
       }
       setAudioFile(file);
-      setSongMeta({
-        title: parsed.title,
-        artist: parsed.artist,
+      const filenameTitle = file.name.replace(/\\.[^.]+$/, '').trim();
+      const filenameParts = filenameTitle.split(/\\s+-\\s+/);
+      const inferredTitle = parsed.title && parsed.title !== filenameTitle ? parsed.title : (filenameParts.length > 1 ? filenameParts.slice(1).join(' - ') : filenameTitle);
+      const inferredArtist = parsed.artist !== 'Unknown Artist' ? parsed.artist : (filenameParts.length > 1 ? filenameParts[0] : '');
+      const resolvedTitle = parsed.title || inferredTitle;
+      const resolvedArtist = inferredArtist || parsed.artist;
+      const resolvedMeta = {
+        title: resolvedTitle,
+        artist: resolvedArtist,
         duration,
         coverArtUrl: parsed.coverArtUrl,
         audioSrc: audioUrl,
         audioFileName: file.name,
-      });
+      };
+      setSongMeta(resolvedMeta);
 
       if (parsed.words.length > 0) {
         setSummary(buildImportSummary(parsed.words, parsed.timingType, 'Embedded Audio Tags', duration));
+        setLookupMessage('Lyrics found inside the audio file.');
+        return;
+      }
+
+      setSummary(null);
+      if (resolvedTitle && resolvedArtist && resolvedArtist !== 'Unknown Artist') {
+        setLookupMessage('Reading song metadata and searching lyric sources…');
+        try {
+          const found = await fetchAutoLyrics(resolvedTitle, resolvedArtist, duration);
+          setSummary(buildImportSummary(found.words, found.timingType, found.source, duration));
+          setLookupMessage(`Lyrics found using ${found.source}.`);
+        } catch (lookupError: any) {
+          setLookupMessage(lookupError?.message || 'No lyrics found automatically. You can retry below or upload an LRC file.');
+        }
       } else {
-        setSummary(null);
+        setLookupMessage('Audio metadata has no artist tag. Add the artist name, then use Fetch Lyrics.');
       }
     });
   };
@@ -122,7 +145,13 @@ export function ImportModal() {
         }
       }
 
-      if (songMeta.title && songMeta.artist) {
+      if (songMeta.title && songMeta.artist && songMeta.artist !== 'Unknown Artist') {
+        try {
+          const automatic = await fetchAutoLyrics(songMeta.title, songMeta.artist, songMeta.duration);
+          setSummary(buildImportSummary(automatic.words, automatic.timingType, automatic.source, songMeta.duration));
+          setLookupMessage(`Lyrics found using ${automatic.source}.`);
+          return;
+        } catch {}
         try {
           const lrc = await fetchLrcLibLyrics(songMeta.title, songMeta.artist, songMeta.duration);
           if (lrc.words.length) {
@@ -155,13 +184,20 @@ export function ImportModal() {
     setSelectedYtSong(song);
     const thumb = song.thumbnails[song.thumbnails.length - 1]?.url;
     const artistNames = song.artists.map((a) => a.name).join(', ') || 'Unknown Artist';
-    setSongMeta((prev) => ({
-      ...prev,
+    const nextMeta = {
+      ...songMeta,
       title: song.name,
       artist: artistNames,
-      duration: prev.duration || Number(song.duration) || 180,
-      coverArtUrl: thumb || prev.coverArtUrl,
-    }));
+      duration: songMeta.duration || Number(song.duration) || 180,
+      coverArtUrl: thumb || songMeta.coverArtUrl,
+    };
+    setSongMeta(nextMeta);
+    setLookupMessage('Song selected. Searching for lyrics…');
+    void runWithTimeout(async () => {
+      const found = await fetchAutoLyrics(nextMeta.title, nextMeta.artist, nextMeta.duration);
+      setSummary(buildImportSummary(found.words, found.timingType, found.source, nextMeta.duration));
+      setLookupMessage(`Lyrics found using ${found.source}.`);
+    }).catch(() => {});
   };
 
   const handleContinue = () => {
@@ -332,6 +368,10 @@ export function ImportModal() {
             </button>
           </div>
         </div>
+
+        {lookupMessage && (
+          <div className="rounded-sm border border-border bg-bg-base px-3 py-2 text-[11px] text-text-secondary" role="status">{lookupMessage}</div>
+        )}
 
         {error && (
           <div className="flex items-start gap-2 rounded-sm border border-danger bg-bg-base p-2.5 text-xs text-danger">
