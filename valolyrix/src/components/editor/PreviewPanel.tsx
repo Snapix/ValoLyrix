@@ -63,9 +63,9 @@ export function PreviewPanel() {
   // Attach master audio element to playback clock
   useEffect(() => {
     const audio = audioRef.current;
-    playbackClock.attachAudio(audio);
+    playbackClock.attachAudio(audio, project.song?.trimStart || 0, project.song?.trimEnd ?? null);
     return () => playbackClock.attachAudio(null);
-  }, [project.song?.audioSrc]);
+  }, [project.song?.audioSrc, project.song?.trimStart, project.song?.trimEnd]);
 
   useEffect(() => {
     void preloadProjectImages(project);
