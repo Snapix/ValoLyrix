@@ -16,6 +16,8 @@ class MasterPlaybackClock {
   private virtualPlaying = false;
   private virtualLastPerf = 0;
   private fallbackDuration = 30;
+  private sourceOffset = 0;
+  private sourceEnd: number | null = null;
 
   private onPlay = () => this.startTicker();
   private onPause = () => { this.emit(true, false); this.stopTicker(); };
@@ -24,11 +26,13 @@ class MasterPlaybackClock {
   private onTimeUpdate = () => this.emit(false, false);
   private onEnded = () => { this.emit(true, false); this.stopTicker(); };
 
-  attachAudio(audio: HTMLAudioElement | null): void {
+  attachAudio(audio: HTMLAudioElement | null, sourceOffset = 0, sourceEnd: number | null = null): void {
     if (this.audio === audio) return;
     this.detachListeners();
     this.stopTicker();
     this.audio = audio;
+    this.sourceOffset = Math.max(0, sourceOffset);
+    this.sourceEnd = sourceEnd;
     this.lastEmittedTime = -1;
     if (this.audio) {
       this.audio.addEventListener('play', this.onPlay);
@@ -57,13 +61,13 @@ class MasterPlaybackClock {
   }
 
   getTime(): number {
-    if (this.audio && this.audio.src) return Number(this.audio.currentTime) || 0;
+    if (this.audio && this.audio.src) return Math.max(0, (Number(this.audio.currentTime) || 0) - this.sourceOffset);
     return this.virtualTime;
   }
 
   getDuration(): number {
     if (this.audio && this.audio.src && Number.isFinite(this.audio.duration) && this.audio.duration > 0) {
-      return this.audio.duration;
+      return this.sourceEnd != null ? Math.max(0, Math.min(this.audio.duration, this.sourceEnd) - this.sourceOffset) : Math.max(0, this.audio.duration - this.sourceOffset);
     }
     return this.fallbackDuration;
   }
@@ -75,6 +79,7 @@ class MasterPlaybackClock {
 
   play(): void {
     if (this.audio && this.audio.src) {
+      if (this.audio.currentTime < this.sourceOffset || (this.sourceEnd != null && this.audio.currentTime >= this.sourceEnd)) this.audio.currentTime = this.sourceOffset;
       void this.audio.play().catch(() => {});
       this.startTicker();
       return;
@@ -100,7 +105,7 @@ class MasterPlaybackClock {
   seek(time: number): void {
     const dur = this.getDuration();
     const clamped = Math.max(0, Math.min(dur, Number(time) || 0));
-    if (this.audio && this.audio.src) this.audio.currentTime = clamped;
+    if (this.audio && this.audio.src) this.audio.currentTime = this.sourceOffset + clamped;
     this.virtualTime = clamped;
     this.emit(true, true);
   }
@@ -129,6 +134,7 @@ class MasterPlaybackClock {
     this.rafId = 0;
     if (this.audio && this.audio.src) {
       if (this.audio.paused || this.audio.ended) return;
+      if (this.sourceEnd != null && this.audio.currentTime >= this.sourceEnd) { this.audio.pause(); this.audio.currentTime = this.sourceEnd; this.emit(true, false); return; }
       this.emit(false, false);
       this.rafId = requestAnimationFrame(this.tick);
       return;
