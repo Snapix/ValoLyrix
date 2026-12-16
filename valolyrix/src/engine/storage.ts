@@ -34,6 +34,19 @@ export async function saveProjectToDb(project: Project): Promise<void> {
   await db.put('projects', { ...project, updatedAt: Date.now() });
 }
 
+export async function loadProjectsFromDb(): Promise<Project[]> {
+  const db = await getDb();
+  if (!db) return [];
+  const all = await db.getAll('projects');
+  return all.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+}
+
+export async function loadProjectById(id: string): Promise<Project | null> {
+  const db = await getDb();
+  if (!db) return null;
+  return (await db.get('projects', id)) ?? null;
+}
+
 export async function loadLatestProjectFromDb(): Promise<Project | null> {
   const db = await getDb();
   if (!db) return null;
