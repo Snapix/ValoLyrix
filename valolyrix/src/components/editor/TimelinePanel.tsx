@@ -179,7 +179,7 @@ export function TimelinePanel({ isMobile = false }: TimelinePanelProps) {
   ) => {
     e.stopPropagation();
     selectClip(clip.id);
-    if (clip.locked || clip.type === 'camera' || clip.type === 'person') return;
+    if (clip.locked || clip.type === 'camera') return;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     beginGesture();
     dragClipRef.current = {
@@ -235,7 +235,7 @@ export function TimelinePanel({ isMobile = false }: TimelinePanelProps) {
   const visEndTime = (scrollLeft + viewportWidth + 400) / pps;
 
   // When zoomed out far (< 28 px/s), group lyric words into single line blocks
-  const groupWordsByLine = pps < 28;
+  const groupWordsByLine = false; // Keep every lyric word independently selectable and editable.
 
   const renderTrackClips = (track: Track) => {
     if (track.type === 'camera') {
@@ -323,7 +323,7 @@ export function TimelinePanel({ isMobile = false }: TimelinePanelProps) {
           }`}
         >
           {/* Left Trim Handle */}
-          {!clip.locked && clip.type !== 'person' && width > 18 && (
+          {!clip.locked && width > 18 && (
             <div
               onPointerDown={(e) => startClipDrag(e, clip, 'trim-left')}
               className="absolute left-0 top-0 bottom-0 w-1.5 cursor-ew-resize bg-transparent hover:bg-accent"
