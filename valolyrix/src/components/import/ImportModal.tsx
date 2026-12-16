@@ -349,12 +349,31 @@ export function ImportModal() {
             <span className="text-xs font-medium text-text-primary">Auto-Fetch Synced Lyrics</span>
             <span className="text-[10px] text-text-muted">Zarz Apple Music → LRCLIB → YT Music</span>
           </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <input
+              type="text"
+              value={songMeta.title}
+              onChange={(e) => setSongMeta((prev) => ({ ...prev, title: e.target.value }))}
+              placeholder="Song title (read from audio tags)"
+              aria-label="Song title"
+              className="min-w-0 rounded-sm border border-border bg-bg-surface px-2.5 py-2 text-xs text-text-primary outline-none focus:border-accent"
+            />
+            <input
+              type="text"
+              value={songMeta.artist}
+              onChange={(e) => setSongMeta((prev) => ({ ...prev, artist: e.target.value }))}
+              placeholder="Artist (read from audio tags)"
+              aria-label="Song artist"
+              className="min-w-0 rounded-sm border border-border bg-bg-surface px-2.5 py-2 text-xs text-text-primary outline-none focus:border-accent"
+            />
+          </div>
           <div className="flex gap-2">
             <input
               type="text"
               value={appleMusicId}
               onChange={(e) => setAppleMusicId(e.target.value)}
-              placeholder="Optional Apple Music Song ID (numeric) for word timing"
+              placeholder="Optional Apple Music ID (word-timing lookup)"
+              aria-label="Apple Music track ID"
               className="min-w-0 flex-1 rounded-sm border border-border bg-bg-surface px-2.5 py-1.5 text-xs text-text-primary outline-none focus:border-accent"
             />
             <button
