@@ -7,6 +7,7 @@ import {
   RectangleVertical,
   Square,
   RectangleHorizontal,
+  Plus,
 } from 'lucide-react';
 import { useProjectStore } from '../../store/useProjectStore';
 import type { AspectRatio } from '../../types/project';
@@ -21,6 +22,9 @@ export function TopBar() {
   const redo = useProjectStore((s) => s.redo);
   const setShowImportModal = useProjectStore((s) => s.setShowImportModal);
   const setShowExportModal = useProjectStore((s) => s.setShowExportModal);
+  const returnToProjects = useProjectStore((s) => s.returnToProjects);
+  const startNewProject = useProjectStore((s) => s.startNewProject);
+  const [showNewMenu, setShowNewMenu] = React.useState(false);
 
   const aspects: { id: AspectRatio; label: string; icon: React.ReactNode }[] = [
     { id: '9:16', label: '9:16', icon: <RectangleVertical className="h-3.5 w-3.5" /> },
@@ -88,15 +92,21 @@ export function TopBar() {
           <Redo2 className="h-3.5 w-3.5" />
         </button>
 
-        <button
-          type="button"
-          onClick={() => setShowImportModal(true)}
-          data-testid="open-import-btn"
-          className="touch-target inline-flex h-8 items-center gap-1.5 rounded-sm border border-border-strong bg-bg-elevated px-2.5 text-xs font-medium text-text-primary hover:bg-bg-hover"
-        >
-          <FolderOpen className="h-3.5 w-3.5 text-accent" />
-          <span className="hidden sm:inline">Song & Lyrics</span>
+        <button type="button" onClick={() => void returnToProjects()} title="All projects" aria-label="All projects" className="touch-target inline-flex h-8 items-center gap-1.5 rounded-sm border border-border-strong bg-bg-elevated px-2.5 text-xs font-medium text-text-primary hover:bg-bg-hover">
+          <FolderOpen className="h-3.5 w-3.5 text-accent" /><span className="hidden sm:inline">Projects</span>
         </button>
+        <div className="relative">
+          <button type="button" onClick={() => setShowNewMenu((v) => !v)} aria-expanded={showNewMenu} className="touch-target inline-flex h-8 items-center gap-1.5 rounded-sm border border-border-strong bg-bg-elevated px-2.5 text-xs font-medium text-text-primary hover:bg-bg-hover">
+            <Plus className="h-3.5 w-3.5" /><span className="hidden sm:inline">New</span>
+          </button>
+          {showNewMenu && (
+            <div className="absolute right-0 top-full z-50 mt-2 w-48 rounded-md border border-border-strong bg-bg-surface p-1 shadow-xl">
+              {([{ aspect: '9:16' as AspectRatio, label: 'Portrait (9:16)' }, { aspect: '16:9' as AspectRatio, label: 'Landscape (16:9)' }, { aspect: '1:1' as AspectRatio, label: 'Square (1:1)' }]).map((item) => (
+                <button key={item.aspect} type="button" onClick={() => { setShowNewMenu(false); void startNewProject(item.aspect); }} className="block w-full rounded-sm px-3 py-2 text-left text-xs text-text-primary hover:bg-bg-hover">{item.label}</button>
+              ))}
+            </div>
+          )}
+        </div>
 
         <button
           type="button"
