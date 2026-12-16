@@ -144,7 +144,7 @@ export function PreviewPanel() {
   const isCameraSelected = selectedClip?.type === 'camera';
   const isMovableSelected =
     selectedClip &&
-    (isCameraSelected || selectedClip.type === 'text' || selectedClip.type === 'media');
+    (isCameraSelected || selectedClip.type === 'text' || selectedClip.type === 'media' || selectedClip.type === 'person');
 
   const getOverlayBox = () => {
     if (!selectedClip) return null;
@@ -191,11 +191,11 @@ export function PreviewPanel() {
     });
 
     if (!hit) {
-      const activeMedia = project.tracks
-        .filter((tr) => tr.type === 'media' && tr.visible)
+      const activeVisual = project.tracks
+        .filter((tr) => (tr.type === 'media' || tr.type === 'person') && tr.visible)
         .flatMap((tr) => tr.clips)
         .find((c) => c.visible && t >= c.start && t < c.start + c.duration);
-      if (activeMedia) hit = activeMedia;
+      if (activeVisual) hit = activeVisual;
     }
 
     if (hit) {
