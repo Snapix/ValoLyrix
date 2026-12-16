@@ -405,7 +405,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
             start: Math.max(0, w.start),
             duration: Math.max(0.08, w.end - w.start),
             visible: true,
-            locked: false,
+            locked: true,
             layerMode: 'behind',
             transform: { ...DEFAULT_TRANSFORM, x: 50, y: 52 },
             keyframes: [],
