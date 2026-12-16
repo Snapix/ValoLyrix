@@ -128,7 +128,7 @@ export function EditorShell() {
       {isMobile ? (
         /* MOBILE SINGLE-COLUMN LAYOUT */
         <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-          <div className="min-h-0 flex-1 overflow-hidden">
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <ErrorBoundary panelName="Preview">
               <PreviewPanel />
             </ErrorBoundary>
@@ -230,7 +230,7 @@ export function EditorShell() {
             />
 
             {/* Center Preview */}
-            <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
               <ErrorBoundary panelName="Preview">
                 <PreviewPanel />
               </ErrorBoundary>
