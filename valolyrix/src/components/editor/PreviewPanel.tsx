@@ -279,6 +279,8 @@ export function PreviewPanel() {
   // Touch pinch-to-zoom & two-finger rotate gestures on mobile
   const handleTouchStart = (e: React.TouchEvent) => {
     if (e.touches.length === 2 && selectedClip && isMovableSelected) {
+      // A two-finger gesture takes over from any single-finger move gesture.
+      dragStateRef.current = null;
       const [a, b] = [e.touches[0], e.touches[1]];
       const dist = Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY);
       const angle = (Math.atan2(b.clientY - a.clientY, b.clientX - a.clientX) * 180) / Math.PI;
@@ -297,6 +299,7 @@ export function PreviewPanel() {
   const handleTouchMove = (e: React.TouchEvent) => {
     const p = pinchRef.current;
     if (!p || e.touches.length !== 2) return;
+    e.preventDefault();
     const [a, b] = [e.touches[0], e.touches[1]];
     const dist = Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY);
     const angle = (Math.atan2(b.clientY - a.clientY, b.clientX - a.clientX) * 180) / Math.PI;
