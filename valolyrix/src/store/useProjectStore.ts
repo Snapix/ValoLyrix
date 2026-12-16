@@ -263,6 +263,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
     },
 
     startNewProject: async (aspect) => {
+      await saveProjectToDb(get().project).catch(() => {});
       const project = createEmptyProject(aspect);
       playbackClock.setFallbackDuration(project.duration);
       set({
