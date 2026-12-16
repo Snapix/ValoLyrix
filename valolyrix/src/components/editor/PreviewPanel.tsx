@@ -174,7 +174,6 @@ export function PreviewPanel() {
   };
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.pointerType === 'touch') return;
     const rect = e.currentTarget.getBoundingClientRect();
     const clickX = ((e.clientX - rect.left) / rect.width) * 100;
     const clickY = ((e.clientY - rect.top) / rect.height) * 100;
@@ -345,11 +344,12 @@ export function PreviewPanel() {
           onPointerDown={handleCanvasPointerDown}
           onPointerMove={handleOverlayPointerMove}
           onPointerUp={handleOverlayPointerUp}
+          onPointerCancel={handleOverlayPointerUp}
           onTouchStart={handleTouchStart}
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
           style={{ width: canvasCssSize.width, height: canvasCssSize.height }}
-          className="relative shrink-0 overflow-hidden border border-border-strong bg-bg-surface"
+          className="relative shrink-0 touch-none overflow-hidden border border-border-strong bg-bg-surface"
         >
           <canvas
             ref={canvasRef}
