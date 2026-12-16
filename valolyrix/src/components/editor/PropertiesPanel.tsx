@@ -26,7 +26,7 @@ interface CollapsibleSectionProps {
   children: React.ReactNode;
 }
 
-function CollapsibleSection({ title, defaultOpen = true, children }: CollapsibleSectionProps) {
+function CollapsibleSection({ title, defaultOpen = false, children }: CollapsibleSectionProps) {
   const [open, setOpen] = useState(defaultOpen);
   return (
     <div className="border-b border-border">
@@ -38,7 +38,7 @@ function CollapsibleSection({ title, defaultOpen = true, children }: Collapsible
         <span>{title}</span>
         {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
       </button>
-      {open && <div className="flex flex-col gap-3 px-3 pb-3.5 pt-1">{children}</div>}
+      {open && <div className="flex flex-col gap-2 px-3 pb-2.5 pt-1">{children}</div>}
     </div>
   );
 }
@@ -156,7 +156,7 @@ export function PropertiesPanel() {
       {/* Scrollable Sections in Locked Order: 1. Transform, 2. Style, 3. Animation, 4. Keyframes */}
       <div className="min-h-0 flex-1 overflow-y-auto">
         {/* 1. TRANSFORM */}
-        <CollapsibleSection title="Transform">
+        <CollapsibleSection title="Transform" defaultOpen>
           {isCamera && camValues ? (
             <>
               <NumericControl
