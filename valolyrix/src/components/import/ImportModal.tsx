@@ -7,6 +7,9 @@ import {
   Loader2,
   Music,
   Search,
+  Play,
+  Pause,
+  RotateCcw,
   Sparkles,
   Upload,
 } from 'lucide-react';
@@ -54,9 +57,15 @@ export function ImportModal() {
   const [trimEnabled, setTrimEnabled] = useState(false);
   const [trimStart, setTrimStart] = useState(0);
   const [trimEnd, setTrimEnd] = useState(0);
+  const [trimStep, setTrimStep] = useState(false);
+  const [trimPlaying, setTrimPlaying] = useState(false);
+  const trimAudioRef = useRef<HTMLAudioElement | null>(null);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(() => () => { if (timeoutRef.current) clearTimeout(timeoutRef.current); }, []);
+  useEffect(() => () => { if (timeoutRef.current) clearTimeout(timeoutRef.current); trimAudioRef.current?.pause(); }, []);
+  useEffect(() => { const audio = trimAudioRef.current; if (!audio || !trimStep) return; audio.pause(); setTrimPlaying(false); audio.currentTime = trimStart; }, [trimStart, trimStep]);
+  useEffect(() => { const audio = trimAudioRef.current; if (!audio || !trimStep) return; if (audio.currentTime > trimEnd) audio.currentTime = trimEnd; if (audio.currentTime >= trimEnd) { audio.pause(); setTrimPlaying(false); } }, [trimEnd, trimStep]);
+  const toggleTrimPreview = async () => { const audio = trimAudioRef.current; if (!audio) return; if (trimPlaying) { audio.pause(); setTrimPlaying(false); return; } if (audio.currentTime < trimStart || audio.currentTime >= trimEnd) audio.currentTime = trimStart; try { await audio.play(); setTrimPlaying(true); } catch { setError('Could not play audio preview.'); } };
 
   const runWithTimeout = async (fn: () => Promise<void>) => {
     setError(null);
@@ -209,6 +218,7 @@ export function ImportModal() {
   };
 
   const handleContinue = () => {
+    if (audioFile && songMeta.duration > 0 && !trimStep) { setTrimStep(true); setTrimEnabled(true); setTrimStart(0); setTrimEnd(songMeta.duration); return; }
     const words = summary?.words || [];
     const finalMeta: SongMeta = {
       ...songMeta,
@@ -228,32 +238,46 @@ export function ImportModal() {
     <Modal
       open={open}
       onClose={() => setShowImportModal(false)}
-      title="Import Song & Lyrics"
-      subtitle="Upload audio + .lrc (or embedded FLAC/MP4 lyrics), or search YT Music metadata"
+      title={trimStep ? "Trim Song" : "Import Song & Lyrics"}
+      subtitle={trimStep ? "Preview the selected section before adding it to your timeline." : "Upload audio + .lrc (or embedded FLAC/MP4 lyrics), or search YT Music metadata"}
       maxWidthClass="max-w-xl"
       footer={
         <div className="flex w-full items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => setShowImportModal(false)}
-            className="rounded-sm border border-border bg-bg-elevated px-3 py-1.5 text-xs font-medium text-text-secondary hover:bg-bg-hover hover:text-text-primary"
-          >
-            Skip to Editor
-          </button>
-          <button
-            type="button"
-            data-testid="import-continue-btn"
-            onClick={handleContinue}
-            disabled={!audioFile && !summary && !selectedYtSong}
-            className="rounded-sm bg-accent px-4 py-1.5 text-xs font-semibold text-accent-contrast hover:bg-accent-hover disabled:opacity-40"
-          >
-            Continue to Editor
-          </button>
+          {trimStep ? <>
+            <button type="button" onClick={() => { trimAudioRef.current?.pause(); setTrimPlaying(false); setTrimStep(false); }} className="rounded-sm border border-border bg-bg-elevated px-3 py-1.5 text-xs font-medium text-text-secondary">Back</button>
+            <button type="button" onClick={handleContinue} className="rounded-sm bg-accent px-4 py-1.5 text-xs font-semibold text-accent-contrast">Add to Timeline</button>
+          </> : <>
+            <button type="button" onClick={() => setShowImportModal(false)} className="rounded-sm border border-border bg-bg-elevated px-3 py-1.5 text-xs font-medium text-text-secondary">Skip to Editor</button>
+            <button type="button" data-testid="import-continue-btn" onClick={handleContinue} disabled={!audioFile && !summary && !selectedYtSong} className="rounded-sm bg-accent px-4 py-1.5 text-xs font-semibold text-accent-contrast disabled:opacity-40">Next</button>
+          </>}
         </div>
       }
     >
       <div className="flex flex-col gap-4">
-        <div className="grid grid-cols-2 gap-1 rounded-sm border border-border bg-bg-base p-1">
+        {trimStep ? (
+          <section className="flex flex-col gap-4">
+            <audio ref={trimAudioRef} src={songMeta.audioSrc} preload="auto" onTimeUpdate={(e) => { if (e.currentTarget.currentTime >= trimEnd) { e.currentTarget.pause(); e.currentTarget.currentTime = trimEnd; setTrimPlaying(false); } }} onEnded={() => setTrimPlaying(false)} />
+            <div className="flex items-center gap-3 rounded-sm border border-border bg-bg-base p-3">
+              {songMeta.coverArtUrl ? <img src={songMeta.coverArtUrl} alt="" className="h-14 w-14 rounded-sm object-cover" /> : <div className="flex h-14 w-14 items-center justify-center rounded-sm bg-bg-elevated"><Music className="h-6 w-6 text-text-muted" /></div>}
+              <div className="min-w-0 flex-1"><div className="truncate text-sm font-semibold text-text-primary">{songMeta.title || audioFile?.name}</div><div className="truncate text-xs text-text-secondary">{songMeta.artist || "Unknown Artist"}</div><div className="text-[11px] text-text-muted">{formatTrimTime(songMeta.duration)} total</div></div>
+            </div>
+            <div className="rounded-sm border border-border bg-bg-base p-3">
+              <div className="mb-3 flex items-center justify-between"><span className="text-xs font-semibold text-text-primary">Selected section</span><span className="font-mono text-[11px] text-text-secondary">{formatTrimTime(trimEnd - trimStart)}</span></div>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="text-[11px] text-text-secondary">Start <input type="range" min={0} max={Math.max(0, trimEnd - 0.1)} step={0.1} value={trimStart} onChange={(e) => setTrimStart(Math.min(Number(e.target.value), trimEnd - 0.1))} className="mt-2 block w-full accent-accent" /><span className="font-mono text-text-primary">{formatTrimTime(trimStart)}</span></label>
+                <label className="text-[11px] text-text-secondary">End <input type="range" min={Math.min(songMeta.duration, trimStart + 0.1)} max={songMeta.duration} step={0.1} value={trimEnd} onChange={(e) => setTrimEnd(Math.max(Number(e.target.value), trimStart + 0.1))} className="mt-2 block w-full accent-accent" /><span className="font-mono text-text-primary">{formatTrimTime(trimEnd)}</span></label>
+              </div>
+              <div className="mt-4"><div className="relative h-2 rounded-full bg-bg-elevated"><div className="absolute h-2 rounded-full bg-accent" style={{ left: `${(trimStart / songMeta.duration) * 100}%`, width: `${((trimEnd - trimStart) / songMeta.duration) * 100}%` }} /></div><div className="mt-1 flex justify-between font-mono text-[10px] text-text-muted"><span>00:00</span><span>{formatTrimTime(songMeta.duration)}</span></div></div>
+            </div>
+            <div className="flex items-center justify-center gap-3 rounded-sm border border-border bg-bg-base p-3">
+              <button type="button" onClick={() => { if (trimAudioRef.current) trimAudioRef.current.currentTime = trimStart; }} className="rounded-sm border border-border bg-bg-elevated p-2 text-text-secondary" aria-label="Return to trim start"><RotateCcw className="h-4 w-4" /></button>
+              <button type="button" onClick={() => void toggleTrimPreview()} className="flex h-11 w-11 items-center justify-center rounded-full bg-accent text-accent-contrast" aria-label={trimPlaying ? "Pause preview" : "Play selected section"}>{trimPlaying ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5" />}</button>
+              <span className="font-mono text-xs text-text-secondary">{formatTrimTime(trimStart)} – {formatTrimTime(trimEnd)}</span>
+            </div>
+            <p className="text-[11px] text-text-muted">Only this section will be placed on the timeline. Lyrics inside the selection are kept and shifted to start at 00:00.</p>
+          </section>
+        ) : (
+          <> gap-1 rounded-sm border border-border bg-bg-base p-1">
           <button
             type="button"
             onClick={() => setTab('upload')}
@@ -399,27 +423,6 @@ export function ImportModal() {
           </div>
         </div>
 
-        {audioFile && songMeta.duration > 0 && (
-          <section className="rounded-sm border border-border bg-bg-base p-3">
-            <label className="flex items-center gap-2 text-xs font-medium text-text-primary">
-              <input type="checkbox" checked={trimEnabled} onChange={(e) => { setTrimEnabled(e.target.checked); if (!trimEnd) setTrimEnd(songMeta.duration); }} />
-              Trim song before adding it to the timeline
-            </label>
-            {trimEnabled && (
-              <div className="mt-3 grid grid-cols-2 gap-3">
-                <label className="text-[11px] text-text-secondary">Start
-                  <input type="range" min={0} max={Math.max(0, trimEnd - 0.1)} step={0.1} value={trimStart} onChange={(e) => setTrimStart(Math.min(Number(e.target.value), trimEnd - 0.1))} className="mt-2 block w-full accent-accent" />
-                  <span className="font-mono text-text-primary">{formatTrimTime(trimStart)}</span>
-                </label>
-                <label className="text-[11px] text-text-secondary">End
-                  <input type="range" min={Math.min(songMeta.duration, trimStart + 0.1)} max={songMeta.duration} step={0.1} value={trimEnd} onChange={(e) => setTrimEnd(Math.max(Number(e.target.value), trimStart + 0.1))} className="mt-2 block w-full accent-accent" />
-                  <span className="font-mono text-text-primary">{formatTrimTime(trimEnd)}</span>
-                </label>
-                <div className="col-span-2 text-[11px] text-text-muted">Selected section: {formatTrimTime(trimEnd - trimStart)} · Lyrics shift to 00:00.</div>
-              </div>
-            )}
-          </section>
-        )}
 
         {lookupMessage && (
           <div className="rounded-sm border border-border bg-bg-base px-3 py-2 text-[11px] text-text-secondary" role="status">{lookupMessage}</div>
@@ -457,6 +460,8 @@ export function ImportModal() {
               {summary.durationMismatch && <span className="text-warning">Warning: Lyrics extend beyond audio duration</span>}
             </div>
           </div>
+        )}
+          </>
         )}
       </div>
     </Modal>
