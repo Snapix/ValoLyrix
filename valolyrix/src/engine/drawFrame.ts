@@ -323,7 +323,14 @@ function drawTextClip(
     ctx.shadowBlur = 0;
   }
 
-  if (style.gradient) {
+  if (style.material === 'glass') {
+    const glassFill = ctx.createLinearGradient(0, -fontSize * 0.6, 0, fontSize * 0.6);
+    glassFill.addColorStop(0, '#ffffff');
+    glassFill.addColorStop(0.38, style.materialColor || '#eaf7ff');
+    glassFill.addColorStop(0.72, '#a8c8df');
+    glassFill.addColorStop(1, '#ffffff');
+    ctx.fillStyle = glassFill;
+  } else if (style.gradient) {
     const grad = ctx.createLinearGradient(-layout.measured / 2, 0, layout.measured / 2, 0);
     grad.addColorStop(0, style.gradientStart || '#ffffff');
     grad.addColorStop(1, style.gradientEnd || '#7c5cff');
