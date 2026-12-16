@@ -401,7 +401,7 @@ export function TimelinePanel({ isMobile = false }: TimelinePanelProps) {
           <button
             type="button"
             onClick={() => selectedClip && splitClipAtPlayhead(selectedClip.id, playbackClock.getTime())}
-            disabled={!selectedClip || selectedClip.type === 'camera' || selectedClip.type === 'person'}
+            disabled={!selectedClip || selectedClip.type === 'camera'}
             title="Split at playhead (S)"
             className="inline-flex h-7 items-center gap-1 rounded-sm border border-border bg-bg-elevated px-2 text-[11px] text-text-primary hover:bg-bg-hover disabled:opacity-35"
           >
@@ -433,7 +433,7 @@ export function TimelinePanel({ isMobile = false }: TimelinePanelProps) {
           <button
             type="button"
             onClick={copySelectedClip}
-            disabled={!selectedClip || selectedClip.type === 'camera' || selectedClip.type === 'person'}
+            disabled={!selectedClip || selectedClip.type === 'camera'}
             title="Copy (Ctrl+C)"
             className="hidden h-7 w-7 items-center justify-center rounded-sm border border-border bg-bg-elevated text-text-secondary hover:text-text-primary disabled:opacity-35 sm:flex"
           >
@@ -443,7 +443,7 @@ export function TimelinePanel({ isMobile = false }: TimelinePanelProps) {
           <button
             type="button"
             onClick={() => selectedClip && duplicateClip(selectedClip.id)}
-            disabled={!selectedClip || selectedClip.type === 'camera' || selectedClip.type === 'person'}
+            disabled={!selectedClip || selectedClip.type === 'camera'}
             title="Duplicate"
             className="hidden h-7 w-7 items-center justify-center rounded-sm border border-border bg-bg-elevated text-text-secondary hover:text-text-primary disabled:opacity-35 sm:flex"
           >
