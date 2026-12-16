@@ -277,7 +277,8 @@ export function ImportModal() {
             <p className="text-[11px] text-text-muted">Only this section will be placed on the timeline. Lyrics inside the selection are kept and shifted to start at 00:00.</p>
           </section>
         ) : (
-          <> gap-1 rounded-sm border border-border bg-bg-base p-1">
+          <>
+        <div className="grid grid-cols-2 gap-1 rounded-sm border border-border bg-bg-base p-1">
           <button
             type="button"
             onClick={() => setTab('upload')}
