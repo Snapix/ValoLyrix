@@ -66,6 +66,7 @@ export interface TextStyle {
   material: TextMaterial;
   materialOpacity: number;
   materialColor: string;
+  uppercase?: boolean;
 }
 
 export interface Clip {
