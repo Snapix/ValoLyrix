@@ -29,6 +29,8 @@ import type { SongMeta } from '../../types/project';
 
 type TabMode = 'upload' | 'search';
 
+function formatTrimTime(seconds: number) { const m = Math.floor(seconds / 60); const s = Math.floor(seconds % 60); const tenth = Math.floor((seconds % 1) * 10); return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${tenth}`; }
+
 export function ImportModal() {
   const open = useProjectStore((s) => s.showImportModal);
   const projectId = useProjectStore((s) => s.project.id);
@@ -49,6 +51,9 @@ export function ImportModal() {
 
   const [summary, setSummary] = useState<ImportSummary | null>(null);
   const [lookupMessage, setLookupMessage] = useState<string | null>(null);
+  const [trimEnabled, setTrimEnabled] = useState(false);
+  const [trimStart, setTrimStart] = useState(0);
+  const [trimEnd, setTrimEnd] = useState(0);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => () => { if (timeoutRef.current) clearTimeout(timeoutRef.current); }, []);
@@ -86,6 +91,9 @@ export function ImportModal() {
         });
       }
       setAudioFile(file);
+      setTrimStart(0);
+      setTrimEnd(duration);
+      setTrimEnabled(false);
       const filenameTitle = file.name.replace(/\.[^.]+$/, '').trim();
       const filenameParts = filenameTitle.split(/\\s+-\\s+/);
       const inferredTitle = parsed.title && parsed.title !== filenameTitle ? parsed.title : (filenameParts.length > 1 ? filenameParts.slice(1).join(' - ') : filenameTitle);
@@ -206,11 +214,14 @@ export function ImportModal() {
       ...songMeta,
       title: songMeta.title || audioFile?.name.replace(/\.[^.]+$/, '') || 'My Lyric Video',
       artist: songMeta.artist || 'Unknown Artist',
-      duration: songMeta.duration || Math.max(15, summary?.maxLyricTime || 30),
+      duration: trimEnabled ? Math.max(0.1, trimEnd - trimStart) : (songMeta.duration || Math.max(15, summary?.maxLyricTime || 30)),
+      trimStart: trimEnabled ? trimStart : 0,
+      trimEnd: trimEnabled ? trimEnd : songMeta.duration,
       lyricsSource: summary?.source || 'Manual',
       timingType: summary?.timingType || 'plain',
     };
-    applyImportedSong(finalMeta, words);
+    const selectedWords = trimEnabled ? words.filter((word) => word.end > trimStart && word.start < trimEnd).map((word) => ({ ...word, start: Math.max(0, word.start - trimStart), end: Math.min(trimEnd, word.end) - trimStart })) : words;
+    applyImportedSong(finalMeta, selectedWords);
   };
 
   return (
@@ -387,6 +398,28 @@ export function ImportModal() {
             </button>
           </div>
         </div>
+
+        {audioFile && songMeta.duration > 0 && (
+          <section className="rounded-sm border border-border bg-bg-base p-3">
+            <label className="flex items-center gap-2 text-xs font-medium text-text-primary">
+              <input type="checkbox" checked={trimEnabled} onChange={(e) => { setTrimEnabled(e.target.checked); if (!trimEnd) setTrimEnd(songMeta.duration); }} />
+              Trim song before adding it to the timeline
+            </label>
+            {trimEnabled && (
+              <div className="mt-3 grid grid-cols-2 gap-3">
+                <label className="text-[11px] text-text-secondary">Start
+                  <input type="range" min={0} max={Math.max(0, trimEnd - 0.1)} step={0.1} value={trimStart} onChange={(e) => setTrimStart(Math.min(Number(e.target.value), trimEnd - 0.1))} className="mt-2 block w-full accent-accent" />
+                  <span className="font-mono text-text-primary">{formatTrimTime(trimStart)}</span>
+                </label>
+                <label className="text-[11px] text-text-secondary">End
+                  <input type="range" min={Math.min(songMeta.duration, trimStart + 0.1)} max={songMeta.duration} step={0.1} value={trimEnd} onChange={(e) => setTrimEnd(Math.max(Number(e.target.value), trimStart + 0.1))} className="mt-2 block w-full accent-accent" />
+                  <span className="font-mono text-text-primary">{formatTrimTime(trimEnd)}</span>
+                </label>
+                <div className="col-span-2 text-[11px] text-text-muted">Selected section: {formatTrimTime(trimEnd - trimStart)} · Lyrics shift to 00:00.</div>
+              </div>
+            )}
+          </section>
+        )}
 
         {lookupMessage && (
           <div className="rounded-sm border border-border bg-bg-base px-3 py-2 text-[11px] text-text-secondary" role="status">{lookupMessage}</div>
