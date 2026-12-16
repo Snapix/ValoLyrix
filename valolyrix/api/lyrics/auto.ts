@@ -66,7 +66,7 @@ function normaliseYtLyrics(input: any): TimedWord[] {
   });
 }
 
-async function fetchJson(url: string, timeout = 6500): Promise<any> {
+async function fetchJson(url: string, timeout = 2500): Promise<any> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
   try {
@@ -83,7 +83,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const title = String(req.query.title || '').trim();
   const artist = String(req.query.artist || '').trim();
   const duration = Number(req.query.duration || 0);
-  if (!title || !artist || artist === 'Unknown Artist') return res.status(400).json({ error: 'A song title and artist are needed. Add the artist in the song details and retry.' });
+  if (!title) return res.status(400).json({ error: 'A song title is needed. Add the title in song details and retry.' });
 
   const errors: string[] = [];
   // 1. LRCLIB: best source for synced LRC and plain lyrics.
@@ -93,12 +93,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const data = await fetchJson(`https://lrclib.net/api/get?${params.toString()}`);
     const raw = data?.syncedLyrics || data?.plainLyrics || '';
     if (raw.trim()) return res.status(200).json({ source: 'LRCLIB', lyrics: raw, timing: data.syncedLyrics ? 'synced' : 'plain', matchedTitle: data.trackName || title, matchedArtist: data.artistName || artist });
-    errors.push('LRCLIB: no match');
+    if (!artist) {\n      const searchParams = new URLSearchParams({ q: title });\n      const matches = await fetchJson(`https://lrclib.net/api/search?${searchParams.toString()}`);\n      const candidates = Array.isArray(matches) ? matches : [];\n      const exact = candidates.find((item: any) => String(item.trackName || '').toLowerCase() === title.toLowerCase()) || candidates[0];\n      if (exact?.syncedLyrics || exact?.plainLyrics) return res.status(200).json({ source: 'LRCLIB', lyrics: exact.syncedLyrics || exact.plainLyrics, timing: exact.syncedLyrics ? 'synced' : 'plain', matchedTitle: exact.trackName || title, matchedArtist: exact.artistName || '' });\n    }\n    errors.push('LRCLIB: no match');
   } catch { errors.push('LRCLIB: unavailable'); }
 
   // 2. Apple Music catalogue lookup -> Zarz word-level timed lyrics.
   try {
-    const term = encodeURIComponent(`${artist} ${title}`);
+    const term = encodeURIComponent(`${artist} ${title}`.trim());
     const lookup = await fetchJson(`https://itunes.apple.com/search?term=${term}&entity=song&limit=5`);
     const rows = Array.isArray(lookup?.results) ? lookup.results : [];
     const norm = (v: string) => v.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -115,9 +115,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // 3. YouTube Music search + timed lyrics.
   try {
     const client = await getClient();
-    const results = await client.searchSongs(`${artist} ${title}`);
+    const results = await client.searchSongs(`${artist} ${title}`.trim());
     const norm = (v: string) => v.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-    const match: any = results.find((song: any) => norm(song.name || '') === norm(title) && norm((song.artists || []).map((a: any) => a.name).join(' ')).includes(norm(artist))) || results[0];
+    const match: any = results.find((song: any) => norm(song.name || '') === norm(title) && (!artist || norm((song.artists || []).map((a: any) => a.name).join(' ')).includes(norm(artist)))) || results[0];
     if (match?.videoId) {
       const timed = await (client as any).getTimedLyrics(match.videoId);
       const words = normaliseYtLyrics(timed);
