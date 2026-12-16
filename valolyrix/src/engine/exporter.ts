@@ -91,10 +91,12 @@ async function exportWithWebCodecs(
     try {
       const decoded = await audioCtx.decodeAudioData(arrayBuf);
       const sampleRate = decoded.sampleRate;
-      const targetFrames = Math.min(decoded.length, Math.ceil(duration * sampleRate));
-      const trimmed = audioCtx.createBuffer(decoded.numberOfChannels, targetFrames, sampleRate);
+      const sourceStart = Math.max(0, Math.floor((project.song?.trimStart || 0) * sampleRate));
+      const sourceEnd = project.song?.trimEnd != null ? Math.min(decoded.length, Math.floor(project.song.trimEnd * sampleRate)) : decoded.length;
+      const targetFrames = Math.min(sourceEnd - sourceStart, Math.ceil(duration * sampleRate));
+      const trimmed = audioCtx.createBuffer(decoded.numberOfChannels, Math.max(1, targetFrames), sampleRate);
       for (let ch = 0; ch < decoded.numberOfChannels; ch++) {
-        trimmed.copyToChannel(decoded.getChannelData(ch).subarray(0, targetFrames), ch);
+        trimmed.copyToChannel(decoded.getChannelData(ch).subarray(sourceStart, sourceStart + targetFrames), ch);
       }
       audioBuffer = trimmed;
     } finally {
@@ -197,12 +199,13 @@ async function exportWithMediaRecorder(
     };
 
     recorder.start(250);
-    if (audioEl) { audioEl.currentTime = 0; void audioEl.play().catch(() => {}); }
+    if (audioEl) { audioEl.currentTime = project.song?.trimStart || 0; void audioEl.play().catch(() => {}); }
 
     const startPerf = performance.now();
     const step = () => {
       if (signal.aborted) { recorder.stop(); return; }
       const t = (performance.now() - startPerf) / 1000;
+      if (audioEl && project.song?.trimEnd != null && audioEl.currentTime >= project.song.trimEnd) { recorder.stop(); return; }
       if (t >= duration) {
         drawFrame(ctx, project, duration, { width, height, showSafeGuides: false });
         onProgress({ percent: 100, currentFrame: totalFrames, totalFrames, etaSeconds: 0, engine: 'mediarecorder', status: 'Finalizing WebM...' });
