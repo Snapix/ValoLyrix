@@ -126,6 +126,8 @@ export interface SongMeta {
   audioFileName?: string;
   lyricsSource?: string;
   timingType?: 'word' | 'line' | 'plain';
+  trimStart?: number;
+  trimEnd?: number;
 }
 
 export interface Project {
