@@ -237,6 +237,9 @@ function drawTextClip(
   const tr = getClipTransformAt(clip, time);
   const elapsed = Math.max(0, time - clip.start);
   const progress = clamp(elapsed / Math.max(0.001, clip.duration), 0, 1);
+  const textTransition = getTransitionProgress(clip, time);
+  const transitionProgress = textTransition.progress;
+  const transitionIn = 1 - transitionProgress;
   const intro = clamp(elapsed / Math.max(0.12, clip.transitionIn?.duration || 0.55), 0, 1);
   const easedIntro = evaluateEasing(intro, 'back-out');
   const textAnimation = style.animation || 'none';
@@ -244,6 +247,16 @@ function drawTextClip(
   let text = style.uppercase ? original.toLocaleUpperCase() : original;
   let alpha = clamp(tr.opacity, 0, 1);
   let animScale = 1;
+  let transitionX = 0, transitionY = 0, transitionRotation = 0;
+  if (textTransition.type === 'crossfade') alpha *= transitionProgress;
+  if (textTransition.type === 'slide' || textTransition.type === 'push-left') transitionX = transitionIn * width * 0.18;
+  if (textTransition.type === 'push-right') transitionX = -transitionIn * width * 0.18;
+  if (textTransition.type === 'slide-up') transitionY = transitionIn * height * 0.12;
+  if (textTransition.type === 'slide-down') transitionY = -transitionIn * height * 0.12;
+  if (textTransition.type === 'zoom') animScale *= 0.7 + 0.3 * transitionProgress;
+  if (textTransition.type === 'flip') animScale *= Math.max(0.05, transitionProgress);
+  if (textTransition.type === 'rotate') transitionRotation = -transitionIn * 0.2;
+  if (textTransition.type === 'blur') alpha *= transitionProgress;
 
   if (style.highlightMode === 'typewriter') {
     text = original.slice(0, Math.max(1, Math.ceil(original.length * progress)));
@@ -267,16 +280,16 @@ function drawTextClip(
   else if (textAnimation === 'bounce-in') animScale *= 0.5 + 0.5 * easedIntro;
   else if (textAnimation === 'wave') animY = Math.sin(progress * Math.PI * 5) * (1 - easedIntro) * 12 * renderScale;
   const fontSize = Math.max(12, style.size * 2 * renderScale * (tr.scale / 100) * animScale);
-  const x = (tr.x / 100) * width + animX;
-  const y = (tr.y / 100) * height + animY;
-  const rot = (tr.rotation * Math.PI) / 180 + animRotation;
+  const x = (tr.x / 100) * width + animX + transitionX;
+  const y = (tr.y / 100) * height + animY + transitionY;
+  const rot = (tr.rotation * Math.PI) / 180 + animRotation + transitionRotation;
 
   ctx.save();
   ctx.globalAlpha = alpha;
   ctx.translate(x, y);
   ctx.rotate(rot);
-  if (textAnimation === 'blur-in') ctx.filter = `blur(${(1 - easedIntro) * 14 * renderScale}px)`;
-  if (textAnimation === 'tracking') ctx.letterSpacing = `${(1 - easedIntro) * 0.16}em`;
+  if (textAnimation === 'blur-in' || textTransition.type === 'blur') ctx.filter = `blur(${Math.max(textAnimation === 'blur-in' ? (1 - easedIntro) * 14 : 0, transitionIn * 14) * renderScale}px)`;
+  if (textAnimation === 'tracking') ctx.scale(1 + (1 - easedIntro) * 0.1, 1);
   ctx.font = `${style.weight} ${fontSize}px "${style.font}", Inter, sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -350,6 +363,8 @@ function drawTextClip(
     ctx.fillStyle = style.color;
   }
 
+  if (textTransition.type === 'wipe' || textTransition.type === 'reveal') { ctx.beginPath(); ctx.rect(-width * 0.48, -fontSize, width * 0.96 * transitionProgress, fontSize * 2); ctx.clip(); }
+  else if (textTransition.type === 'circle') { ctx.beginPath(); ctx.arc(0, 0, Math.max(width, fontSize) * 0.55 * transitionProgress, 0, Math.PI * 2); ctx.clip(); }
   if (style.outline && style.outlineWidth > 0) {
     ctx.strokeStyle = style.outlineColor || '#090a0d';
     ctx.lineWidth = style.outlineWidth * 2 * renderScale;
@@ -363,7 +378,7 @@ function drawTextClip(
   if (style.effect === 'metal') { const metal = ctx.createLinearGradient(0, -fontSize / 2, 0, fontSize / 2); metal.addColorStop(0, '#ffffff'); metal.addColorStop(.48, '#7d8793'); metal.addColorStop(.55, '#ffffff'); metal.addColorStop(1, '#59616d'); ctx.fillStyle = metal; }
   if (style.effect === 'soft-blur') ctx.filter = `blur(${1.2 * renderScale}px)`;
   ctx.fillText(text, 0, 0, width * 0.92);
-  ctx.filter = 'none'; ctx.letterSpacing = '0px';
+  ctx.filter = 'none';
 
   if (style.highlightMode === 'karaoke') {
     ctx.save();
