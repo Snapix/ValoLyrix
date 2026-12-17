@@ -326,7 +326,7 @@ export function TimelinePanel({ isMobile = false }: TimelinePanelProps) {
           {!clip.locked && width > 18 && (
             <div
               onPointerDown={(e) => startClipDrag(e, clip, 'trim-left')}
-              className="absolute left-0 top-0 bottom-0 w-1.5 cursor-ew-resize bg-transparent hover:bg-accent"
+              className="absolute left-0 top-0 bottom-0 z-20 w-3 cursor-ew-resize touch-none bg-transparent hover:bg-accent/70"
             />
           )}
 
@@ -370,7 +370,7 @@ export function TimelinePanel({ isMobile = false }: TimelinePanelProps) {
           {!clip.locked && width > 18 && (
             <div
               onPointerDown={(e) => startClipDrag(e, clip, 'trim-right')}
-              className="absolute right-0 top-0 bottom-0 w-1.5 cursor-ew-resize bg-transparent hover:bg-accent"
+              className="absolute right-0 top-0 bottom-0 z-20 w-3 cursor-ew-resize touch-none bg-transparent hover:bg-accent/70"
             />
           )}
         </div>
