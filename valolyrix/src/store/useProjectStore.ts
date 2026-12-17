@@ -1149,15 +1149,14 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
                 ...t,
                 clips: t.clips.map((c) => ({
                   ...c,
-                  keyframes:
-                    scope === 'all'
-                      ? generated
-                      : [
-                          ...c.keyframes.filter(
-                            (k) => k.time < generated[0].time - 0.02 || k.time > generated[generated.length - 1].time + 0.02
-                          ),
-                          ...generated,
-                        ].sort((a, b) => a.time - b.time),
+                  // Replace only the generated Vzoom time range. Keep manual camera
+                  // keyframes before and after it for both scopes.
+                  keyframes: [
+                    ...c.keyframes.filter(
+                      (k) => k.time < generated[0].time - 0.02 || k.time > generated[generated.length - 1].time + 0.02
+                    ),
+                    ...generated,
+                  ].sort((a, b) => a.time - b.time),
                 })),
               }
             : t
