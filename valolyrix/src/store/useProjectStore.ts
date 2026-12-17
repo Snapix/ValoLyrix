@@ -867,12 +867,24 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
           if (!clip || clip.locked || t.locked || clip.type === 'person') return t;
           const nextDur = duration != null ? Math.max(0.08, duration) : clip.duration;
           const transDur = clip.transitionIn?.type !== 'cut' ? clip.transitionIn?.duration || 0 : 0;
-          const safeStart = nearestFreeStart(t.clips, start, nextDur, clipId, transDur);
+          // Resizing from a fixed left edge must never invoke auto-placement: doing so
+          // shifts the photo when its new right edge touches another clip, which feels
+          // like a broken trim handle. Keep the left edge anchored and stop at the next
+          // clip on this track. Moving still uses nearest-free placement.
+          const isResize = Math.abs(start - clip.start) < 0.0001 && duration != null;
+          const nextOnTrack = t.clips
+            .filter((c) => c.id !== clipId && c.start >= clip.start + 0.001)
+            .sort((a, b) => a.start - b.start)[0];
+          const maxResizeEnd = nextOnTrack ? nextOnTrack.start : Number.POSITIVE_INFINITY;
+          const anchoredDuration = isResize
+            ? Math.max(0.08, Math.min(nextDur, maxResizeEnd - clip.start))
+            : nextDur;
+          const safeStart = isResize ? clip.start : nearestFreeStart(t.clips, start, anchoredDuration, clipId, transDur);
           changed = true;
           return {
             ...t,
             clips: t.clips
-              .map((c) => (c.id === clipId ? { ...c, start: safeStart, duration: nextDur } : c))
+              .map((c) => (c.id === clipId ? { ...c, start: safeStart, duration: anchoredDuration } : c))
               .sort((a, b) => a.start - b.start),
           };
         });
