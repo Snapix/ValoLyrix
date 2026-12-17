@@ -493,13 +493,16 @@ export function drawFrame(
   options: DrawFrameOptions = {}
 ): void {
   const amount = clamp(project.motionBlur ?? 0, 0, 100);
+  const width = options.width ?? ctx.canvas.width;
+  const height = options.height ?? ctx.canvas.height;
+
+  // Always render the exact playhead frame first. This guarantees a valid,
+  // fully opaque image even if neighbouring samples cross clip boundaries.
   if (amount < 1) {
     drawFrameSharp(ctx, project, time, options);
     return;
   }
 
-  const width = options.width ?? ctx.canvas.width;
-  const height = options.height ?? ctx.canvas.height;
   const scratch = typeof OffscreenCanvas !== 'undefined'
     ? new OffscreenCanvas(width, height)
     : Object.assign(document.createElement('canvas'), { width, height });
@@ -509,23 +512,34 @@ export function drawFrame(
     return;
   }
 
-  // Three weighted samples are a deliberate preview/export performance tradeoff.
-  // A short centered shutter window creates trails without a costly full blur pass.
-  const shutterSeconds = 0.12 * (amount / 100);
-  const offsets = [-0.5, 0, 0.5];
-  const weights = [1, 2, 1];
-  const totalWeight = weights.reduce((sum, value) => sum + value, 0);
-
+  // Reset the destination transform while compositing. Preview canvases may
+  // carry a device-pixel-ratio transform; applying it twice can shift the
+  // sampled frame outside the visible canvas (appearing as a black preview).
   ctx.save();
-  ctx.clearRect(0, 0, width, height);
-  ctx.fillStyle = '#090a0d';
-  ctx.fillRect(0, 0, width, height);
-  for (let i = 0; i < offsets.length; i++) {
-    const sampleTime = clamp(time + offsets[i] * shutterSeconds, 0, Math.max(0, project.duration));
-    drawFrameSharp(sampleCtx, project, sampleTime, { ...options, width, height });
-    ctx.globalAlpha = weights[i] / totalWeight;
-    ctx.drawImage(scratch as CanvasImageSource, 0, 0, width, height);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  drawFrameSharp(ctx, project, time, { ...options, width, height });
+
+  // Shutter duration scales non-linearly for useful control near the low end.
+  // Maximum is 500 ms, with five samples for smoother trails on fast movement.
+  const normalized = amount / 100;
+  const shutterSeconds = 0.5 * normalized * normalized;
+  if (shutterSeconds > 0.002) {
+    const offsets = [-0.5, -0.25, 0.25, 0.5];
+    const alphas = [0.10, 0.18, 0.18, 0.10];
+    for (let i = 0; i < offsets.length; i++) {
+      const sampleTime = clamp(
+        time + offsets[i] * shutterSeconds,
+        0,
+        Math.max(0, project.duration)
+      );
+      // Render each sample independently, then blend it over the sharp
+      // playhead frame. Never blend a cleared/transparent scratch frame.
+      drawFrameSharp(sampleCtx, project, sampleTime, { ...options, width, height });
+      ctx.globalAlpha = alphas[i] * normalized;
+      ctx.drawImage(scratch as CanvasImageSource, 0, 0, width, height);
+    }
   }
+
   ctx.globalAlpha = 1;
   ctx.restore();
 }
