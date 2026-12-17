@@ -64,6 +64,7 @@ export function PropertiesPanel() {
   const selectKeyframe = useProjectStore((s) => s.selectKeyframe);
   const setCameraAtTime = useProjectStore((s) => s.setCameraAtTime);
   const saveCurrentStyleAsPreset = useProjectStore((s) => s.saveCurrentStyleAsPreset);
+  const setMotionBlur = useProjectStore((s) => s.setMotionBlur);
 
   const [fontSearch, setFontSearch] = useState('');
   const [fontCategory, setFontCategory] = useState<'All' | FontCategory>('All');
@@ -273,6 +274,33 @@ export function PropertiesPanel() {
             </>
           )}
         </CollapsibleSection>
+
+        {isCamera && (
+          <CollapsibleSection title="Global Motion Blur">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <div className="text-sm font-semibold text-text-primary">Motion blur</div>
+                <div className="text-xs text-text-muted">Applies across the entire video, including Vzoom and moving lyrics.</div>
+              </div>
+              <span className="rounded-md bg-bg-elevated px-2 py-1 font-mono text-xs text-text-primary">{Math.round(project.motionBlur ?? 0)}%</span>
+            </div>
+            <input
+              aria-label="Global motion blur amount"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              value={project.motionBlur ?? 0}
+              onPointerDown={beginGesture}
+              onPointerUp={commitGesture}
+              onPointerCancel={commitGesture}
+              onChange={(event) => setMotionBlur(Number(event.target.value))}
+              className="w-full accent-accent"
+            />
+            <div className="flex justify-between text-[10px] text-text-muted"><span>Off</span><span>Subtle</span><span>Strong</span></div>
+            <p className="text-[11px] leading-relaxed text-text-muted">Uses temporal frame blending, not a static blur filter. Keep it low for clean lyrics; increase it for fast camera moves.</p>
+          </CollapsibleSection>
+        )}
 
         {/* 2. STYLE */}
         <CollapsibleSection title="Style">
