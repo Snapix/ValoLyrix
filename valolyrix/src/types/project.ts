@@ -68,7 +68,9 @@ export interface TextStyle {
   material: TextMaterial;
   materialOpacity: number;
   materialColor: string;
-  uppercase?: boolean;\n  animation?: TextAnimation;\n  effect?: TextEffect;
+  uppercase?: boolean;
+  animation?: TextAnimation;
+  effect?: TextEffect;
 }
 
 export interface Clip {
@@ -199,7 +201,9 @@ export const DEFAULT_TEXT_STYLE: TextStyle = {
   gradientEnd: '#7c5cff',
   material: 'none',
   materialOpacity: 0.22,
-  materialColor: '#ffffff',\n  animation: 'none',\n  effect: 'none',
+  materialColor: '#ffffff',
+  animation: 'none',
+  effect: 'none',
 };
 
 export const DEFAULT_TRANSFORM: Transform = { x: 50, y: 50, scale: 100, rotation: 0, opacity: 1 };
