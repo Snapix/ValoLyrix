@@ -84,6 +84,7 @@ function createEmptyProject(aspect: AspectRatio = '9:16'): Project {
       { id: 'track-audio', type: 'audio', name: 'Audio', visible: true, locked: false, clips: [] },
     ],
     vzoom: { ...DEFAULT_VZOOM },
+    motionBlur: 0,
     updatedAt: Date.now(),
   };
 }
@@ -159,6 +160,7 @@ interface ProjectStoreState {
   setSnapEnabled: (enabled: boolean) => void;
   setAutoKey: (enabled: boolean) => void;
   setShowSafeGuides: (show: boolean) => void;
+  setMotionBlur: (amount: number) => void;
   setPixelsPerSecond: (pps: number) => void;
   setShowImportModal: (show: boolean) => void;
   setShowExportModal: (show: boolean) => void;
@@ -377,6 +379,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
     setSnapEnabled: (snapEnabled) => set({ snapEnabled }),
     setAutoKey: (autoKey) => set({ autoKey }),
     setShowSafeGuides: (showSafeGuides) => set({ showSafeGuides }),
+    setMotionBlur: (amount) => commitProject((prev) => ({ ...prev, motionBlur: Math.max(0, Math.min(100, amount)) }), false),
     setPixelsPerSecond: (pps) => set({ pixelsPerSecond: Math.max(8, Math.min(600, pps)) }),
     setShowImportModal: (showImportModal) => set({ showImportModal }),
     setShowExportModal: (showExportModal) => set({ showExportModal }),
