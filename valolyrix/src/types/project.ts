@@ -140,6 +140,8 @@ export interface Project {
   song: SongMeta | null;
   tracks: Track[];
   vzoom: VzoomSettings;
+  /** Global temporal shutter amount (0-100), applied to every rendered frame. */
+  motionBlur?: number;
   updatedAt: number;
 }
 
