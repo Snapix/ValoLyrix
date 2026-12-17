@@ -351,7 +351,7 @@ export function PropertiesPanel() {
                   type="text"
                   value={fontSearch}
                   onChange={(e) => setFontSearch(e.target.value)}
-                  placeholder="Search 40 fonts..."
+                  placeholder="Search fonts..."
                   className="rounded-sm border border-border bg-bg-base px-2 py-1 text-xs text-text-primary outline-none focus:border-accent"
                 />
                 <div className="flex flex-wrap gap-1">
@@ -390,21 +390,14 @@ export function PropertiesPanel() {
                   </div>
                 )}
 
-                <select
-                  value={style.font}
-                  onChange={(e) => {
-                    const f = e.target.value;
-                    updateTextStyleScoped(selectedClip.id, { font: f });
-                    setRecentFonts(pushRecentFont(f));
-                  }}
-                  className="rounded-sm border border-border bg-bg-base px-2 py-1.5 text-xs text-text-primary outline-none focus:border-accent"
-                >
+                <div className="grid max-h-56 grid-cols-2 gap-1 overflow-y-auto rounded-lg border border-border bg-bg-base p-1">
                   {filteredFonts.map((f) => (
-                    <option key={f.family} value={f.family}>
-                      {f.family} ({f.category})
-                    </option>
+                    <button key={f.family} type="button" onClick={() => { updateTextStyleScoped(selectedClip.id, { font: f.family }); setRecentFonts(pushRecentFont(f.family)); }} className={`min-w-0 rounded-md border px-2 py-2 text-left transition-colors ${style.font === f.family ? 'border-accent bg-bg-active text-text-primary' : 'border-transparent text-text-secondary hover:border-border hover:bg-bg-hover'}`}>
+                      <span className="block truncate text-[13px]" style={{ fontFamily: `"${f.family}", sans-serif` }}>Aa {f.family}</span>
+                      <span className="text-[9px] text-text-muted">{f.category}</span>
+                    </button>
                   ))}
-                </select>
+                </div>       </select>
               </div>
 
               <NumericControl
@@ -617,6 +610,27 @@ export function PropertiesPanel() {
         {/* 3. ANIMATION */}
         <CollapsibleSection title="Animation">
           {isText && (
+            <>
+            <div className="flex flex-col gap-1.5">
+              <span className="text-xs font-medium text-text-secondary">Text Entrance · 10 animations</span>
+              <div className="grid grid-cols-2 gap-1">
+                {([{id:'none',label:'None'},{id:'rise',label:'Rise'},{id:'drop',label:'Drop'},{id:'slide-left',label:'Slide Left'},{id:'slide-right',label:'Slide Right'},{id:'blur-in',label:'Blur In'},{id:'scale-in',label:'Scale In'},{id:'rotate-in',label:'Rotate In'},{id:'bounce-in',label:'Bounce In'},{id:'tracking',label:'Tracking'},{id:'wave',label:'Wave'}] as const).map(a => (
+                  <button key={a.id} type="button" onClick={() => updateTextStyleScoped(selectedClip.id, { animation: a.id })} className={`motion-preview-btn rounded-md border px-2 py-2 text-xs transition-colors ${style.animation === a.id ? 'border-accent bg-bg-active text-text-primary' : 'border-border bg-bg-base text-text-secondary hover:border-accent'}`}>
+                    <span className={`motion-preview preview-${a.id} block text-sm font-bold`}>Aa</span><span>{a.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <span className="text-xs font-medium text-text-secondary">Text Effects · 10 looks</span>
+              <div className="grid grid-cols-2 gap-1">
+                {([{id:'none',label:'None'},{id:'neon',label:'Neon'},{id:'soft-glow',label:'Soft Glow'},{id:'hard-shadow',label:'Hard Shadow'},{id:'outline-pop',label:'Outline Pop'},{id:'chromatic',label:'Chromatic'},{id:'emboss',label:'Emboss'},{id:'retro',label:'Retro'},{id:'hollow',label:'Hollow'},{id:'metal',label:'Metal'},{id:'soft-blur',label:'Soft Blur'}] as const).map(a => (
+                  <button key={a.id} type="button" onClick={() => updateTextStyleScoped(selectedClip.id, { effect: a.id })} className={`rounded-md border px-2 py-2 text-xs transition-colors ${style.effect === a.id ? 'border-accent bg-bg-active text-text-primary' : 'border-border bg-bg-base text-text-secondary hover:border-accent'}`}>
+                    <span className="block text-sm font-bold">Aa</span><span>{a.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
             <div className="flex flex-col gap-1.5">
               <span className="text-xs font-medium text-text-secondary">Highlight Mode</span>
               <div className="grid grid-cols-2 gap-1.5">
@@ -643,6 +657,7 @@ export function PropertiesPanel() {
                 ))}
               </div>
             </div>
+            </>
           )}
 
           {isMedia && (
@@ -669,7 +684,7 @@ export function PropertiesPanel() {
 
               <div className="flex flex-col gap-1.5">
                 <span className="text-xs font-medium text-text-secondary">Transition In</span>
-                <div className="grid grid-cols-3 gap-1">
+                <div className="grid grid-cols-2 gap-1">
                   {TRANSITION_PRESETS.map((tr) => (
                     <button
                       key={tr.id}
