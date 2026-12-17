@@ -675,7 +675,7 @@ export function PropertiesPanel() {
                       key={tr.id}
                       type="button"
                       onClick={() => setClipTransition(selectedClip.id, { type: tr.id })}
-                      className={`rounded-sm border py-1 text-xs ${
+                      className={`rounded-md border px-1 py-2 text-[11px] transition-colors ${
                         selectedClip.transitionIn.type === tr.id
                           ? 'border-accent bg-bg-active text-text-primary'
                           : 'border-border bg-bg-base text-text-secondary'
