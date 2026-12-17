@@ -3,7 +3,9 @@ export type TrackType = 'camera' | 'person' | 'text' | 'media' | 'audio';
 export type TextLayerMode = 'behind' | 'front';
 export type PhotoFitMode = 'cover' | 'contain';
 export type MotionPreset = 'none' | 'zoom-in' | 'zoom-out' | 'pan-left' | 'pan-right' | 'drift';
-export type TransitionType = 'cut' | 'crossfade' | 'slide' | 'zoom' | 'wipe';
+export type TransitionType = 'cut' | 'crossfade' | 'slide' | 'zoom' | 'wipe' | 'slide-up' | 'slide-down' | 'push-left' | 'push-right' | 'reveal' | 'circle' | 'blur' | 'rotate' | 'flip' | 'glitch';
+export type TextAnimation = 'none' | 'rise' | 'drop' | 'slide-left' | 'slide-right' | 'blur-in' | 'scale-in' | 'rotate-in' | 'bounce-in' | 'tracking' | 'wave';
+export type TextEffect = 'none' | 'neon' | 'soft-glow' | 'hard-shadow' | 'outline-pop' | 'chromatic' | 'emboss' | 'retro' | 'hollow' | 'metal' | 'soft-blur';
 export type HighlightMode = 'karaoke' | 'pop-in' | 'fade' | 'typewriter';
 export type TextMaterial = 'none' | 'glass' | 'blur' | 'translucent';
 export type LayoutPreset = 'stacked' | 'staggered' | 'scattered';
@@ -66,7 +68,7 @@ export interface TextStyle {
   material: TextMaterial;
   materialOpacity: number;
   materialColor: string;
-  uppercase?: boolean;
+  uppercase?: boolean;\n  animation?: TextAnimation;\n  effect?: TextEffect;
 }
 
 export interface Clip {
@@ -197,7 +199,7 @@ export const DEFAULT_TEXT_STYLE: TextStyle = {
   gradientEnd: '#7c5cff',
   material: 'none',
   materialOpacity: 0.22,
-  materialColor: '#ffffff',
+  materialColor: '#ffffff',\n  animation: 'none',\n  effect: 'none',
 };
 
 export const DEFAULT_TRANSFORM: Transform = { x: 50, y: 50, scale: 100, rotation: 0, opacity: 1 };
