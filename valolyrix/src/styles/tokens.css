@@ -80,3 +80,23 @@ input[type='range'].vl-slider::-moz-range-thumb {
   border: 1px solid var(--text-primary);
   cursor: pointer;
 }
+
+
+/* Inline motion samples animate inside preset buttons on hover/focus/press. */
+.motion-preview { display:inline-block; transform-origin:center; }
+.motion-preview-btn:hover .motion-preview,.motion-preview-btn:focus-visible .motion-preview,.motion-preview-btn:active .motion-preview { animation-duration:.72s; animation-timing-function:cubic-bezier(.2,.8,.2,1); animation-iteration-count:infinite; }
+.preview-rise { animation-name:vl-rise; } .preview-drop { animation-name:vl-drop; }
+.preview-slide-left { animation-name:vl-slide-left; } .preview-slide-right { animation-name:vl-slide-right; }
+.preview-blur-in { animation-name:vl-blur; } .preview-scale-in { animation-name:vl-scale; }
+.preview-rotate-in { animation-name:vl-rotate; } .preview-bounce-in { animation-name:vl-bounce; }
+.preview-tracking { animation-name:vl-tracking; } .preview-wave { animation-name:vl-wave; }
+@keyframes vl-rise { 50% { transform:translateY(-4px);opacity:.65 } }
+@keyframes vl-drop { 50% { transform:translateY(4px);opacity:.65 } }
+@keyframes vl-slide-left { 50% { transform:translateX(-5px) } }
+@keyframes vl-slide-right { 50% { transform:translateX(5px) } }
+@keyframes vl-blur { 50% { filter:blur(2px);opacity:.45 } }
+@keyframes vl-scale { 50% { transform:scale(1.35) } }
+@keyframes vl-rotate { 50% { transform:rotate(-18deg) scale(1.15) } }
+@keyframes vl-bounce { 50% { transform:translateY(-5px) scale(1.1) } }
+@keyframes vl-tracking { 50% { letter-spacing:.18em } }
+@keyframes vl-wave { 25% { transform:translateY(-3px) rotate(-5deg) } 75% { transform:translateY(3px) rotate(5deg) } }
