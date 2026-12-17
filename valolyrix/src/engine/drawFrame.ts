@@ -509,11 +509,11 @@ export function drawFrame(
     return;
   }
 
-  // A short, centered shutter window (up to ~120 ms). The five weighted
-  // samples keep the image crisp while producing visible directional trails.
+  // Three weighted samples are a deliberate preview/export performance tradeoff.
+  // A short centered shutter window creates trails without a costly full blur pass.
   const shutterSeconds = 0.12 * (amount / 100);
-  const offsets = [-0.5, -0.25, 0, 0.25, 0.5];
-  const weights = [1, 2, 3, 2, 1];
+  const offsets = [-0.5, 0, 0.5];
+  const weights = [1, 2, 1];
   const totalWeight = weights.reduce((sum, value) => sum + value, 0);
 
   ctx.save();
