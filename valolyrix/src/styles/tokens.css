@@ -100,3 +100,35 @@ input[type='range'].vl-slider::-moz-range-thumb {
 @keyframes vl-bounce { 50% { transform:translateY(-5px) scale(1.1) } }
 @keyframes vl-tracking { 50% { letter-spacing:.18em } }
 @keyframes vl-wave { 25% { transform:translateY(-3px) rotate(-5deg) } 75% { transform:translateY(3px) rotate(5deg) } }
+
+
+/* Effect and transition thumbnails use lightweight CSS-only previews. */
+.effect-preview { display:inline-block; }
+.effect-neon { color:#fff; text-shadow:0 0 4px #a78bfa,0 0 10px #7c3aed; }
+.effect-soft-glow { text-shadow:0 0 7px #a78bfa; }
+.effect-hard-shadow { text-shadow:3px 3px 0 #000; }
+.effect-outline-pop { -webkit-text-stroke:1px #fff; color:transparent; }
+.effect-chromatic { text-shadow:-2px 0 #ff3158,2px 0 #26d9ff; }
+.effect-emboss { text-shadow:1px 1px 0 #fff,-1px -1px 0 #64748b; }
+.effect-retro { color:#ffd166; text-shadow:3px 3px 0 #ef476f; }
+.effect-hollow { -webkit-text-stroke:1px currentColor; color:transparent; }
+.effect-metal { color:#dbe4ee; background:linear-gradient(#fff,#64748b,#fff); background-clip:text; -webkit-background-clip:text; -webkit-text-fill-color:transparent; }
+.effect-soft-blur { filter:blur(1px); }
+.transition-preview { width:20px; height:7px; border-radius:2px; background:currentColor; vertical-align:middle; }
+.transition-preview-btn:hover .transition-preview,.transition-preview-btn:focus-visible .transition-preview,.transition-preview-btn:active .transition-preview { animation-duration:.65s; animation-iteration-count:infinite; animation-timing-function:ease-in-out; }
+.transition-slide,.transition-slide-up,.transition-slide-down,.transition-push-left,.transition-push-right { animation-name:vl-transition-slide; }
+.transition-zoom,.transition-flip { animation-name:vl-transition-scale; }
+.transition-crossfade { animation-name:vl-transition-fade; }
+.transition-wipe,.transition-reveal { animation-name:vl-transition-wipe; }
+.transition-circle { animation-name:vl-transition-circle; }
+.transition-blur { animation-name:vl-transition-blur; }
+.transition-rotate { animation-name:vl-transition-rotate; }
+.transition-glitch { animation-name:vl-transition-glitch; }
+@keyframes vl-transition-slide { 50% { transform:translateX(6px); } }
+@keyframes vl-transition-scale { 50% { transform:scale(.6,1.4); } }
+@keyframes vl-transition-fade { 50% { opacity:.2; } }
+@keyframes vl-transition-wipe { 50% { clip-path:inset(0 55% 0 0); } }
+@keyframes vl-transition-circle { 50% { clip-path:circle(30%); } }
+@keyframes vl-transition-blur { 50% { filter:blur(2px); } }
+@keyframes vl-transition-rotate { 50% { transform:rotate(-25deg); } }
+@keyframes vl-transition-glitch { 35% { transform:translateX(-3px); } 65% { transform:translateX(3px); } }
