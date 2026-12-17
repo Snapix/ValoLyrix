@@ -234,6 +234,36 @@ export function ImportModal() {
     applyImportedSong(finalMeta, selectedWords);
   };
 
+  const lyricLines = (() => {
+    const map = new Map<string, { id: string; start: number; end: number; text: string }>();
+    for (const word of summary?.words || []) {
+      const current = map.get(word.lineId);
+      if (current) {
+        current.start = Math.min(current.start, word.start);
+        current.end = Math.max(current.end, word.end);
+        current.text += (current.text ? ' ' : '') + word.text;
+      } else map.set(word.lineId, { id: word.lineId, start: word.start, end: word.end, text: word.text });
+    }
+    return [...map.values()].sort((x, y) => x.start - y.start);
+  })();
+  const firstTrimLine = lyricLines.findIndex((line) => Math.abs(line.start - trimStart) < 0.06);
+  const lastTrimLine = lyricLines.findIndex((line) => Math.abs(line.end - trimEnd) < 0.08);
+  const chooseTrimLine = (index: number) => {
+    const line = lyricLines[index];
+    if (!line) return;
+    if (firstTrimLine < 0 || index <= firstTrimLine) {
+      setTrimStart(line.start);
+      if (trimEnd <= line.end) setTrimEnd(Math.min(songMeta.duration, line.end + 0.1));
+    } else {
+      setTrimEnd(Math.max(line.end, trimStart + 0.1));
+    }
+    if (trimAudioRef.current) {
+      trimAudioRef.current.pause();
+      trimAudioRef.current.currentTime = line.start;
+      setTrimPlaying(false);
+    }
+  };
+
   return (
     <Modal
       open={open}
@@ -261,13 +291,37 @@ export function ImportModal() {
               {songMeta.coverArtUrl ? <img src={songMeta.coverArtUrl} alt="" className="h-14 w-14 rounded-sm object-cover" /> : <div className="flex h-14 w-14 items-center justify-center rounded-sm bg-bg-elevated"><Music className="h-6 w-6 text-text-muted" /></div>}
               <div className="min-w-0 flex-1"><div className="truncate text-sm font-semibold text-text-primary">{songMeta.title || audioFile?.name}</div><div className="truncate text-xs text-text-secondary">{songMeta.artist || "Unknown Artist"}</div><div className="text-[11px] text-text-muted">{formatTrimTime(songMeta.duration)} total</div></div>
             </div>
-            <div className="rounded-sm border border-border bg-bg-base p-3">
-              <div className="mb-3 flex items-center justify-between"><span className="text-xs font-semibold text-text-primary">Selected section</span><span className="font-mono text-[11px] text-text-secondary">{formatTrimTime(trimEnd - trimStart)}</span></div>
-              <div className="grid grid-cols-2 gap-3">
-                <label className="text-[11px] text-text-secondary">Start <input type="range" min={0} max={Math.max(0, trimEnd - 0.1)} step={0.1} value={trimStart} onChange={(e) => setTrimStart(Math.min(Number(e.target.value), trimEnd - 0.1))} className="mt-2 block w-full accent-accent" /><span className="font-mono text-text-primary">{formatTrimTime(trimStart)}</span></label>
-                <label className="text-[11px] text-text-secondary">End <input type="range" min={Math.min(songMeta.duration, trimStart + 0.1)} max={songMeta.duration} step={0.1} value={trimEnd} onChange={(e) => setTrimEnd(Math.max(Number(e.target.value), trimStart + 0.1))} className="mt-2 block w-full accent-accent" /><span className="font-mono text-text-primary">{formatTrimTime(trimEnd)}</span></label>
+            <div className="rounded-xl border border-border bg-bg-base p-3">
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <div><div className="text-sm font-semibold text-text-primary">Choose your section</div><div className="text-xs text-text-muted">Tap a lyric to set the start, then tap a later lyric to set the end.</div></div>
+                <span className="shrink-0 rounded-full bg-bg-elevated px-2.5 py-1 font-mono text-xs text-text-primary">{formatTrimTime(trimEnd - trimStart)}</span>
               </div>
-              <div className="mt-4"><div className="relative h-2 rounded-full bg-bg-elevated"><div className="absolute h-2 rounded-full bg-accent" style={{ left: `${(trimStart / songMeta.duration) * 100}%`, width: `${((trimEnd - trimStart) / songMeta.duration) * 100}%` }} /></div><div className="mt-1 flex justify-between font-mono text-[10px] text-text-muted"><span>00:00</span><span>{formatTrimTime(songMeta.duration)}</span></div></div>
+              {lyricLines.length ? (
+                <div className="max-h-64 space-y-1 overflow-y-auto pr-1">
+                  {lyricLines.map((line, index) => {
+                    const isStart = index === firstTrimLine;
+                    const isEnd = index === lastTrimLine;
+                    const inRange = line.start >= trimStart && line.end <= trimEnd;
+                    return (
+                      <button key={line.id} type="button" onClick={() => chooseTrimLine(index)}
+                        className={`flex w-full items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors ${isStart || isEnd ? 'border-accent bg-accent/15' : inRange ? 'border-border bg-bg-elevated' : 'border-transparent hover:bg-bg-hover'}`}>
+                        <span className="w-12 shrink-0 font-mono text-[11px] text-text-muted">{formatTrimTime(line.start)}</span>
+                        <span className="min-w-0 flex-1 text-sm text-text-primary">{line.text}</span>
+                        {isStart ? <span className="text-[10px] font-bold uppercase text-accent">Start</span> : isEnd ? <span className="text-[10px] font-bold uppercase text-accent">End</span> : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="rounded-lg bg-bg-elevated p-4 text-sm text-text-secondary">
+                  No timestamped lyrics are available yet. Upload an LRC file or retry lyric lookup to select a section by lyric.
+                </div>
+              )}
+              <div className="mt-3 flex items-center justify-between border-t border-border pt-3 text-xs">
+                <span className="text-text-muted">In {formatTrimTime(trimStart)}</span>
+                <span className="text-text-muted">Out {formatTrimTime(trimEnd)}</span>
+                <button type="button" onClick={() => { setTrimStart(0); setTrimEnd(songMeta.duration); }} className="font-medium text-accent">Reset</button>
+              </div>
             </div>
             <div className="flex items-center justify-center gap-3 rounded-sm border border-border bg-bg-base p-3">
               <button type="button" onClick={() => { if (trimAudioRef.current) trimAudioRef.current.currentTime = trimStart; }} className="rounded-sm border border-border bg-bg-elevated p-2 text-text-secondary" aria-label="Return to trim start"><RotateCcw className="h-4 w-4" /></button>
