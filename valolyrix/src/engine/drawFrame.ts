@@ -165,48 +165,44 @@ function drawImageClip(
   const tr = getClipTransformAt(sourceClip, time);
   const transition = getTransitionProgress(sourceClip, time);
   const elapsed = Math.max(0, time - sourceClip.start);
-
+  const p = transition.progress;
+  const entering = 1 - p;
   let alpha = clamp(tr.opacity, 0, 1);
-  let dx = 0;
-  let dy = 0;
-  let scale = tr.scale / 100;
-
-  if (transition.type === 'crossfade') alpha *= transition.progress;
-  if (transition.type === 'slide') dx = (1 - transition.progress) * width * 0.2;
-  if (transition.type === 'zoom') scale *= 0.8 + 0.2 * transition.progress;
-
+  let dx = 0, dy = 0, scale = tr.scale / 100;
+  let rotation = (tr.rotation * Math.PI) / 180;
+  let filter = '';
+  if (transition.type === 'crossfade') alpha *= p;
+  if (transition.type === 'slide') dx += entering * width * 0.2;
+  if (transition.type === 'slide-up') dy += entering * height * 0.22;
+  if (transition.type === 'slide-down') dy -= entering * height * 0.22;
+  if (transition.type === 'push-left') dx += entering * width * 0.35;
+  if (transition.type === 'push-right') dx -= entering * width * 0.35;
+  if (transition.type === 'zoom') scale *= 0.8 + 0.2 * p;
+  if (transition.type === 'rotate') { rotation -= entering * 0.16; scale *= 0.9 + 0.1 * p; }
+  if (transition.type === 'flip') scale *= Math.max(0.035, p);
+  if (transition.type === 'blur') filter = `blur(${entering * 18 * renderScale}px)`;
+  if (transition.type === 'glitch') dx += Math.sin(p * 52) * entering * width * 0.018;
   const motion = sourceClip.motionPreset;
   if (motion && motion !== 'none') {
-    const mRaw = clamp(elapsed / Math.max(0.01, sourceClip.duration), 0, 1);
-    const mp = evaluateEasing(mRaw, sourceClip.motionEasing || 'linear');
+    const mp = evaluateEasing(clamp(elapsed / Math.max(0.01, sourceClip.duration), 0, 1), sourceClip.motionEasing || 'linear');
     if (motion === 'zoom-in') scale *= 1 + 0.18 * mp;
     else if (motion === 'zoom-out') scale *= 1.18 - 0.18 * mp;
     else if (motion === 'pan-left') dx += width * 0.12 * (0.5 - mp);
     else if (motion === 'pan-right') dx += width * 0.12 * (mp - 0.5);
-    else if (motion === 'drift') {
-      dx += Math.sin(mp * Math.PI * 2) * width * 0.025;
-      dy += Math.cos(mp * Math.PI * 2) * height * 0.02;
-    }
+    else if (motion === 'drift') { dx += Math.sin(mp * Math.PI * 2) * width * 0.025; dy += Math.cos(mp * Math.PI * 2) * height * 0.02; }
   }
-
   const fit = sourceClip.fitMode === 'contain' ? Math.min(width / img.width, height / img.height) : Math.max(width / img.width, height / img.height);
-  const drawW = img.width * fit * scale;
-  const drawH = img.height * fit * scale;
-  const x = (tr.x / 100) * width + dx;
-  const y = (tr.y / 100) * height + dy;
-  const rot = (tr.rotation * Math.PI) / 180;
-
+  const drawW = img.width * fit * scale, drawH = img.height * fit * scale;
   ctx.save();
   ctx.globalAlpha = alpha;
-  ctx.translate(x, y);
-  ctx.rotate(rot);
-  if (clip.type === 'media' && sourceClip.blur && sourceClip.blur > 0) {
-    ctx.filter = `blur(${sourceClip.blur * renderScale}px)`;
-  }
-  if (transition.type === 'wipe') {
-    ctx.beginPath();
-    ctx.rect(-drawW / 2, -drawH / 2, drawW * transition.progress, drawH);
-    ctx.clip();
+  ctx.translate((tr.x / 100) * width + dx, (tr.y / 100) * height + dy);
+  ctx.rotate(rotation);
+  if (clip.type === 'media' && sourceClip.blur && sourceClip.blur > 0) filter = `blur(${sourceClip.blur * renderScale}px) ${filter}`.trim();
+  if (filter) ctx.filter = filter;
+  if (transition.type === 'wipe' || transition.type === 'reveal') {
+    ctx.beginPath(); ctx.rect(-drawW / 2, -drawH / 2, drawW * p, drawH); ctx.clip();
+  } else if (transition.type === 'circle') {
+    ctx.beginPath(); ctx.arc(0, 0, Math.max(drawW, drawH) * 0.72 * p, 0, Math.PI * 2); ctx.clip();
   }
   ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
   ctx.filter = 'none';
@@ -241,6 +237,9 @@ function drawTextClip(
   const tr = getClipTransformAt(clip, time);
   const elapsed = Math.max(0, time - clip.start);
   const progress = clamp(elapsed / Math.max(0.001, clip.duration), 0, 1);
+  const intro = clamp(elapsed / Math.max(0.12, clip.transitionIn?.duration || 0.55), 0, 1);
+  const easedIntro = evaluateEasing(intro, 'back-out');
+  const textAnimation = style.animation || 'none';
 
   let text = style.uppercase ? original.toLocaleUpperCase() : original;
   let alpha = clamp(tr.opacity, 0, 1);
@@ -257,15 +256,27 @@ function drawTextClip(
     alpha *= clamp(progress / 0.2, 0, 1);
   }
 
+  let animX = 0, animY = 0, animRotation = 0;
+  if (textAnimation === 'rise') animY = (1 - easedIntro) * height * 0.12;
+  else if (textAnimation === 'drop') animY = -(1 - easedIntro) * height * 0.12;
+  else if (textAnimation === 'slide-left') animX = (1 - easedIntro) * width * 0.18;
+  else if (textAnimation === 'slide-right') animX = -(1 - easedIntro) * width * 0.18;
+  else if (textAnimation === 'blur-in') alpha *= easedIntro;
+  else if (textAnimation === 'scale-in') animScale *= 0.55 + 0.45 * easedIntro;
+  else if (textAnimation === 'rotate-in') { animScale *= 0.75 + 0.25 * easedIntro; animRotation = (1 - easedIntro) * -0.18; }
+  else if (textAnimation === 'bounce-in') animScale *= 0.5 + 0.5 * easedIntro;
+  else if (textAnimation === 'wave') animY = Math.sin(progress * Math.PI * 5) * (1 - easedIntro) * 12 * renderScale;
   const fontSize = Math.max(12, style.size * 2 * renderScale * (tr.scale / 100) * animScale);
-  const x = (tr.x / 100) * width;
-  const y = (tr.y / 100) * height;
-  const rot = (tr.rotation * Math.PI) / 180;
+  const x = (tr.x / 100) * width + animX;
+  const y = (tr.y / 100) * height + animY;
+  const rot = (tr.rotation * Math.PI) / 180 + animRotation;
 
   ctx.save();
   ctx.globalAlpha = alpha;
   ctx.translate(x, y);
   ctx.rotate(rot);
+  if (textAnimation === 'blur-in') ctx.filter = `blur(${(1 - easedIntro) * 14 * renderScale}px)`;
+  if (textAnimation === 'tracking') ctx.letterSpacing = `${(1 - easedIntro) * 0.16}em`;
   ctx.font = `${style.weight} ${fontSize}px "${style.font}", Inter, sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -344,7 +355,15 @@ function drawTextClip(
     ctx.lineWidth = style.outlineWidth * 2 * renderScale;
     ctx.strokeText(text, 0, 0, width * 0.92);
   }
+  if (style.effect === 'chromatic') { ctx.save(); ctx.globalAlpha *= 0.5; ctx.fillStyle = '#ff3158'; ctx.fillText(text, -3 * renderScale, 0, width * 0.92); ctx.fillStyle = '#26d9ff'; ctx.fillText(text, 3 * renderScale, 0, width * 0.92); ctx.restore(); }
+  if (style.effect === 'neon' || style.effect === 'soft-glow') { ctx.shadowColor = style.glowColor || style.highlightColor; ctx.shadowBlur = (style.effect === 'neon' ? 22 : 12) * renderScale; }
+  if (style.effect === 'hard-shadow' || style.effect === 'retro') { ctx.shadowColor = style.effect === 'retro' ? '#ff4da6' : '#000000'; ctx.shadowBlur = 1 * renderScale; ctx.shadowOffsetX = (style.effect === 'retro' ? 4 : 3) * renderScale; ctx.shadowOffsetY = 4 * renderScale; }
+  if (style.effect === 'outline-pop' || style.effect === 'emboss') { ctx.strokeStyle = style.effect === 'emboss' ? 'rgba(255,255,255,.8)' : (style.outlineColor || '#090a0d'); ctx.lineWidth = (style.effect === 'emboss' ? 1.5 : 3) * renderScale; ctx.strokeText(text, 0, 0, width * 0.92); }
+  if (style.effect === 'hollow') { ctx.strokeStyle = style.color; ctx.lineWidth = 2 * renderScale; ctx.strokeText(text, 0, 0, width * 0.92); }
+  if (style.effect === 'metal') { const metal = ctx.createLinearGradient(0, -fontSize / 2, 0, fontSize / 2); metal.addColorStop(0, '#ffffff'); metal.addColorStop(.48, '#7d8793'); metal.addColorStop(.55, '#ffffff'); metal.addColorStop(1, '#59616d'); ctx.fillStyle = metal; }
+  if (style.effect === 'soft-blur') ctx.filter = `blur(${1.2 * renderScale}px)`;
   ctx.fillText(text, 0, 0, width * 0.92);
+  ctx.filter = 'none'; ctx.letterSpacing = '0px';
 
   if (style.highlightMode === 'karaoke') {
     ctx.save();
