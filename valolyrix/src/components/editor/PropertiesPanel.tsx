@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { useProjectStore } from '../../store/useProjectStore';
 import { DEFAULT_TEXT_STYLE, DEFAULT_TRANSFORM, type EditScope, type TextMaterial } from '../../types/project';
-import { GOOGLE_FONTS, getRecentFonts, pushRecentFont, type FontCategory } from '../../constants/fonts';
+import { GOOGLE_FONTS, getRecentFonts, loadGoogleFont, pushRecentFont, type FontCategory } from '../../constants/fonts';
 import { MOTION_PRESETS, TRANSITION_PRESETS } from '../../constants/presets';
 import { NumericControl } from '../ui/NumericControl';
 import { ColorPicker } from '../ui/ColorPicker';
@@ -392,7 +392,7 @@ export function PropertiesPanel() {
 
                 <div className="grid max-h-56 grid-cols-2 gap-1 overflow-y-auto rounded-lg border border-border bg-bg-base p-1">
                   {filteredFonts.map((f) => (
-                    <button key={f.family} type="button" onClick={() => { updateTextStyleScoped(selectedClip.id, { font: f.family }); setRecentFonts(pushRecentFont(f.family)); }} className={`min-w-0 rounded-md border px-2 py-2 text-left transition-colors ${style.font === f.family ? 'border-accent bg-bg-active text-text-primary' : 'border-transparent text-text-secondary hover:border-border hover:bg-bg-hover'}`}>
+                    <button key={f.family} type="button" onMouseEnter={() => loadGoogleFont(f.family)} onFocus={() => loadGoogleFont(f.family)} onClick={() => { loadGoogleFont(f.family); updateTextStyleScoped(selectedClip.id, { font: f.family }); setRecentFonts(pushRecentFont(f.family)); }} className={`min-w-0 rounded-md border px-2 py-2 text-left transition-colors ${style.font === f.family ? 'border-accent bg-bg-active text-text-primary' : 'border-transparent text-text-secondary hover:border-border hover:bg-bg-hover'}`}>
                       <span className="block truncate text-[13px]" style={{ fontFamily: `"${f.family}", sans-serif` }}>Aa {f.family}</span>
                       <span className="text-[9px] text-text-muted">{f.category}</span>
                     </button>
@@ -626,7 +626,7 @@ export function PropertiesPanel() {
               <div className="grid grid-cols-2 gap-1">
                 {([{id:'none',label:'None'},{id:'neon',label:'Neon'},{id:'soft-glow',label:'Soft Glow'},{id:'hard-shadow',label:'Hard Shadow'},{id:'outline-pop',label:'Outline Pop'},{id:'chromatic',label:'Chromatic'},{id:'emboss',label:'Emboss'},{id:'retro',label:'Retro'},{id:'hollow',label:'Hollow'},{id:'metal',label:'Metal'},{id:'soft-blur',label:'Soft Blur'}] as const).map(a => (
                   <button key={a.id} type="button" onClick={() => updateTextStyleScoped(selectedClip.id, { effect: a.id })} className={`rounded-md border px-2 py-2 text-xs transition-colors ${style.effect === a.id ? 'border-accent bg-bg-active text-text-primary' : 'border-border bg-bg-base text-text-secondary hover:border-accent'}`}>
-                    <span className="block text-sm font-bold">Aa</span><span>{a.label}</span>
+                    <span className={`effect-preview effect-${a.id} block text-sm font-bold`}>Aa</span><span>{a.label}</span>
                   </button>
                 ))}
               </div>
@@ -666,7 +666,7 @@ export function PropertiesPanel() {
               <div className="grid grid-cols-2 gap-1">
                 {TRANSITION_PRESETS.map((tr) => (
                   <button key={tr.id} type="button" onClick={() => setClipTransition(selectedClip.id, { type: tr.id })} className={`rounded-md border px-2 py-2 text-[11px] transition-colors ${selectedClip.transitionIn.type === tr.id ? 'border-accent bg-bg-active text-text-primary' : 'border-border bg-bg-base text-text-secondary hover:border-accent'}`}>
-                    {tr.label}
+                    <span className={`transition-preview transition-${tr.id} mr-1 inline-block`}>▰</span>{tr.label}
                   </button>
                 ))}
               </div>
