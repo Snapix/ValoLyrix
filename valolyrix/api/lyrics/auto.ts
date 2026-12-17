@@ -86,7 +86,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (!title) return res.status(400).json({ error: 'A song title is needed. Add the title in song details and retry.' });
 
   const errors: string[] = [];
-  // 1. LRCLIB: best source for synced LRC and plain lyrics.
+  // 1. Apple Music catalogue lookup -> Zarz word-level timed lyrics.
+  try {
+    const term = encodeURIComponent(`${artist} ${title}`.trim());
+    const lookup = await fetchJson(`https://itunes.apple.com/search?term=${term}&entity=song&limit=5`);
+    const rows = Array.isArray(lookup?.results) ? lookup.results : [];
+    const norm = (v: string) => v.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    const match = rows.find((row: any) => norm(row.trackName || '') === norm(title) && norm(row.artistName || '').includes(norm(artist))) || rows[0];
+    if (match?.trackId) {
+      const zarz = await fetchJson(`https://api.zarz.moe/apple-music/lyrics?id=${match.trackId}&variant=auto&format=json`);
+      const ttml = zarz?.ttmlContent || zarz?.ttml || zarz?.data?.ttmlContent;
+      const words = ttml ? parseTtml(String(ttml)) : [];
+      if (words.length) return res.status(200).json({ source: 'Apple Music / Zarz', words, timing: 'word', matchedTitle: match.trackName, matchedArtist: match.artistName });
+    }
+    errors.push('Apple Music: no timed match');
+  } catch { errors.push('Apple Music: unavailable'); }
+
+
+  // 2. LRCLIB fallback: synced LRC and plain lyrics.
   try {
     const params = new URLSearchParams({ track_name: title, artist_name: artist });
     if (duration > 0) params.set('duration', String(Math.round(duration)));
@@ -102,22 +119,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
     errors.push('LRCLIB: no match');
   } catch { errors.push('LRCLIB: unavailable'); }
-
-  // 2. Apple Music catalogue lookup -> Zarz word-level timed lyrics.
-  try {
-    const term = encodeURIComponent(`${artist} ${title}`.trim());
-    const lookup = await fetchJson(`https://itunes.apple.com/search?term=${term}&entity=song&limit=5`);
-    const rows = Array.isArray(lookup?.results) ? lookup.results : [];
-    const norm = (v: string) => v.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-    const match = rows.find((row: any) => norm(row.trackName || '') === norm(title) && norm(row.artistName || '').includes(norm(artist))) || rows[0];
-    if (match?.trackId) {
-      const zarz = await fetchJson(`https://api.zarz.moe/apple-music/lyrics?id=${match.trackId}&variant=auto&format=json`);
-      const ttml = zarz?.ttmlContent || zarz?.ttml || zarz?.data?.ttmlContent;
-      const words = ttml ? parseTtml(String(ttml)) : [];
-      if (words.length) return res.status(200).json({ source: 'Apple Music / Zarz', words, timing: 'word', matchedTitle: match.trackName, matchedArtist: match.artistName });
-    }
-    errors.push('Apple Music: no timed match');
-  } catch { errors.push('Apple Music: unavailable'); }
 
   // 3. YouTube Music search + timed lyrics.
   try {
