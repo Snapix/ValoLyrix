@@ -665,7 +665,7 @@ export function PropertiesPanel() {
               <span className="text-xs font-medium text-text-secondary">Text Transition In</span>
               <div className="grid grid-cols-2 gap-1">
                 {TRANSITION_PRESETS.map((tr) => (
-                  <button key={tr.id} type="button" onClick={() => setClipTransition(selectedClip.id, { type: tr.id })} className={`rounded-md border px-2 py-2 text-[11px] transition-colors ${selectedClip.transitionIn.type === tr.id ? 'border-accent bg-bg-active text-text-primary' : 'border-border bg-bg-base text-text-secondary hover:border-accent'}`}>
+                  <button key={tr.id} type="button" onClick={() => setClipTransition(selectedClip.id, { type: tr.id })} className={`transition-preview-btn rounded-md border px-2 py-2 text-[11px] transition-colors ${selectedClip.transitionIn.type === tr.id ? 'border-accent bg-bg-active text-text-primary' : 'border-border bg-bg-base text-text-secondary hover:border-accent'}`}>
                     <span className={`transition-preview transition-${tr.id} mr-1 inline-block`}>▰</span>{tr.label}
                   </button>
                 ))}
@@ -709,7 +709,7 @@ export function PropertiesPanel() {
                       key={tr.id}
                       type="button"
                       onClick={() => setClipTransition(selectedClip.id, { type: tr.id })}
-                      className={`rounded-md border px-1 py-2 text-[11px] transition-colors ${
+                      className={`transition-preview-btn rounded-md border px-1 py-2 text-[11px] transition-colors ${
                         selectedClip.transitionIn.type === tr.id
                           ? 'border-accent bg-bg-active text-text-primary'
                           : 'border-border bg-bg-base text-text-secondary'
