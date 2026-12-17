@@ -56,6 +56,16 @@ export const TRANSITION_PRESETS: { id: TransitionType; label: string }[] = [
   { id: 'slide', label: 'Slide' },
   { id: 'zoom', label: 'Zoom' },
   { id: 'wipe', label: 'Wipe' },
+  { id: 'slide-up', label: 'Slide Up' },
+  { id: 'slide-down', label: 'Slide Down' },
+  { id: 'push-left', label: 'Push Left' },
+  { id: 'push-right', label: 'Push Right' },
+  { id: 'reveal', label: 'Reveal' },
+  { id: 'circle', label: 'Circle' },
+  { id: 'blur', label: 'Blur' },
+  { id: 'rotate', label: 'Rotate' },
+  { id: 'flip', label: 'Flip' },
+  { id: 'glitch', label: 'Glitch' },
 ];
 
 export const LAYOUT_PRESETS: { id: LayoutPreset; label: string; description: string }[] = [
