@@ -660,6 +660,25 @@ export function PropertiesPanel() {
             </>
           )}
 
+          {isText && (
+            <div className="flex flex-col gap-1.5">
+              <span className="text-xs font-medium text-text-secondary">Text Transition In</span>
+              <div className="grid grid-cols-2 gap-1">
+                {TRANSITION_PRESETS.map((tr) => (
+                  <button key={tr.id} type="button" onClick={() => setClipTransition(selectedClip.id, { type: tr.id })} className={`rounded-md border px-2 py-2 text-[11px] transition-colors ${selectedClip.transitionIn.type === tr.id ? 'border-accent bg-bg-active text-text-primary' : 'border-border bg-bg-base text-text-secondary hover:border-accent'}`}>
+                    {tr.label}
+                  </button>
+                ))}
+              </div>
+              {selectedClip.transitionIn.type !== 'cut' && (
+                <>
+                  <NumericControl label="Transition Duration" value={selectedClip.transitionIn.duration} min={0.1} max={2} step={0.05} defaultValue={0.4} unit="s" onChange={(duration) => setClipTransition(selectedClip.id, { duration })} />
+                  <EasingPicker label="Transition Easing" value={selectedClip.transitionIn.easing} cubicBezier={selectedClip.transitionIn.cubicBezier} onChange={(easing, cubicBezier) => setClipTransition(selectedClip.id, { easing, cubicBezier })} />
+                </>
+              )}
+            </div>
+          )}
+
           {isMedia && (
             <>
               <div className="flex flex-col gap-1.5">
