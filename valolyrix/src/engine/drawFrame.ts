@@ -367,7 +367,7 @@ export interface DrawFrameOptions {
   showSafeGuides?: boolean;
 }
 
-export function drawFrame(
+function drawFrameSharp(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
   project: Project,
   time: number,
@@ -478,4 +478,54 @@ export function drawFrame(
     ctx.strokeRect(mx, mt, width - mx * 2, height - mt - mb);
     ctx.restore();
   }
+}
+
+
+/**
+ * Render a global temporal motion-blur pass. Multiple nearby project times are
+ * composited into one frame, so camera moves, Vzoom, moving photos and lyrics
+ * all receive the same shutter treatment in preview and export.
+ */
+export function drawFrame(
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  project: Project,
+  time: number,
+  options: DrawFrameOptions = {}
+): void {
+  const amount = clamp(project.motionBlur ?? 0, 0, 100);
+  if (amount < 1) {
+    drawFrameSharp(ctx, project, time, options);
+    return;
+  }
+
+  const width = options.width ?? ctx.canvas.width;
+  const height = options.height ?? ctx.canvas.height;
+  const scratch = typeof OffscreenCanvas !== 'undefined'
+    ? new OffscreenCanvas(width, height)
+    : Object.assign(document.createElement('canvas'), { width, height });
+  const sampleCtx = scratch.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
+  if (!sampleCtx) {
+    drawFrameSharp(ctx, project, time, options);
+    return;
+  }
+
+  // A short, centered shutter window (up to ~120 ms). The five weighted
+  // samples keep the image crisp while producing visible directional trails.
+  const shutterSeconds = 0.12 * (amount / 100);
+  const offsets = [-0.5, -0.25, 0, 0.25, 0.5];
+  const weights = [1, 2, 3, 2, 1];
+  const totalWeight = weights.reduce((sum, value) => sum + value, 0);
+
+  ctx.save();
+  ctx.clearRect(0, 0, width, height);
+  ctx.fillStyle = '#090a0d';
+  ctx.fillRect(0, 0, width, height);
+  for (let i = 0; i < offsets.length; i++) {
+    const sampleTime = clamp(time + offsets[i] * shutterSeconds, 0, Math.max(0, project.duration));
+    drawFrameSharp(sampleCtx, project, sampleTime, { ...options, width, height });
+    ctx.globalAlpha = weights[i] / totalWeight;
+    ctx.drawImage(scratch as CanvasImageSource, 0, 0, width, height);
+  }
+  ctx.globalAlpha = 1;
+  ctx.restore();
 }
