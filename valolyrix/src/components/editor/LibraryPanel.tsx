@@ -51,6 +51,7 @@ export function LibraryPanel() {
   const removeStylePreset = useProjectStore((s) => s.removeStylePreset);
 
   const [confirmAllVzoom, setConfirmAllVzoom] = useState(false);
+  const categoryHelp: Record<string, string> = { audio: 'Step 1 · Import your song and synced lyrics.', media: 'Step 2 · Add photos to build the visual background.', text: 'Step 3 · Style your lyrics, then select a word to fine-tune it.', camera: 'Create camera moves and automatic lyric zooms.', motion: 'Select a photo clip first, then choose how it moves.', transitions: 'Select a photo or lyric clip to choose how it enters.', effects: 'Select a lyric clip to apply a text look.' };
 
   const selectedClip = project.tracks.flatMap((t) => t.clips).find((c) => c.id === selectedClipId) || null;
   const mediaClips = project.tracks.find((t) => t.type === 'media')?.clips || [];
@@ -60,9 +61,7 @@ export function LibraryPanel() {
   return (
     <div className="flex h-full min-h-0 flex-col bg-bg-surface">
       <div className="flex shrink-0 items-center justify-between border-b border-border px-3 py-2.5">
-        <span className="text-xs font-semibold uppercase tracking-wider text-text-secondary">
-          {activeCategory}
-        </span>
+        <div className="min-w-0"><div className="text-sm font-semibold capitalize text-text-primary">{activeCategory === 'text' ? 'Lyrics & Text' : activeCategory}</div><div className="text-[11px] text-text-muted">{categoryHelp[activeCategory] || 'Choose a tool to continue editing.'}</div></div>
         <button
           type="button"
           onClick={() => setShowSafeGuides(!showSafeGuides)}
@@ -74,7 +73,7 @@ export function LibraryPanel() {
         </button>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-3">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
         {activeCategory === 'audio' && (
           <div className="flex flex-col gap-3">
             {project.song ? (
@@ -504,60 +503,48 @@ export function LibraryPanel() {
 
         {activeCategory === 'transitions' && (
           <div className="flex flex-col gap-3">
-            {selectedClip && selectedClip.type === 'media' ? (
+            {selectedClip && (selectedClip.type === 'media' || selectedClip.type === 'text') ? (
               <>
-                <span className="text-xs font-medium text-text-secondary">
-                  Transition In ({selectedClip.name})
-                </span>
-                <div className="grid grid-cols-3 gap-1.5">
+                <div><div className="text-sm font-semibold text-text-primary">Entrance transition</div><div className="text-xs text-text-muted">Applied to {selectedClip.name}. Tap a style to apply it.</div></div>
+                <div className="grid grid-cols-2 gap-2">
                   {TRANSITION_PRESETS.map((tr) => (
-                    <button
-                      key={tr.id}
-                      type="button"
-                      onClick={() => setClipTransition(selectedClip.id, { type: tr.id })}
-                      className={`rounded-sm border py-2 text-xs font-medium ${
-                        selectedClip.transitionIn.type === tr.id
-                          ? 'border-accent bg-bg-active text-text-primary'
-                          : 'border-border bg-bg-base text-text-secondary hover:bg-bg-hover'
-                      }`}
-                    >
-                      {tr.label}
+                    <button key={tr.id} type="button" onClick={() => setClipTransition(selectedClip.id, { type: tr.id })} className={`transition-preview-btn min-h-[58px] rounded-lg border px-3 py-2 text-left text-sm font-medium ${selectedClip.transitionIn.type === tr.id ? 'border-accent bg-bg-active text-text-primary' : 'border-border bg-bg-base text-text-secondary hover:bg-bg-hover'}`}>
+                      <span className={`transition-preview transition-${tr.id} mb-1 block`}> </span>{tr.label}
                     </button>
                   ))}
                 </div>
                 {selectedClip.transitionIn.type !== 'cut' && (
                   <>
-                    <NumericControl
-                      label="Duration"
-                      value={selectedClip.transitionIn.duration}
-                      min={0.1}
-                      max={2.0}
-                      step={0.05}
-                      defaultValue={0.4}
-                      unit="s"
-                      onChange={(duration) => setClipTransition(selectedClip.id, { duration })}
-                    />
-                    <EasingPicker
-                      value={selectedClip.transitionIn.easing}
-                      cubicBezier={selectedClip.transitionIn.cubicBezier}
-                      onChange={(easing, cubicBezier) => setClipTransition(selectedClip.id, { easing, cubicBezier })}
-                    />
+                    <NumericControl label="Duration" value={selectedClip.transitionIn.duration} min={0.1} max={2} step={0.05} defaultValue={0.4} unit="s" onChange={(duration) => setClipTransition(selectedClip.id, { duration })} />
+                    <EasingPicker value={selectedClip.transitionIn.easing} cubicBezier={selectedClip.transitionIn.cubicBezier} onChange={(easing, cubicBezier) => setClipTransition(selectedClip.id, { easing, cubicBezier })} />
                   </>
                 )}
               </>
             ) : (
-              <EmptyState
-                icon={<Type className="h-6 w-6" />}
-                title="Select a Photo Clip"
-                description="Choose a photo on the timeline to set its entrance transition."
-              />
+              <EmptyState icon={<Type className="h-6 w-6" />} title="Select a Photo or Lyric Clip" description="Tap a photo or lyric on the timeline first. Then choose an entrance transition here." />
             )}
           </div>
         )}
 
         {activeCategory === 'effects' && (
           <div className="flex flex-col gap-3">
-            <LayersPanel />
+            {selectedClip?.type === 'text' ? (
+              <>
+                <div><div className="text-sm font-semibold text-text-primary">Text effects</div><div className="text-xs text-text-muted">Tap a look to apply it to the selected lyrics.</div></div>
+                <div className="grid grid-cols-2 gap-2">
+                  {([{id:'none',label:'None'},{id:'neon',label:'Neon'},{id:'soft-glow',label:'Soft Glow'},{id:'hard-shadow',label:'Hard Shadow'},{id:'outline-pop',label:'Outline Pop'},{id:'chromatic',label:'Chromatic'},{id:'emboss',label:'Emboss'},{id:'retro',label:'Retro'},{id:'hollow',label:'Hollow'},{id:'metal',label:'Metal'},{id:'soft-blur',label:'Soft Blur'}] as const).map(effect => (
+                    <button key={effect.id} type="button" onClick={() => updateTextStyleScoped(selectedClip.id, { effect: effect.id })} className={`min-h-[66px] rounded-lg border px-3 py-2 text-left text-sm ${selectedClip.style?.effect === effect.id ? 'border-accent bg-bg-active text-text-primary' : 'border-border bg-bg-base text-text-secondary hover:bg-bg-hover'}`}>
+                      <span className={`effect-preview effect-${effect.id} mb-1 block text-lg font-bold`}>Aa</span>{effect.label}
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <>
+                <EmptyState icon={<Sparkles className="h-6 w-6" />} title="Select a lyric clip" description="Choose a lyric word on the timeline to apply text effects. For photos, use the Motion and Transitions tools." />
+                <LayersPanel />
+              </>
+            )}
           </div>
         )}
       </div>
