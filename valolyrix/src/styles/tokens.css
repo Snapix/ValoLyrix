@@ -132,3 +132,15 @@ input[type='range'].vl-slider::-moz-range-thumb {
 @keyframes vl-transition-blur { 50% { filter:blur(2px); } }
 @keyframes vl-transition-rotate { 50% { transform:rotate(-25deg); } }
 @keyframes vl-transition-glitch { 35% { transform:translateX(-3px); } 65% { transform:translateX(3px); } }
+
+
+/* Larger, clearer controls on touch devices. */
+@media (pointer: coarse) {
+  button, [role="button"], select, input:not([type="checkbox"]):not([type="range"]) { min-height: 42px; }
+  .motion-preview-btn, .transition-preview-btn { min-height: 58px; }
+  .touch-target { min-height: 48px; min-width: 48px; }
+}
+@media (max-width: 767px) {
+  .motion-preview-btn, .transition-preview-btn { border-radius: 10px; }
+  .motion-preview { font-size: 18px; }
+}
