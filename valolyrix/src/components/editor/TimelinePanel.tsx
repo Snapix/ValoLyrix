@@ -326,7 +326,7 @@ export function TimelinePanel({ isMobile = false }: TimelinePanelProps) {
           {!clip.locked && width > 18 && (
             <div
               onPointerDown={(e) => startClipDrag(e, clip, 'trim-left')}
-              className="absolute left-0 top-0 bottom-0 z-20 w-3 cursor-ew-resize touch-none bg-transparent hover:bg-accent/70"
+              className="timeline-trim-handle absolute left-0 top-0 bottom-0 z-20 w-3 cursor-ew-resize touch-none bg-transparent hover:bg-accent/70"
             />
           )}
 
@@ -370,7 +370,7 @@ export function TimelinePanel({ isMobile = false }: TimelinePanelProps) {
           {!clip.locked && width > 18 && (
             <div
               onPointerDown={(e) => startClipDrag(e, clip, 'trim-right')}
-              className="absolute right-0 top-0 bottom-0 z-20 w-3 cursor-ew-resize touch-none bg-transparent hover:bg-accent/70"
+              className="timeline-trim-handle absolute right-0 top-0 bottom-0 z-20 w-3 cursor-ew-resize touch-none bg-transparent hover:bg-accent/70"
             />
           )}
         </div>
@@ -396,14 +396,14 @@ export function TimelinePanel({ isMobile = false }: TimelinePanelProps) {
       className="flex h-full min-h-0 flex-col border-t border-border bg-bg-surface"
     >
       {/* Timeline Action & Zoom Bar */}
-      <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border px-2.5">
+      <div className="timeline-action-bar flex min-h-10 shrink-0 items-center justify-between gap-2 border-b border-border px-2.5">
         <div className="flex items-center gap-1">
           <button
             type="button"
             onClick={() => selectedClip && splitClipAtPlayhead(selectedClip.id, playbackClock.getTime())}
             disabled={!selectedClip || selectedClip.type === 'camera'}
             title="Split at playhead (S)"
-            className="inline-flex h-7 items-center gap-1 rounded-sm border border-border bg-bg-elevated px-2 text-[11px] text-text-primary hover:bg-bg-hover disabled:opacity-35"
+            className="touch-target inline-flex min-h-9 items-center gap-1 rounded-md border border-border bg-bg-elevated px-2.5 text-xs text-text-primary hover:bg-bg-hover disabled:opacity-35"
           >
             <Scissors className="h-3 w-3" />
             <span className="hidden sm:inline">Split</span>
@@ -414,7 +414,7 @@ export function TimelinePanel({ isMobile = false }: TimelinePanelProps) {
             onClick={() => selectedClip && deleteClip(selectedClip.id, false)}
             disabled={!selectedClip || selectedClip.type === 'camera'}
             title="Delete clip (Delete)"
-            className="inline-flex h-7 items-center gap-1 rounded-sm border border-border bg-bg-elevated px-2 text-[11px] text-text-primary hover:bg-bg-hover hover:text-danger disabled:opacity-35"
+            className="touch-target inline-flex min-h-9 items-center gap-1 rounded-md border border-border bg-bg-elevated px-2.5 text-xs text-text-primary hover:bg-bg-hover hover:text-danger disabled:opacity-35"
           >
             <Trash2 className="h-3 w-3" />
             <span className="hidden sm:inline">Delete</span>
@@ -466,7 +466,7 @@ export function TimelinePanel({ isMobile = false }: TimelinePanelProps) {
             type="button"
             onClick={() => setSnapEnabled(!snapEnabled)}
             title="Toggle timeline snapping"
-            className={`flex h-7 w-7 items-center justify-center rounded-sm border ${
+            className={`touch-target flex h-10 w-10 items-center justify-center rounded-md border ${
               snapEnabled ? 'border-accent bg-bg-active text-accent' : 'border-border bg-bg-elevated text-text-muted'
             }`}
           >
@@ -477,7 +477,7 @@ export function TimelinePanel({ isMobile = false }: TimelinePanelProps) {
             type="button"
             onClick={() => zoomCenteredOnPlayhead(pps * 0.75)}
             title="Zoom out"
-            className="flex h-7 w-7 items-center justify-center rounded-sm border border-border bg-bg-elevated text-text-secondary hover:text-text-primary"
+            className="touch-target flex h-10 w-10 items-center justify-center rounded-md border border-border bg-bg-elevated text-text-secondary hover:text-text-primary"
           >
             <ZoomOut className="h-3.5 w-3.5" />
           </button>
