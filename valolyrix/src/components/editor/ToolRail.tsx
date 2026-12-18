@@ -46,7 +46,7 @@ export function ToolRail({ orientation, onSelectCategory }: ToolRailProps) {
     return (
       <nav
         aria-label="Editor tools"
-        className="flex shrink-0 items-center gap-1 overflow-x-auto border-t border-border bg-bg-surface px-2 py-1.5"
+        className="flex shrink-0 items-stretch gap-1.5 overflow-x-auto border-t border-border bg-bg-surface px-2 py-2 [scrollbar-width:none]"
         style={{ paddingBottom: 'max(6px, var(--sab))' }}
       >
         {MENU_ITEMS.map((item) => {
@@ -56,14 +56,14 @@ export function ToolRail({ orientation, onSelectCategory }: ToolRailProps) {
               key={item.id}
               type="button"
               onClick={() => handleSelect(item.id)}
-              className={`touch-target flex shrink-0 flex-col items-center justify-center gap-0.5 rounded-sm px-2.5 py-1 text-[10px] font-medium ${
+              className={`touch-target flex min-h-[62px] min-w-[70px] shrink-0 flex-col items-center justify-center gap-1 rounded-lg px-2.5 py-2 text-[11px] font-semibold ${
                 active
                   ? 'border border-accent bg-bg-active text-text-primary'
                   : 'border border-transparent text-text-secondary hover:bg-bg-hover hover:text-text-primary'
               }`}
             >
               {item.icon}
-              <span>{item.label}</span>
+              <span className="whitespace-nowrap">{item.label}</span>
             </button>
           );
         })}
