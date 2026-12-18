@@ -4,7 +4,7 @@ import { useProjectStore } from '../../store/useProjectStore';
 import { playbackClock } from '../../engine/playbackClock';
 import { ErrorBoundary } from '../ui/ErrorBoundary';
 import { TopBar } from './TopBar';
-import { ToolRail } from './ToolRail';
+import { ToolRail, MENU_ITEMS } from './ToolRail';
 import { LibraryPanel } from './LibraryPanel';
 import { PreviewPanel } from './PreviewPanel';
 import { PropertiesPanel } from './PropertiesPanel';
@@ -16,6 +16,7 @@ import { RefineCutoutModal } from './RefineCutoutModal';
 export function EditorShell() {
   const hydrate = useProjectStore((s) => s.hydrate);
   const selectedClipId = useProjectStore((s) => s.selectedClipId);
+  const activeCategory = useProjectStore((s) => s.activeCategory);
   const toastMessage = useProjectStore((s) => s.toastMessage);
   const setToast = useProjectStore((s) => s.setToast);
   const undo = useProjectStore((s) => s.undo);
@@ -181,19 +182,21 @@ export function EditorShell() {
 
           {/* Solid Half-Height Mobile Bottom Sheet */}
           {mobileSheet !== 'none' && (
-            <div className="absolute inset-x-0 bottom-0 z-40 flex h-[52dvh] flex-col border-t border-border-strong bg-bg-surface">
-              <div className="flex shrink-0 items-center justify-between border-b border-border px-3 py-2">
-                <div className="h-1 w-10 rounded-sm bg-border-strong" />
+            <>
+            <button type="button" aria-label="Close editor panel" onClick={() => setMobileSheet('none')} className="absolute inset-0 z-30 bg-black/55" />
+            <div className="absolute inset-x-0 bottom-0 z-40 flex max-h-[68dvh] min-h-[56dvh] flex-col rounded-t-xl border-t border-border-strong bg-bg-surface shadow-2xl" style={{ paddingBottom: 'var(--sab)' }}>
+              <div className="flex shrink-0 items-center justify-between border-b border-border px-4 py-3">
+                <div className="min-w-0"><div className="text-sm font-semibold capitalize text-text-primary">{mobileSheet === 'tool' ? MENU_ITEMS.find((item) => item.id === activeCategory)?.label || 'Tools' : 'Clip Properties'}</div><div className="text-[11px] text-text-muted">{mobileSheet === 'tool' ? 'Choose an action. Changes apply to the selected clip.' : 'Adjust the selected clip, then tap Done.'}</div></div>
                 <button
                   type="button"
                   onClick={() => setMobileSheet('none')}
-                  className="inline-flex items-center gap-1 rounded-sm bg-accent px-3 py-1 text-xs font-semibold text-accent-contrast"
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-contrast"
                 >
                   <Check className="h-3.5 w-3.5" />
                   Done
                 </button>
               </div>
-              <div className="min-h-0 flex-1 overflow-hidden">
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
                 {mobileSheet === 'tool' ? (
                   <ErrorBoundary panelName="Tool Drawer">
                     <LibraryPanel />
@@ -205,6 +208,7 @@ export function EditorShell() {
                 )}
               </div>
             </div>
+            </>
           )}
         </main>
       ) : (
