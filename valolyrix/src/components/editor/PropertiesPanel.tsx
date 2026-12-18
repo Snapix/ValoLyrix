@@ -33,12 +33,12 @@ function CollapsibleSection({ title, defaultOpen = false, children }: Collapsibl
       <button
         type="button"
         onClick={() => setOpen(!open)}
-        className="sticky top-0 z-10 flex w-full items-center justify-between bg-bg-surface px-3 py-2 text-left text-sm font-semibold normal-case tracking-normal text-text-primary hover:bg-bg-hover hover:text-text-primary"
+        className="sticky top-0 z-10 flex min-h-12 w-full items-center justify-between bg-bg-surface px-4 py-3 text-left text-sm font-semibold normal-case tracking-normal text-text-primary hover:bg-bg-hover hover:text-text-primary"
       >
         <span>{title}</span>
         {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
       </button>
-      {open && <div className="flex flex-col gap-3 px-4 pb-4 pt-2">{children}</div>}
+      {open && <div className="flex flex-col gap-4 px-4 pb-5 pt-3">{children}</div>}
     </div>
   );
 }
@@ -108,9 +108,9 @@ export function PropertiesPanel() {
     null;
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-bg-surface text-[13px]">
+    <div className="flex h-full min-h-0 flex-col bg-bg-surface text-sm">
       {/* Selected-State Clarity Header */}
-      <div className="flex shrink-0 flex-col gap-2 border-b border-border px-3 py-2.5">
+      <div className="flex shrink-0 flex-col gap-3 border-b border-border px-4 py-3">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="text-[10px] font-semibold uppercase tracking-wider text-accent">
@@ -155,7 +155,7 @@ export function PropertiesPanel() {
       </div>
 
       {/* Scrollable Sections in Locked Order: 1. Transform, 2. Style, 3. Animation, 4. Keyframes */}
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {/* 1. TRANSFORM */}
         <CollapsibleSection title="Transform" defaultOpen>
           {isCamera && camValues ? (
@@ -352,7 +352,7 @@ export function PropertiesPanel() {
                   value={fontSearch}
                   onChange={(e) => setFontSearch(e.target.value)}
                   placeholder="Search fonts..."
-                  className="rounded-sm border border-border bg-bg-base px-2 py-1 text-xs text-text-primary outline-none focus:border-accent"
+                  className="min-h-11 rounded-md border border-border bg-bg-base px-3 py-2 text-sm text-text-primary outline-none focus:border-accent"
                 />
                 <div className="flex flex-wrap gap-1">
                   {(['All', 'Sans', 'Display', 'Serif', 'Script', 'Mono'] as const).map((cat) => (
@@ -360,7 +360,7 @@ export function PropertiesPanel() {
                       key={cat}
                       type="button"
                       onClick={() => setFontCategory(cat)}
-                      className={`rounded-sm border px-1.5 py-0.5 text-[10px] ${
+                      className={`min-h-9 rounded-md border px-3 py-1.5 text-xs ${
                         fontCategory === cat
                           ? 'border-accent bg-bg-active text-text-primary'
                           : 'border-border bg-bg-base text-text-muted'
@@ -390,14 +390,14 @@ export function PropertiesPanel() {
                   </div>
                 )}
 
-                <div className="grid max-h-56 grid-cols-2 gap-1 overflow-y-auto rounded-lg border border-border bg-bg-base p-1">
+                <div className="grid max-h-64 grid-cols-2 gap-1.5 overflow-y-auto rounded-lg border border-border bg-bg-base p-1.5">
                   {filteredFonts.map((f) => (
-                    <button key={f.family} type="button" onMouseEnter={() => loadGoogleFont(f.family)} onFocus={() => loadGoogleFont(f.family)} onClick={() => { loadGoogleFont(f.family); updateTextStyleScoped(selectedClip.id, { font: f.family }); setRecentFonts(pushRecentFont(f.family)); }} className={`min-w-0 rounded-md border px-2 py-2 text-left transition-colors ${style.font === f.family ? 'border-accent bg-bg-active text-text-primary' : 'border-transparent text-text-secondary hover:border-border hover:bg-bg-hover'}`}>
+                    <button key={f.family} type="button" onMouseEnter={() => loadGoogleFont(f.family)} onFocus={() => loadGoogleFont(f.family)} onClick={() => { loadGoogleFont(f.family); updateTextStyleScoped(selectedClip.id, { font: f.family }); setRecentFonts(pushRecentFont(f.family)); }} className={`min-w-0 min-h-[58px] rounded-md border px-2 py-2.5 text-left transition-colors ${style.font === f.family ? 'border-accent bg-bg-active text-text-primary' : 'border-transparent text-text-secondary hover:border-border hover:bg-bg-hover'}`}>
                       <span className="block truncate text-[13px]" style={{ fontFamily: `"${f.family}", sans-serif` }}>Aa {f.family}</span>
                       <span className="text-[9px] text-text-muted">{f.category}</span>
                     </button>
                   ))}
-                </div>       </select>
+                </div>
               </div>
 
               <NumericControl
@@ -615,7 +615,7 @@ export function PropertiesPanel() {
               <span className="text-xs font-medium text-text-secondary">Text Entrance · 10 animations</span>
               <div className="grid grid-cols-2 gap-1">
                 {([{id:'none',label:'None'},{id:'rise',label:'Rise'},{id:'drop',label:'Drop'},{id:'slide-left',label:'Slide Left'},{id:'slide-right',label:'Slide Right'},{id:'blur-in',label:'Blur In'},{id:'scale-in',label:'Scale In'},{id:'rotate-in',label:'Rotate In'},{id:'bounce-in',label:'Bounce In'},{id:'tracking',label:'Tracking'},{id:'wave',label:'Wave'}] as const).map(a => (
-                  <button key={a.id} type="button" onClick={() => updateTextStyleScoped(selectedClip.id, { animation: a.id })} className={`motion-preview-btn rounded-md border px-2 py-2 text-xs transition-colors ${style.animation === a.id ? 'border-accent bg-bg-active text-text-primary' : 'border-border bg-bg-base text-text-secondary hover:border-accent'}`}>
+                  <button key={a.id} type="button" onClick={() => updateTextStyleScoped(selectedClip.id, { animation: a.id })} className={`motion-preview-btn min-h-[66px] rounded-lg border px-2 py-2.5 text-xs transition-colors ${style.animation === a.id ? 'border-accent bg-bg-active text-text-primary' : 'border-border bg-bg-base text-text-secondary hover:border-accent'}`}>
                     <span className={`motion-preview preview-${a.id} block text-sm font-bold`}>Aa</span><span>{a.label}</span>
                   </button>
                 ))}
@@ -625,7 +625,7 @@ export function PropertiesPanel() {
               <span className="text-xs font-medium text-text-secondary">Text Effects · 10 looks</span>
               <div className="grid grid-cols-2 gap-1">
                 {([{id:'none',label:'None'},{id:'neon',label:'Neon'},{id:'soft-glow',label:'Soft Glow'},{id:'hard-shadow',label:'Hard Shadow'},{id:'outline-pop',label:'Outline Pop'},{id:'chromatic',label:'Chromatic'},{id:'emboss',label:'Emboss'},{id:'retro',label:'Retro'},{id:'hollow',label:'Hollow'},{id:'metal',label:'Metal'},{id:'soft-blur',label:'Soft Blur'}] as const).map(a => (
-                  <button key={a.id} type="button" onClick={() => updateTextStyleScoped(selectedClip.id, { effect: a.id })} className={`rounded-md border px-2 py-2 text-xs transition-colors ${style.effect === a.id ? 'border-accent bg-bg-active text-text-primary' : 'border-border bg-bg-base text-text-secondary hover:border-accent'}`}>
+                  <button key={a.id} type="button" onClick={() => updateTextStyleScoped(selectedClip.id, { effect: a.id })} className={`min-h-[62px] rounded-lg border px-2 py-2.5 text-xs transition-colors ${style.effect === a.id ? 'border-accent bg-bg-active text-text-primary' : 'border-border bg-bg-base text-text-secondary hover:border-accent'}`}>
                     <span className={`effect-preview effect-${a.id} block text-sm font-bold`}>Aa</span><span>{a.label}</span>
                   </button>
                 ))}
@@ -665,7 +665,7 @@ export function PropertiesPanel() {
               <span className="text-xs font-medium text-text-secondary">Text Transition In</span>
               <div className="grid grid-cols-2 gap-1">
                 {TRANSITION_PRESETS.map((tr) => (
-                  <button key={tr.id} type="button" onClick={() => setClipTransition(selectedClip.id, { type: tr.id })} className={`transition-preview-btn rounded-md border px-2 py-2 text-[11px] transition-colors ${selectedClip.transitionIn.type === tr.id ? 'border-accent bg-bg-active text-text-primary' : 'border-border bg-bg-base text-text-secondary hover:border-accent'}`}>
+                  <button key={tr.id} type="button" onClick={() => setClipTransition(selectedClip.id, { type: tr.id })} className={`transition-preview-btn min-h-11 rounded-lg border px-2 py-2.5 text-xs transition-colors ${selectedClip.transitionIn.type === tr.id ? 'border-accent bg-bg-active text-text-primary' : 'border-border bg-bg-base text-text-secondary hover:border-accent'}`}>
                     <span className={`transition-preview transition-${tr.id} mr-1 inline-block`}>▰</span>{tr.label}
                   </button>
                 ))}
@@ -709,7 +709,7 @@ export function PropertiesPanel() {
                       key={tr.id}
                       type="button"
                       onClick={() => setClipTransition(selectedClip.id, { type: tr.id })}
-                      className={`transition-preview-btn rounded-md border px-1 py-2 text-[11px] transition-colors ${
+                      className={`transition-preview-btn min-h-11 rounded-lg border px-2 py-2.5 text-xs transition-colors ${
                         selectedClip.transitionIn.type === tr.id
                           ? 'border-accent bg-bg-active text-text-primary'
                           : 'border-border bg-bg-base text-text-secondary'
