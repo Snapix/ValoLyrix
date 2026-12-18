@@ -34,7 +34,7 @@ export function TopBar() {
 
   return (
     <header
-      className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-border bg-bg-surface px-3"
+      className="flex min-h-14 shrink-0 items-center justify-between gap-2 border-b border-border bg-bg-surface px-3"
       style={{ paddingTop: 'var(--sat)' }}
     >
       <div className="flex min-w-0 items-center gap-2">
@@ -77,7 +77,7 @@ export function TopBar() {
           disabled={pastCount === 0}
           title="Undo (Ctrl+Z)"
           aria-label="Undo"
-          className="touch-target flex h-8 w-8 items-center justify-center rounded-sm border border-border bg-bg-elevated text-text-secondary hover:bg-bg-hover hover:text-text-primary disabled:opacity-35"
+          className="touch-target flex h-10 w-10 items-center justify-center rounded-lg border border-border bg-bg-elevated text-text-secondary hover:bg-bg-hover hover:text-text-primary disabled:opacity-35"
         >
           <Undo2 className="h-3.5 w-3.5" />
         </button>
@@ -92,7 +92,7 @@ export function TopBar() {
           <Redo2 className="h-3.5 w-3.5" />
         </button>
 
-        <button type="button" onClick={() => setShowImportModal(true)} title="Import song and lyrics" aria-label="Import song and lyrics" className="touch-target inline-flex h-8 items-center gap-1.5 rounded-sm border border-border-strong bg-bg-elevated px-2.5 text-xs font-medium text-text-primary hover:bg-bg-hover">
+        <button type="button" onClick={() => setShowImportModal(true)} title="Import song and lyrics" aria-label="Import song and lyrics" className="touch-target inline-flex h-10 items-center gap-1.5 rounded-lg border border-border-strong bg-bg-elevated px-3 text-xs font-medium text-text-primary hover:bg-bg-hover">
           <FolderOpen className="h-3.5 w-3.5 text-accent" /><span className="hidden sm:inline">Song & Lyrics</span>
         </button>
         <button type="button" onClick={() => void returnToProjects()} title="All projects" aria-label="All projects" className="touch-target inline-flex h-8 items-center gap-1.5 rounded-sm border border-border-strong bg-bg-elevated px-2.5 text-xs font-medium text-text-primary hover:bg-bg-hover">
@@ -115,7 +115,7 @@ export function TopBar() {
           type="button"
           onClick={() => setShowExportModal(true)}
           data-testid="open-export-btn"
-          className="touch-target inline-flex h-8 items-center gap-1.5 rounded-sm bg-accent px-3 text-xs font-semibold text-accent-contrast hover:bg-accent-hover"
+          className="touch-target inline-flex h-10 items-center gap-1.5 rounded-lg bg-accent px-3 text-xs font-semibold text-accent-contrast hover:bg-accent-hover"
         >
           <Download className="h-3.5 w-3.5" />
           <span>Export</span>
