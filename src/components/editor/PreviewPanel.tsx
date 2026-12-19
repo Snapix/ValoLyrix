@@ -75,7 +75,7 @@ export function PreviewPanel() {
   const imageSignature = project.tracks
     .flatMap((track) => track.clips)
     .filter((clip) => Boolean(clip.src))
-    .map((clip) => `${clip.id}:${clip.src}`)
+    .map((clip) => `${clip.id}:${clip.assetKey || clip.src?.slice(0, 96) || ''}`)
     .join('|');
 
   useEffect(() => {
