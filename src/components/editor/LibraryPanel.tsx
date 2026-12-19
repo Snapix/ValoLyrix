@@ -48,6 +48,7 @@ export function LibraryPanel() {
   const setShowImportModal = useProjectStore((s) => s.setShowImportModal);
   const importPhotoFiles = useProjectStore((s) => s.importPhotoFiles);
   const cancelCutoutJob = useProjectStore((s) => s.cancelCutoutJob);
+  const runPersonCutout = useProjectStore((s) => s.runPersonCutout);
   const setRefineClipId = useProjectStore((s) => s.setRefineClipId);
   const removeCutoutForPhoto = useProjectStore((s) => s.removeCutoutForPhoto);
   const addTextClipAt = useProjectStore((s) => s.addTextClipAt);
@@ -182,7 +183,7 @@ export function LibraryPanel() {
               <EmptyState
                 icon={<ImagePlus className="h-7 w-7" />}
                 title="No Photos Yet"
-                description="Add one or more photos. Person cutout extraction runs automatically so lyrics sit behind you."
+                description="Add photos to your video. Select Extract Person on any photo when you want a foreground cutout for layered lyrics."
               />
             ) : (
               <div className="flex flex-col gap-2">
@@ -250,6 +251,27 @@ export function LibraryPanel() {
                       )}
 
                       <div className="flex items-center gap-1.5">
+                        {!hasCutout && (
+                          <button
+                            type="button"
+                            disabled={Boolean(isRunning) || !clip.src}
+                            onClick={async (e) => {
+                              e.stopPropagation();
+                              try {
+                                const response = await fetch(clip.src!);
+                                if (!response.ok) throw new Error('Could not read this photo');
+                                const blob = await response.blob();
+                                await runPersonCutout(clip.id, blob, clip.assetKey || clip.id);
+                              } catch (error) {
+                                useProjectStore.getState().setToast(error instanceof Error ? error.message : 'Person extraction failed');
+                              }
+                            }}
+                            className="inline-flex flex-1 items-center justify-center gap-1 rounded-sm border border-accent/60 bg-bg-active py-1 text-[11px] font-medium text-accent hover:bg-bg-hover disabled:opacity-40"
+                          >
+                            <Sparkles className="h-3 w-3" />
+                            {isRunning ? 'Extracting…' : 'Extract Person'}
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={(e) => { e.stopPropagation(); setRefineClipId(clip.id); }}
