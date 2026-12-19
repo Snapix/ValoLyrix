@@ -3,23 +3,23 @@
 @tailwind utilities;
 
 :root {
-  /* Sleek CapCut-inspired Flat Dark Palette — solid surfaces, 1px crisp borders, cyan-teal primary accent */
-  --bg-base: #0a0b0e;
-  --bg-surface: #13151a;
-  --bg-elevated: #1c1f26;
-  --bg-hover: #252933;
-  --bg-active: #2c3240;
+  /* ValoLyrix black theme: true black canvas and near-black controls, flat 1px borders. */
+  --bg-base: #000000;
+  --bg-surface: #050505;
+  --bg-elevated: #090909;
+  --bg-hover: #111111;
+  --bg-active: #171717;
 
-  --border-default: #262a34;
-  --border-strong: #3a4050;
+  --border-default: #202020;
+  --border-strong: #303030;
 
-  --text-primary: #f5f7fa;
-  --text-secondary: #a6aec0;
-  --text-muted: #70788c;
+  --text-primary: #f5f5f5;
+  --text-secondary: #a3a3a3;
+  --text-muted: #707070;
 
-  --accent: #00d4c8;
-  --accent-hover: #00bfb4;
-  --accent-contrast: #061414;
+  --accent: #8b5cf6;
+  --accent-hover: #7c3aed;
+  --accent-contrast: #ffffff;
 
   --danger: #f04850;
   --success: #2ec47c;
@@ -50,6 +50,12 @@
     -webkit-tap-highlight-color: transparent;
   }
   * { box-sizing: border-box; border-color: var(--border-default); }
+  button, input, select, textarea { font: inherit; }
+  button { -webkit-tap-highlight-color: transparent; }
+  button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+    outline: 1px solid var(--accent);
+    outline-offset: 2px;
+  }
 }
 
 ::-webkit-scrollbar { width: 5px; height: 5px; }
@@ -188,3 +194,12 @@ input[type='range'].vl-slider::-moz-range-thumb {
 @keyframes vl-k-tr-circle { 0% { clip-path: circle(0% at 50% 50%); } 50%, 85% { clip-path: circle(75% at 50% 50%); } 100% { clip-path: circle(0% at 50% 50%); } }
 @keyframes vl-k-tr-rot { 0% { transform: rotate(-45deg) scale(0.5); opacity: 0; } 45%, 85% { transform: rotate(0) scale(1); opacity: 1; } 100% { opacity: 0; } }
 @keyframes vl-k-tr-flip { 0% { transform: perspective(120px) rotateY(90deg); opacity: 0; } 45%, 85% { transform: perspective(120px) rotateY(0deg); opacity: 1; } 100% { opacity: 0; } }
+
+
+/* Mobile editor interaction safeguards */
+@media (pointer: coarse) {
+  .touch-target { min-height: 44px; min-width: 44px; }
+  input[type='range'].vl-slider { height: 6px; }
+  input[type='range'].vl-slider::-webkit-slider-thumb { width: 18px; height: 18px; }
+  input[type='range'].vl-slider::-moz-range-thumb { width: 18px; height: 18px; }
+}
