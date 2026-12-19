@@ -27,7 +27,18 @@ class MasterPlaybackClock {
   private onEnded = () => { this.emit(true, false); this.stopTicker(); };
 
   attachAudio(audio: HTMLAudioElement | null, sourceOffset = 0, sourceEnd: number | null = null): void {
-    if (this.audio === audio) return;
+    if (this.audio === audio) {
+      // The audio element is stable across React renders, but trim points can change
+      // when a different song/project is loaded. Always refresh the active source range.
+      this.sourceOffset = Math.max(0, sourceOffset);
+      this.sourceEnd = sourceEnd;
+      if (audio?.src && (audio.currentTime < this.sourceOffset ||
+        (this.sourceEnd != null && audio.currentTime > this.sourceEnd))) {
+        audio.currentTime = this.sourceOffset;
+      }
+      this.emit(true, false);
+      return;
+    }
     this.detachListeners();
     this.stopTicker();
     this.audio = audio;
