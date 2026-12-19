@@ -118,6 +118,7 @@ export function EditorShell() {
     <div
       onPointerMove={handleResizeMove}
       onPointerUp={handleResizeUp}
+      onPointerCancel={handleResizeUp}
       className="flex h-[100dvh] w-full flex-col overflow-hidden bg-bg-base text-text-primary"
     >
       <ErrorBoundary panelName="Top Bar">
