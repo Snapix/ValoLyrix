@@ -279,7 +279,8 @@ export function PreviewPanel() {
   // Touch pinch-to-zoom & two-finger rotate gestures on mobile
   const handleTouchStart = (e: React.TouchEvent) => {
     if (e.touches.length === 2 && selectedClip && isMovableSelected) {
-      // A two-finger gesture takes over from any single-finger move gesture.
+      // Finish an active one-finger drag before handing control to the pinch gesture.
+      if (dragStateRef.current) commitGesture();
       dragStateRef.current = null;
       const [a, b] = [e.touches[0], e.touches[1]];
       const dist = Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY);
@@ -311,8 +312,10 @@ export function PreviewPanel() {
     else updateClipTransform(p.clipId, { scale: nextScale, rotation: nextRot }, t, false);
   };
 
-  const handleTouchEnd = () => {
-    if (pinchRef.current) {
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    // Android fires touchend once per finger. Keep the pinch active until both
+    // fingers are lifted; otherwise the second half of the gesture gets ignored.
+    if (pinchRef.current && e.touches.length === 0) {
       pinchRef.current = null;
       commitGesture();
     }
