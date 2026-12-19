@@ -539,7 +539,8 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
 
           set({ selectedClipId: mediaClipId });
           void preloadProjectImages(get().project);
-          void get().runPersonCutout(mediaClipId, normalized.blob, normalized.assetKey);
+          // Person extraction is opt-in: do not download the segmentation model
+          // or create an extra layer unless the user explicitly requests it.
         } catch (err: any) {
           set({ toastMessage: err?.message || `Failed to import ${file.name}` });
         }
