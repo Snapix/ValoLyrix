@@ -33,7 +33,9 @@ export function EditorShell() {
   // Resizable desktop panel sizes
   const [leftWidth, setLeftWidth] = useState(272);
   const [rightWidth, setRightWidth] = useState(288);
-  const [timelineHeight, setTimelineHeight] = useState(260);
+  const [timelineHeight, setTimelineHeight] = useState(() =>
+    typeof window !== 'undefined' && window.innerWidth < 768 ? 220 : 260
+  );
   const resizeRef = useRef<{ target: 'left' | 'right' | 'timeline' | 'mobileTimeline'; startPos: number; initSize: number } | null>(null);
 
   // Mobile bottom sheet state ('none' | 'tool' | 'properties')
@@ -104,7 +106,7 @@ export function EditorShell() {
     } else if (r.target === 'timeline') {
       setTimelineHeight(Math.max(160, Math.min(420, r.initSize - (e.clientY - r.startPos))));
     } else if (r.target === 'mobileTimeline') {
-      setTimelineHeight(Math.max(170, Math.min(window.innerHeight * 0.62, r.initSize - (e.clientY - r.startPos))));
+      setTimelineHeight(Math.max(170, Math.min(window.innerHeight * 0.48, r.initSize - (e.clientY - r.startPos))));
     }
   };
 
@@ -133,7 +135,7 @@ export function EditorShell() {
 
           {/* Context toolbar when a clip is selected */}
           {selectedClipId && (
-            <div className="flex h-9 shrink-0 items-center justify-between border-t border-border bg-bg-elevated px-3">
+            <div className="flex h-10 shrink-0 items-center justify-between border-y border-border bg-bg-base px-3">
               <span className="text-xs font-medium text-text-primary">Clip Selected</span>
               <button
                 type="button"
@@ -161,7 +163,7 @@ export function EditorShell() {
               e.currentTarget.setPointerCapture(e.pointerId);
               resizeRef.current = { target: 'mobileTimeline', startPos: e.clientY, initSize: timelineHeight };
             }}
-            className="group flex h-3 shrink-0 cursor-row-resize touch-none items-center justify-center border-y border-border bg-bg-elevated"
+            className="group flex h-3 shrink-0 cursor-row-resize touch-none items-center justify-center border-y border-border bg-bg-base"
           >
             <span className="h-1 w-12 rounded-full bg-border-strong transition-colors group-hover:bg-accent" />
           </div>
@@ -179,8 +181,8 @@ export function EditorShell() {
           {/* Solid Half-Height Mobile Bottom Sheet */}
           {mobileSheet !== 'none' && (
             <>
-            <button type="button" aria-label="Close editor panel" onClick={() => setMobileSheet('none')} className="absolute inset-0 z-30 bg-black/55" />
-            <div className="absolute inset-x-0 bottom-0 z-40 flex max-h-[68dvh] min-h-[56dvh] flex-col rounded-t-xl border-t border-border-strong bg-bg-surface shadow-2xl" style={{ paddingBottom: 'var(--sab)' }}>
+            <button type="button" aria-label="Close editor panel" onClick={() => setMobileSheet('none')} className="absolute inset-0 z-30 bg-black/75" />
+            <div className="absolute inset-x-0 bottom-0 z-40 flex max-h-[76dvh] min-h-[60dvh] flex-col border-t border-border-strong bg-black" style={{ paddingBottom: 'var(--sab)' }}>
               <div className="flex shrink-0 items-center justify-between border-b border-border px-4 py-3">
                 <div className="min-w-0"><div className="text-sm font-semibold capitalize text-text-primary">{mobileSheet === 'tool' ? MENU_ITEMS.find((item) => item.id === activeCategory)?.label || 'Tools' : 'Clip Properties'}</div><div className="text-[11px] text-text-muted">{mobileSheet === 'tool' ? 'Choose an action. Changes apply to the selected clip.' : 'Adjust the selected clip, then tap Done.'}</div></div>
                 <button
@@ -192,7 +194,7 @@ export function EditorShell() {
                   Done
                 </button>
               </div>
-              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] [touch-action:pan-y]">
                 {mobileSheet === 'tool' ? (
                   <ErrorBoundary panelName="Tool Drawer">
                     <LibraryPanel />
@@ -275,7 +277,7 @@ export function EditorShell() {
       {toastMessage && (
         <div
           role="status"
-          className="fixed bottom-14 left-1/2 z-50 -translate-x-1/2 rounded-sm border border-border-strong bg-bg-elevated px-3.5 py-2 text-xs font-medium text-text-primary"
+          className="fixed bottom-14 left-1/2 z-50 -translate-x-1/2 border border-border-strong bg-black px-3.5 py-2 text-xs font-medium text-text-primary"
         >
           {toastMessage}
         </div>
