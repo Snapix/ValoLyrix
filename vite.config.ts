@@ -8,8 +8,8 @@ const buildDate = new Date().toISOString().slice(0, 10);
 export default defineConfig({
   plugins: [react()],
   define: {
-    __BUILD_COMMIT__: JSON.stringify(buildCommit),
-    __BUILD_DATE__: JSON.stringify(buildDate),
+    'import.meta.env.VITE_BUILD_COMMIT': JSON.stringify(buildCommit),
+    'import.meta.env.VITE_BUILD_DATE': JSON.stringify(buildDate),
   },
   worker: {
     format: 'es',
