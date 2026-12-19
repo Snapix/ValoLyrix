@@ -235,7 +235,7 @@ export function TimelinePanel({ isMobile = false }: TimelinePanelProps) {
   const visEndTime = (scrollLeft + viewportWidth + 400) / pps;
 
   // When zoomed out far (< 28 px/s), group lyric words into single line blocks
-  const groupWordsByLine = false; // Keep every lyric word independently selectable and editable.
+  const groupWordsByLine = pps < 28;
 
   const renderTrackClips = (track: Track) => {
     if (track.type === 'camera') {
@@ -318,7 +318,7 @@ export function TimelinePanel({ isMobile = false }: TimelinePanelProps) {
           data-testid={`timeline-clip-${clip.id}`}
           onPointerDown={(e) => startClipDrag(e, clip, 'move')}
           style={{ left, width }}
-          className={`group absolute top-1 bottom-1 flex select-none items-center overflow-hidden rounded-sm border px-1.5 text-[11px] ${clipBg} ${
+          className={`group absolute top-1 bottom-1 flex select-none items-center overflow-hidden rounded-sm px-1.5 text-[11px] ${width >= 9 ? 'border' : ''} ${clipBg} ${
             isSelected ? 'ring-1 ring-accent border-accent' : ''
           }`}
         >
