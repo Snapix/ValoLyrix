@@ -1,21 +1,55 @@
-/* Explicit final theme override. Kept separate so legacy style bundles cannot reintroduce charcoal surfaces. */
+/* ValoLyrix — single flat-black UI layer. Loaded after design tokens. */
 :root {
   color-scheme: dark;
-  --bg-base: #000000;
+  --bg-base: #000;
   --bg-surface: #050505;
   --bg-elevated: #090909;
-  --bg-hover: #111111;
-  --bg-active: #171717;
-  --border-default: #202020;
-  --border-strong: #303030;
+  --bg-hover: #141414;
+  --bg-active: #191919;
+  --border-default: #383838;
+  --border-strong: #626262;
   --text-primary: #f5f5f5;
-  --text-secondary: #a3a3a3;
-  --text-muted: #707070;
+  --text-secondary: #c0c0c0;
+  --text-muted: #929292;
   --accent: #8b5cf6;
   --accent-hover: #7c3aed;
-  --accent-contrast: #ffffff;
+  --accent-contrast: #fff;
 }
-html, body, #root {
-  background: #000000 !important;
-  color: var(--text-primary);
+html, body, #root { width:100%; height:100dvh; margin:0; overflow:hidden; background:#000!important; color:var(--text-primary); }
+body { overscroll-behavior:none; }
+button, input, select, textarea {
+  color:var(--text-primary);
+  background-color:#050505;
+  border:1px solid var(--border-default);
+  border-radius:3px;
+  box-shadow:none!important;
+}
+button { min-height:36px; white-space:nowrap; }
+button:disabled { color:#858585!important; border-color:#303030!important; background:#080808!important; opacity:1!important; cursor:not-allowed; }
+button:hover:not(:disabled) { background-color:#151515; border-color:#777; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline:2px solid var(--accent)!important; outline-offset:2px;
+}
+input:not([type=range]), select, textarea { min-height:34px; background:#050505!important; border-color:var(--border-strong)!important; }
+input[type=range] { accent-color:#d0d0d0; }
+input[type=range].vl-slider { height:6px; border:1px solid #555; border-radius:3px; background:#171717; }
+input[type=range].vl-slider::-webkit-slider-thumb { width:17px; height:17px; border:1px solid #eee; border-radius:50%; background:#d8d8d8; }
+input[type=range].vl-slider::-moz-range-thumb { width:17px; height:17px; border:1px solid #eee; border-radius:50%; background:#d8d8d8; }
+.bg-accent, button.bg-accent, .export-action { background:var(--accent)!important; border-color:var(--accent)!important; color:#fff!important; }
+.bg-accent:hover, button.bg-accent:hover, .export-action:hover { background:var(--accent-hover)!important; }
+.border-accent { border-color:var(--accent)!important; }
+.text-accent { color:#fff!important; }
+.bg-bg-active { background:#171717!important; }
+.shadow, .shadow-sm, .shadow-md, .shadow-lg, .shadow-xl, .shadow-2xl { box-shadow:none!important; }
+.backdrop-blur, [class*="backdrop-blur"] { backdrop-filter:none!important; }
+[class*="bg-black/"], [class*="bg-white/"] { background-color:#050505!important; }
+[class*="rounded-"] { border-radius:3px; }
+.touch-target { min-width:40px; min-height:40px; }
+@media (pointer:coarse) {
+  button, .touch-target { min-height:44px; }
+  input[type=range].vl-slider::-webkit-slider-thumb { width:20px; height:20px; }
+  input[type=range].vl-slider::-moz-range-thumb { width:20px; height:20px; }
+}
+@media (max-width:767px) {
+  .editor-mobile-sheet { max-height:38dvh!important; min-height:0!important; }
 }
