@@ -25,7 +25,7 @@ interface TimelinePanelProps {
 
 const LABEL_COL_W = 108;
 const RULER_H = 26;
-const TRACK_H = 38;
+const TRACK_H = 44;
 
 export function TimelinePanel({ isMobile = false }: TimelinePanelProps) {
   const project = useProjectStore((s) => s.project);
@@ -247,31 +247,41 @@ export function TimelinePanel({ isMobile = false }: TimelinePanelProps) {
         <div
           onClick={() => selectClip(camClip.id)}
           className={`relative h-full w-full cursor-pointer ${
-            selectedClipId === camClip.id ? 'bg-accent/15' : 'bg-bg-base'
+            selectedClipId === camClip.id ? 'bg-bg-active' : 'bg-bg-base'
           }`}
         >
-          {camClip.keyframes.map((kf) => (
-            <button
-              key={kf.id}
-              type="button"
-              title={`Camera keyframe @ ${kf.time.toFixed(2)}s (zoom ${kf.zoom ?? 1}x)`}
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                selectClip(camClip.id);
-                selectKeyframe(kf.id);
-                playbackClock.seek(kf.time);
-                (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-                beginGesture();
-                dragKfRef.current = { clipId: camClip.id, kfId: kf.id, startX: e.clientX, initTime: kf.time };
-              }}
-              style={{ left: timeToPixels(kf.time, pps) - 6 }}
-              className={`absolute top-1/2 flex h-3.5 w-3.5 -translate-y-1/2 items-center justify-center ${
-                selectedKeyframeId === kf.id ? 'text-text-primary' : 'text-accent'
-              }`}
-            >
-              <Diamond className="h-3.5 w-3.5" fill="currentColor" />
-            </button>
-          ))}
+          {selectedClipId === camClip.id && (() => {
+            const groups: { time: number; keyframes: Keyframe[] }[] = [];
+            [...camClip.keyframes].sort((a, b) => a.time - b.time).forEach((kf) => {
+              const last = groups[groups.length - 1];
+              if (last && (kf.time - last.time) * pps < 18) last.keyframes.push(kf);
+              else groups.push({ time: kf.time, keyframes: [kf] });
+            });
+            return groups.map((group) => {
+              const kf = group.keyframes[0];
+              return (
+                <button
+                  key={kf.id}
+                  type="button"
+                  title={group.keyframes.length > 1 ? `${group.keyframes.length} camera keyframes grouped near ${group.time.toFixed(2)}s` : `Camera keyframe @ ${kf.time.toFixed(2)}s (zoom ${kf.zoom ?? 1}x)`}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    selectClip(camClip.id);
+                    selectKeyframe(kf.id);
+                    playbackClock.seek(kf.time);
+                    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+                    beginGesture();
+                    dragKfRef.current = { clipId: camClip.id, kfId: kf.id, startX: e.clientX, initTime: kf.time };
+                  }}
+                  style={{ left: timeToPixels(group.time, pps) - 8 }}
+                  className="absolute top-1/2 z-10 flex h-5 min-w-5 -translate-y-1/2 items-center justify-center border-0 bg-transparent p-0 text-white"
+                >
+                  <Diamond className="h-4 w-4" fill="currentColor" />
+                  {group.keyframes.length > 1 && <span className="absolute -right-2 -top-2 min-w-4 border border-border-strong bg-black px-0.5 text-[9px] leading-3 text-white">{group.keyframes.length}</span>}
+                </button>
+              );
+            });
+          })()}
         </div>
       );
     }
@@ -604,6 +614,14 @@ export function TimelinePanel({ isMobile = false }: TimelinePanelProps) {
               style={{ height: TRACK_H }}
               className="flex border-b border-border"
             >
+              {isMobile && (
+                <div
+                  style={{ width: 68, left: -viewportWidth / 2, marginLeft: -68 }}
+                  className="sticky z-20 flex shrink-0 items-center border-r border-border bg-bg-surface px-1"
+                >
+                  <span className="w-full truncate text-[10px] font-semibold text-text-primary">{track.name}</span>
+                </div>
+              )}
               {!isMobile && (
                 <div
                   style={{ width: LABEL_COL_W }}
