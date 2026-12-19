@@ -27,14 +27,14 @@ export function EditorShell() {
   const project = useProjectStore((s) => s.project);
 
   const [isMobile, setIsMobile] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+    typeof window !== 'undefined' ? window.innerWidth < 1100 : false
   );
 
   // Resizable desktop panel sizes
   const [leftWidth, setLeftWidth] = useState(272);
   const [rightWidth, setRightWidth] = useState(288);
   const [timelineHeight, setTimelineHeight] = useState(() =>
-    typeof window !== 'undefined' && window.innerWidth < 768 ? 220 : 260
+    typeof window !== 'undefined' && window.innerWidth < 1100 ? 220 : 260
   );
   const resizeRef = useRef<{ target: 'left' | 'right' | 'timeline' | 'mobileTimeline'; startPos: number; initSize: number } | null>(null);
 
@@ -43,7 +43,7 @@ export function EditorShell() {
 
 
   useEffect(() => {
-    const onResize = () => setIsMobile(window.innerWidth < 768);
+    const onResize = () => setIsMobile(window.innerWidth < 1100);
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
@@ -182,8 +182,8 @@ export function EditorShell() {
           {/* Solid Half-Height Mobile Bottom Sheet */}
           {mobileSheet !== 'none' && (
             <>
-            <button type="button" aria-label="Close editor panel" onClick={() => setMobileSheet('none')} className="absolute inset-0 z-30 bg-black/75" />
-            <div className="absolute inset-x-0 bottom-0 z-40 flex max-h-[76dvh] min-h-[60dvh] flex-col border-t border-border-strong bg-black" style={{ paddingBottom: 'var(--sab)' }}>
+            <button type="button" aria-label="Close editor panel" onClick={() => setMobileSheet('none')} className="absolute inset-0 z-30 bg-black" />
+            <div className="absolute inset-x-0 bottom-0 z-40 flex max-h-[38dvh] min-h-0 flex-col border-t border-border-strong bg-black" style={{ paddingBottom: 'var(--sab)' }}>
               <div className="flex shrink-0 items-center justify-between border-b border-border px-4 py-3">
                 <div className="min-w-0"><div className="text-sm font-semibold capitalize text-text-primary">{mobileSheet === 'tool' ? MENU_ITEMS.find((item) => item.id === activeCategory)?.label || 'Tools' : 'Clip Properties'}</div><div className="text-[11px] text-text-muted">{mobileSheet === 'tool' ? 'Choose an action. Changes apply to the selected clip.' : 'Adjust the selected clip, then tap Done.'}</div></div>
                 <button
