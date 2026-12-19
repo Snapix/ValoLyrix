@@ -1,27 +1,40 @@
 {
   "name": "valolyrix",
   "private": true,
-  "version": "0.2.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "tsc -b && vite build",
+    "typecheck": "tsc --noEmit",
     "preview": "vite preview",
-    "test": "node --test"
+    "test:unit": "tsx --test src/engine/__tests__/*.test.ts",
+    "test:e2e": "playwright test",
+    "test": "npm run test:unit"
   },
   "dependencies": {
     "@imgly/background-removal": "^1.7.0",
+    "idb": "^8.0.2",
     "lucide-react": "^0.468.0",
+    "mediabunny": "^1.15.0",
+    "music-metadata": "^10.6.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "ytmusic-api": "^6.0.0",
-    "@xzdarcy/react-timeline-editor": "^1.0.0",
-    "zustand": "^5.0.8",
-    "music-metadata-browser": "^2.0.0",
-    "buffer": "^6.0.3"
+    "zustand": "^5.0.8"
   },
   "devDependencies": {
+    "@playwright/test": "^1.50.0",
+    "@types/node": "^22.10.2",
+    "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.5",
+    "@vercel/node": "^4.0.0",
     "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.20",
+    "postcss": "^8.4.49",
+    "tailwindcss": "^3.4.17",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
     "vite": "^6.0.7"
   }
 }
