@@ -44,9 +44,10 @@ export function ToolRail({ orientation, onSelectCategory }: ToolRailProps) {
 
   if (orientation === 'horizontal') {
     return (
+      <div className="relative shrink-0 border-t border-border bg-black">
       <nav
         aria-label="Editor tools"
-        className="flex shrink-0 items-stretch gap-1.5 overflow-x-auto border-t border-border bg-bg-surface px-2 py-2 [scrollbar-width:none]"
+        className="flex items-stretch gap-1.5 overflow-x-auto px-2 py-2 pr-16 [scrollbar-width:thin]"
         style={{ paddingBottom: 'max(6px, var(--sab))' }}
       >
         {MENU_ITEMS.map((item) => {
@@ -68,6 +69,8 @@ export function ToolRail({ orientation, onSelectCategory }: ToolRailProps) {
           );
         })}
       </nav>
+      <span aria-hidden="true" className="pointer-events-none absolute right-0 top-0 flex h-full items-center border-l border-border-strong bg-black px-2 text-[10px] font-medium text-text-secondary">More →</span>
+      </div>
     );
   }
 
