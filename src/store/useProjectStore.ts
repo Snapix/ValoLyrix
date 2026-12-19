@@ -271,6 +271,8 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
     },
 
     startNewProject: async (aspect) => {
+      playbackClock.pause();
+      playbackClock.seek(0);
       await saveProjectToDb(get().project).catch(() => {});
       const project = createEmptyProject(aspect);
       playbackClock.setFallbackDuration(project.duration);
@@ -289,6 +291,8 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
     },
 
     openProject: async (id) => {
+      playbackClock.pause();
+      playbackClock.seek(0);
       const saved = await loadProjectById(id);
       if (!saved) {
         await get().refreshRecentProjects();
@@ -332,6 +336,8 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
     },
 
     returnToProjects: async () => {
+      playbackClock.pause();
+      playbackClock.seek(0);
       const current = get().project;
       await saveProjectToDb(current).catch(() => {});
       await get().refreshRecentProjects();
@@ -405,6 +411,8 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       })),
 
     applyImportedSong: (song, words) => {
+      playbackClock.pause();
+      playbackClock.seek(0);
       loadGoogleFont(DEFAULT_TEXT_STYLE.font);
       commitProject((prev) => {
         const maxWordEnd = words.reduce((m, w) => Math.max(m, w.end), 0);
