@@ -167,7 +167,9 @@ export function TimelinePanel({ isMobile = false }: TimelinePanelProps) {
 
   const handleRulerPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!scrubbingRef.current) return;
-    e.currentTarget.releasePointerCapture(e.pointerId);
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
     scrubbingRef.current = false;
   };
 
@@ -393,6 +395,7 @@ export function TimelinePanel({ isMobile = false }: TimelinePanelProps) {
       data-testid="timeline-panel"
       onPointerMove={handleTimelinePointerMove}
       onPointerUp={handleTimelinePointerUp}
+      onPointerCancel={handleTimelinePointerUp}
       className="flex h-full min-h-0 flex-col border-t border-border bg-bg-surface"
     >
       {/* Timeline Action & Zoom Bar */}
@@ -568,6 +571,7 @@ export function TimelinePanel({ isMobile = false }: TimelinePanelProps) {
             onPointerDown={handleRulerPointerDown}
             onPointerMove={handleRulerPointerMove}
             onPointerUp={handleRulerPointerUp}
+            onPointerCancel={handleRulerPointerUp}
             style={{ height: RULER_H }}
             className="sticky top-0 z-20 flex cursor-ew-resize border-b border-border bg-bg-surface"
           >
