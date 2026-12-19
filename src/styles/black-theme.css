@@ -53,3 +53,7 @@ input[type=range].vl-slider::-moz-range-thumb { width:17px; height:17px; border:
 @media (max-width:767px) {
   .editor-mobile-sheet { max-height:38dvh!important; min-height:0!important; }
 }
+
+button[class*="border-transparent"] { border-color:var(--border-default)!important; }
+[class*="bg-gradient"], [class*="from-"], [class*="via-"], [class*="to-"] { background-image:none!important; }
+[class*="backdrop-blur"] { backdrop-filter:none!important; -webkit-backdrop-filter:none!important; }
