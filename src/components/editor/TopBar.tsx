@@ -74,7 +74,7 @@ export function TopBar() {
             <button type="button" onClick={() => { undo(); setShowMore(false); }} disabled={pastCount === 0} className="px-3 py-2 text-left text-xs">Undo</button>
             <button type="button" onClick={() => { redo(); setShowMore(false); }} disabled={futureCount === 0} className="px-3 py-2 text-left text-xs">Redo</button>
             <button type="button" onClick={() => { void save(); setShowMore(false); }} className="px-3 py-2 text-left text-xs">Save project</button>
-            <button type="button" onClick={() => { setShowFormatMenu(true); setShowMore(false); }} className="px-3 py-2 text-left text-xs">Format settings</button>
+            <div className="border-t border-border-strong px-1 pt-2"><span className="px-2 text-[10px] uppercase tracking-wide text-text-muted">Aspect</span><div className="grid grid-cols-3 gap-1">{aspects.map((a) => <button key={a.id} type="button" onClick={() => { setAspect(a.id); setShowMore(false); }} className={`px-1 py-2 text-[10px] ${project.aspect === a.id ? 'border-accent bg-bg-active text-white' : 'text-text-secondary'}`}>{a.id}</button>)}</div><span className="px-2 text-[10px] uppercase tracking-wide text-text-muted">FPS</span><div className="grid grid-cols-2 gap-1">{[30, 60].map((rate) => <button key={rate} type="button" onClick={() => { setFps(rate); setShowMore(false); }} className={`px-2 py-2 text-xs ${project.fps === rate ? 'border-accent bg-bg-active text-white' : 'text-text-secondary'}`}>{rate} FPS</button>)}</div></div>
           </div>}
         </div>
       </div>
