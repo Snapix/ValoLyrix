@@ -19,7 +19,10 @@ export function getClipTransformAt(clip: Clip, time: number): Transform {
   if (!frames || !frames.length) return base;
 
   const sorted = [...frames].sort((a, b) => a.time - b.time);
-  if (time <= sorted[0].time) {
+  // Before the first keyframe, retain the clip's base transform. Applying the
+  // first keyframe retroactively makes a layer jump as soon as it is selected.
+  if (time < sorted[0].time) return base;
+  if (time === sorted[0].time) {
     return {
       x: sorted[0].x ?? base.x,
       y: sorted[0].y ?? base.y,
