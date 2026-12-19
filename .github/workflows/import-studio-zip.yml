@@ -1,9 +1,9 @@
-name: Import studio ZIP
+name: Import latest ValoLyrix ZIP
 on:
   push:
     branches: [main]
     paths:
-      - 'valolyrix-studio-v1.0.0.zip'
+      - 'valolyrix.zip'
       - '.github/workflows/import-studio-zip.yml'
 permissions:
   contents: write
@@ -15,11 +15,11 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-      - name: Safely unpack archive over repository
+      - name: Safely unpack latest archive over repository root
         run: |
           python3 - <<'PY'
           import zipfile, pathlib, shutil
-          archive = pathlib.Path("valolyrix-studio-v1.0.0.zip")
+          archive = pathlib.Path("valolyrix.zip")
           root = pathlib.Path(".").resolve()
           with zipfile.ZipFile(archive) as z:
               members = [i for i in z.infolist() if not i.is_dir()]
@@ -28,7 +28,6 @@ jobs:
               names = [pathlib.PurePosixPath(i.filename) for i in members]
               if any(p.is_absolute() or ".." in p.parts for p in names):
                   raise SystemExit("Unsafe path detected in archive")
-              # Strip a single enclosing directory when every file is inside it.
               first = {p.parts[0] for p in names if p.parts}
               strip = next(iter(first)) if len(first) == 1 and all(len(p.parts) > 1 for p in names) else None
               written = 0
@@ -43,7 +42,7 @@ jobs:
                   with z.open(info) as src, open(dest, "wb") as out:
                       shutil.copyfileobj(src, out)
                   written += 1
-              print(f"Unpacked {written} files (wrapper={strip!r})")
+              print(f"Unpacked {written} files over repository root (wrapper={strip!r})")
           PY
       - name: Commit imported update
         run: |
@@ -53,6 +52,6 @@ jobs:
           if git diff --cached --quiet; then
             echo "Archive produced no repository changes."
           else
-            git commit -m "Import ValoLyrix Studio v1.0.0 update"
+            git commit -m "Apply latest ValoLyrix ZIP update"
             git push origin HEAD:main
           fi
