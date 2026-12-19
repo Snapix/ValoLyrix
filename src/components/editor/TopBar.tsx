@@ -4,9 +4,6 @@ import { useProjectStore } from '../../store/useProjectStore';
 import { saveProjectToDb } from '../../engine/storage';
 import type { AspectRatio } from '../../types/project';
 
-declare const __BUILD_COMMIT__: string;
-declare const __BUILD_DATE__: string;
-
 export function TopBar() {
   const project = useProjectStore((s) => s.project);
   const pastCount = useProjectStore((s) => s.past.length);
@@ -29,7 +26,9 @@ export function TopBar() {
   ];
 
   const save = async () => { await saveProjectToDb(project); };
-  const buildStamp = `Build: ${__BUILD_COMMIT__} · ${__BUILD_DATE__}`;
+  const buildCommit = import.meta.env.VITE_BUILD_COMMIT || 'local';
+  const buildDate = import.meta.env.VITE_BUILD_DATE || 'unknown';
+  const buildStamp = `Build: ${buildCommit} · ${buildDate}`;
 
   return (
     <header className="relative z-30 flex h-12 shrink-0 items-center gap-2 border-b border-border-strong bg-black px-2 sm:px-3" style={{ paddingTop: 'var(--sat)' }}>
