@@ -236,7 +236,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
 
     selectedClipId: null,
     selectedKeyframeId: null,
-    editScope: 'all',
+    editScope: 'word',
     activeCategory: 'media',
     snapEnabled: true,
     autoKey: true,
