@@ -34,6 +34,9 @@ export function PreviewPanel() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
+  const projectRef = useRef(project);
+  const renderAtRef = useRef<((time: number, isPlaying: boolean) => void) | null>(null);
+  projectRef.current = project;
   const [playing, setPlaying] = useState(false);
   const [displayTime, setDisplayTime] = useState(0);
   const [canvasCssSize, setCanvasCssSize] = useState({ width: 320, height: 568 });
@@ -67,9 +70,17 @@ export function PreviewPanel() {
     return () => playbackClock.attachAudio(null);
   }, [project.song?.audioSrc, project.song?.trimStart, project.song?.trimEnd]);
 
+  // Only preload when image assets change. Transform edits also update the project
+  // object, but must not restart image decoding on every pointer movement.
+  const imageSignature = project.tracks
+    .flatMap((track) => track.clips)
+    .filter((clip) => Boolean(clip.src))
+    .map((clip) => `${clip.id}:${clip.src}`)
+    .join('|');
+
   useEffect(() => {
-    void preloadProjectImages(project);
-  }, [project]);
+    void preloadProjectImages(projectRef.current);
+  }, [imageSignature]);
 
   // Fit canvas aspect ratio cleanly inside available viewport without overflow
   useEffect(() => {
@@ -113,7 +124,7 @@ export function PreviewPanel() {
       }
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
-      drawFrame(ctx, project, time, {
+      drawFrame(ctx, projectRef.current, time, {
         width: targetW,
         height: targetH,
         cache,
@@ -121,7 +132,8 @@ export function PreviewPanel() {
       });
     };
 
-    cache.onLoad = () => renderAt(playbackClock.getTime(), playbackClock.isPlaying());
+    renderAtRef.current = renderAt;
+    cache.onLoad = () => renderAtRef.current?.(playbackClock.getTime(), playbackClock.isPlaying());
     renderAt(playbackClock.getTime(), playbackClock.isPlaying());
 
     let lastUiUpdate = 0;
@@ -138,7 +150,13 @@ export function PreviewPanel() {
       unsub();
       cache.onLoad = undefined;
     };
-  }, [project, canvasCssSize, showSafeGuides]);
+  }, [canvasCssSize, showSafeGuides]);
+
+  // Redraw the paused preview after edits without tearing down and recreating the
+  // master-clock subscription. This keeps direct-manipulation drags responsive.
+  useEffect(() => {
+    renderAtRef.current?.(playbackClock.getTime(), playbackClock.isPlaying());
+  }, [project]);
 
   const selectedClip = project.tracks.flatMap((t) => t.clips).find((c) => c.id === selectedClipId) || null;
   const isCameraSelected = selectedClip?.type === 'camera';
