@@ -25,7 +25,7 @@ interface TimelinePanelProps {
 
 const LABEL_COL_W = 108;
 const RULER_H = 26;
-const TRACK_H = 38;
+const TRACK_H = 44;
 
 export function TimelinePanel({ isMobile = false }: TimelinePanelProps) {
   const project = useProjectStore((s) => s.project);
@@ -247,7 +247,7 @@ export function TimelinePanel({ isMobile = false }: TimelinePanelProps) {
         <div
           onClick={() => selectClip(camClip.id)}
           className={`relative h-full w-full cursor-pointer ${
-            selectedClipId === camClip.id ? 'bg-accent/15' : 'bg-bg-base'
+            selectedClipId === camClip.id ? 'bg-bg-active' : 'bg-bg-base'
           }`}
         >
           {selectedClipId === camClip.id && (() => {
@@ -614,6 +614,14 @@ export function TimelinePanel({ isMobile = false }: TimelinePanelProps) {
               style={{ height: TRACK_H }}
               className="flex border-b border-border"
             >
+              {isMobile && (
+                <div
+                  style={{ width: 68, left: -viewportWidth / 2, marginLeft: -68 }}
+                  className="sticky z-20 flex shrink-0 items-center border-r border-border bg-bg-surface px-1"
+                >
+                  <span className="w-full truncate text-[10px] font-semibold text-text-primary">{track.name}</span>
+                </div>
+              )}
               {!isMobile && (
                 <div
                   style={{ width: LABEL_COL_W }}
