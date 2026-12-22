@@ -24,6 +24,7 @@ import type {
   BoardCameraKeyframe,
 } from '../types/project';
 import {
+  ASPECT_DIMENSIONS,
   DEFAULT_TEXT_STYLE,
   DEFAULT_TRANSFORM,
   DEFAULT_TRANSITION,
@@ -569,7 +570,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
             time: now,
             x: firstScene ? scene.x : previous.x,
             y: firstScene ? scene.y : previous.y,
-            scale: firstScene ? 1 : previous.scale,
+            scale: firstScene ? Math.min(ASPECT_DIMENSIONS[current.aspect].width / sceneWidth, ASPECT_DIMENSIONS[current.aspect].height / sceneHeight) : previous.scale,
             rotation: firstScene ? 0 : previous.rotation,
             easing: 'ease-in-out',
           };

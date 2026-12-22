@@ -80,6 +80,11 @@ export function BoardWorkspace() {
   const boardWidth = Math.max(4000, board.width * 3);
   const boardHeight = Math.max(3000, board.height * 3);
   const assetSignature = board.scenes.map((scene) => `${scene.id}:${scene.assetKey || ''}`).join('|');
+  const viewCenter = { x: -viewPan.x / viewZoom, y: -viewPan.y / viewZoom };
+  const visibleScenes = board.scenes.filter((scene) =>
+    Math.abs(scene.x - viewCenter.x) < viewport.width / viewZoom / 2 + scene.width * 1.5 &&
+    Math.abs(scene.y - viewCenter.y) < viewport.height / viewZoom / 2 + scene.height * 1.5
+  );
 
   useEffect(() => {
     const el = viewportRef.current;
@@ -258,13 +263,13 @@ export function BoardWorkspace() {
             onDoubleClick={() => { setViewZoom(0.16); setViewRotation(0); setViewPan({x:0,y:0}); }}>
             <div className="pointer-events-none absolute left-1/2 top-1/2 border border-[#1b1b1b] bg-[#070707]"
               style={{ width: boardWidth, height: boardHeight, transform: `translate(-50%,-50%) translate(${viewPan.x}px,${viewPan.y}px) scale(${viewZoom}) rotate(${viewRotation}deg)`, transformOrigin:'center' }}>
-              {board.scenes.map((scene) => {
+              {visibleScenes.map((scene) => {
                 const photo = assets[scene.assetKey || ''] || scene.photoUrl;
                 const width = scene.width * scene.scale;
                 const height = scene.height * scene.scale;
                 return <div key={scene.id} data-scene-id={scene.id} className={`absolute pointer-events-auto select-none ${selectedId===scene.id?'z-20':'z-10'}`}
                   style={{ left: boardWidth/2+scene.x-width/2, top: boardHeight/2+scene.y-height/2, width, height, transform:`rotate(${scene.rotation}deg)` }}>
-                  <img src={photo} alt={scene.name} draggable={false} className="pointer-events-none h-full w-full object-cover" />
+                  <img loading="lazy" src={photo} alt={scene.name} draggable={false} className="pointer-events-none h-full w-full object-cover" />
                   <div className="pointer-events-none absolute inset-0 border border-white/10" />
                   <div className="pointer-events-none absolute inset-0 flex items-center justify-center border border-dashed border-white/20 bg-black/10 text-[11px] font-semibold tracking-wide text-white/70">LYRICS</div>
                   {scene.cutoutUrl && <img src={scene.cutoutUrl} alt="" draggable={false} className="pointer-events-none absolute inset-0 h-full w-full object-contain" />}
@@ -313,7 +318,7 @@ export function BoardWorkspace() {
           </div>
           {sceneStripOpen && <div className="flex h-[88px] shrink-0 gap-2 overflow-x-auto border-t border-border bg-bg-surface px-3 py-2">
             {board.scenes.map((scene,index)=><button key={scene.id} type="button" onClick={()=>frameScene(scene)} className={`flex h-full w-32 shrink-0 items-center gap-2 border p-1.5 text-left ${selectedId===scene.id?'border-accent bg-bg-active':'border-border-strong bg-bg-base'}`}>
-              <img src={assets[scene.assetKey||'']||scene.photoUrl} alt="" className="h-14 w-14 shrink-0 object-cover" />
+              <img loading="lazy" src={assets[scene.assetKey||'']||scene.photoUrl} alt="" className="h-14 w-14 shrink-0 object-cover" />
               <span className="min-w-0"><span className="block text-[10px] text-text-muted">SCENE {index+1}</span><span className="block truncate text-xs font-medium">{scene.name}</span></span>
             </button>)}
             {board.scenes.length===0&&<div className="flex items-center px-2 text-xs text-text-muted">Your scenes will appear here.</div>}
