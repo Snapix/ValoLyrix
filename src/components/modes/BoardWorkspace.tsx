@@ -1,24 +1,321 @@
-import React from 'react';
-import { ArrowLeft, PanelsTopLeft } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft, Camera, Check, ChevronDown, ChevronUp, ImagePlus, Map,
+  Move, RotateCcw, RotateCw, Undo2, Redo2, X, ZoomIn, ZoomOut,
+} from 'lucide-react';
 import { TopBar } from '../editor/TopBar';
+import { ExportModal } from '../editor/ExportModal';
 import { useProjectStore } from '../../store/useProjectStore';
+import { loadAssetBlob } from '../../engine/storage';
+import { playbackClock } from '../../engine/playbackClock';
+import { ASPECT_DIMENSIONS, type BoardCameraKeyframe, type BoardScene } from '../../types/project';
+
+type EditMode = 'board' | 'camera';
+type Point = { x: number; y: number };
+type DragState =
+  | { kind: 'scene'; id: string; start: Point; origin: Point }
+  | { kind: 'camera'; start: Point; origin: Point }
+  | { kind: 'pan'; start: Point; origin: Point }
+  | { kind: 'scale'; id: string; start: Point; originScale: number }
+  | { kind: 'rotate'; id: string; start: Point; originRotation: number }
+  | { kind: 'pinch'; distance: number; angle: number; zoom: number; rotation: number; pan: Point };
+
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+const angleBetween = (a: Point, b: Point) => Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
+const distanceBetween = (a: Point, b: Point) => Math.hypot(b.x - a.x, b.y - a.y);
+
+function cameraAt(keys: BoardCameraKeyframe[], time: number): BoardCameraKeyframe {
+  if (!keys.length) return { id: 'camera-default', time, x: 0, y: 0, scale: 1, rotation: 0, easing: 'ease-in-out' };
+  const sorted = [...keys].sort((a,b) => a.time-b.time);
+  const before = [...sorted].reverse().find((key) => key.time <= time);
+  const after = sorted.find((key) => key.time > time);
+  if (!before) return sorted[0];
+  if (!after) return before;
+  const t = clamp((time-before.time)/Math.max(0.0001,after.time-before.time),0,1);
+  return { ...before, x: before.x+(after.x-before.x)*t, y: before.y+(after.y-before.y)*t, scale: before.scale+(after.scale-before.scale)*t, rotation: before.rotation+(after.rotation-before.rotation)*t };
+}
 
 export function BoardWorkspace() {
+  const project = useProjectStore((s) => s.project);
   const returnToModePicker = useProjectStore((s) => s.returnToModePicker);
+  const addBoardPhotos = useProjectStore((s) => s.addBoardPhotos);
+  const updateBoardScene = useProjectStore((s) => s.updateBoardScene);
+  const updateBoardCamera = useProjectStore((s) => s.updateBoardCamera);
+  const undo = useProjectStore((s) => s.undo);
+  const redo = useProjectStore((s) => s.redo);
+  const pastCount = useProjectStore((s) => s.past.length);
+  const futureCount = useProjectStore((s) => s.future.length);
+  const setShowExportModal = useProjectStore((s) => s.setShowExportModal);
+
+  const [editMode, setEditMode] = useState<EditMode>('board');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [viewZoom, setViewZoom] = useState(0.16);
+  const [viewRotation, setViewRotation] = useState(0);
+  const [viewPan, setViewPan] = useState<Point>({ x: 0, y: 0 });
+  const [viewport, setViewport] = useState({ width: 900, height: 600 });
+  const [sceneStripOpen, setSceneStripOpen] = useState(true);
+  const [miniMapOpen, setMiniMapOpen] = useState(true);
+  const [displayTime, setDisplayTime] = useState(0);
+  const [assets, setAssets] = useState<Record<string, string>>({});
+  const [pendingPlacement, setPendingPlacement] = useState<Point | null>(null);
+  const [spaceDown, setSpaceDown] = useState(false);
+  const [toast, setToast] = useState('');
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const pointersRef = useRef<Map<number, Point>>(new Map());
+  const dragRef = useRef<DragState | null>(null);
+  const spaceRef = useRef(false);
+  const projectRef = useRef(project);
+  projectRef.current = project;
+
+  const board = project.board;
+  const selectedScene = board.scenes.find((scene) => scene.id === selectedId) ?? null;
+  const camera = useMemo(() => cameraAt(board.cameraKeyframes, displayTime), [board.cameraKeyframes, displayTime]);
+  const aspect = ASPECT_DIMENSIONS[project.aspect];
+  const frameWidth = aspect.width / Math.max(0.2, camera.scale);
+  const frameHeight = aspect.height / Math.max(0.2, camera.scale);
+  const boardWidth = Math.max(4000, board.width * 3);
+  const boardHeight = Math.max(3000, board.height * 3);
+
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const update = () => setViewport({ width: el.clientWidth, height: el.clientHeight });
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const resolve = async () => {
+      const entries = await Promise.all(board.scenes.map(async (scene) => {
+        if (!scene.assetKey || assets[scene.assetKey]) return [scene.id, scene.photoUrl] as const;
+        const blob = await loadAssetBlob(scene.assetKey);
+        return [scene.id, blob ? URL.createObjectURL(blob) : scene.photoUrl] as const;
+      }));
+      if (active) setAssets((current) => ({ ...current, ...Object.fromEntries(entries) }));
+    };
+    void resolve();
+    return () => { active = false; };
+  }, [board.scenes, assets]);
+
+  useEffect(() => {
+    const id = window.setInterval(() => setDisplayTime(playbackClock.getTime()), 120);
+    return () => window.clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    const down = (event: KeyboardEvent) => {
+      if (event.code === 'Space' && !(event.target instanceof HTMLInputElement)) {
+        event.preventDefault(); spaceRef.current = true; setSpaceDown(true);
+      }
+      if (event.key === 'Escape') { setSelectedId(null); dragRef.current = null; }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') { event.preventDefault(); event.shiftKey ? redo() : undo(); }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') { event.preventDefault(); redo(); }
+    };
+    const up = (event: KeyboardEvent) => { if (event.code === 'Space') { spaceRef.current = false; setSpaceDown(false); } };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); };
+  }, [redo, undo]);
+
+  const worldPoint = useCallback((clientX: number, clientY: number) => {
+    const rect = viewportRef.current?.getBoundingClientRect();
+    if (!rect) return { x: 0, y: 0 };
+    return { x: (clientX - rect.left - rect.width/2 - viewPan.x) / viewZoom, y: (clientY - rect.top - rect.height/2 - viewPan.y) / viewZoom };
+  }, [viewPan, viewZoom]);
+
+  const cameraPatch = useCallback((patch: Partial<BoardCameraKeyframe>, history = false) => {
+    updateBoardCamera(playbackClock.getTime(), patch, history);
+  }, [updateBoardCamera]);
+
+  const frameScene = (scene: BoardScene) => {
+    const fit = Math.min(aspect.width / Math.max(1, scene.width * scene.scale), aspect.height / Math.max(1, scene.height * scene.scale));
+    cameraPatch({ x: scene.x, y: scene.y, scale: clamp(fit * 1.25, 0.35, 2.5), rotation: scene.rotation }, true);
+    setSelectedId(scene.id);
+  };
+
+  const onAddPhotos = async (files: FileList | File[]) => {
+    const list = Array.from(files);
+    if (!list.length) return;
+    const center = pendingPlacement ?? { x: -viewPan.x / viewZoom, y: -viewPan.y / viewZoom };
+    await addBoardPhotos(list, center);
+    setPendingPlacement(null);
+  };
+
+  const pointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 && event.pointerType === 'mouse') return;
+    const point = { x: event.clientX, y: event.clientY };
+    pointersRef.current.set(event.pointerId, point);
+    event.currentTarget.setPointerCapture(event.pointerId);
+    if (pointersRef.current.size === 2) {
+      const [a,b] = Array.from(pointersRef.current.values());
+      dragRef.current = { kind: 'pinch', distance: distanceBetween(a,b), angle: angleBetween(a,b), zoom: viewZoom, rotation: viewRotation, pan: viewPan };
+      return;
+    }
+    const target = (event.target as HTMLElement).closest('[data-scene-id]') as HTMLElement | null;
+    const sceneId = target?.dataset.sceneId;
+    const scene = sceneId ? board.scenes.find((item) => item.id === sceneId) : null;
+    if (scene && editMode === 'board' && !spaceRef.current) {
+      setSelectedId(scene.id);
+      dragRef.current = { kind: 'scene', id: scene.id, start: point, origin: { x: scene.x, y: scene.y } };
+    } else if (editMode === 'camera' && !spaceRef.current) {
+      dragRef.current = { kind: 'camera', start: point, origin: { x: camera.x, y: camera.y } };
+    } else {
+      if (!scene) setPendingPlacement(worldPoint(event.clientX, event.clientY));
+      dragRef.current = { kind: 'pan', start: point, origin: viewPan };
+    }
+  };
+
+  const pointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const point = { x: event.clientX, y: event.clientY };
+    if (pointersRef.current.has(event.pointerId)) pointersRef.current.set(event.pointerId, point);
+    const drag = dragRef.current;
+    if (!drag) return;
+    if (drag.kind === 'pinch' && pointersRef.current.size >= 2) {
+      const [a,b] = Array.from(pointersRef.current.values());
+      const ratio = distanceBetween(a,b) / Math.max(1,drag.distance);
+      setViewZoom(clamp(drag.zoom * ratio, 0.045, 0.65));
+      setViewRotation(drag.rotation + angleBetween(a,b) - drag.angle);
+      return;
+    }
+    const dx = (point.x-drag.start.x);
+    const dy = (point.y-drag.start.y);
+    if (drag.kind === 'scene') updateBoardScene(drag.id, { x: drag.origin.x + dx/viewZoom, y: drag.origin.y + dy/viewZoom }, false);
+    else if (drag.kind === 'camera') cameraPatch({ x: drag.origin.x - dx/viewZoom, y: drag.origin.y - dy/viewZoom }, false);
+    else if (drag.kind === 'pan') setViewPan({ x: drag.origin.x + dx, y: drag.origin.y + dy });
+  };
+
+  const pointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (drag?.kind === 'scene') {
+      const scene = projectRef.current.board.scenes.find((item) => item.id === drag.id);
+      if (scene) updateBoardScene(drag.id, { x: scene.x, y: scene.y }, true);
+    } else if (drag?.kind === 'camera') {
+      const current = cameraAt(projectRef.current.board.cameraKeyframes, playbackClock.getTime());
+      cameraPatch({ x: current.x, y: current.y }, true);
+    }
+    pointersRef.current.delete(event.pointerId);
+    if (pointersRef.current.size < 2) dragRef.current = null;
+  };
+
+  const miniMapMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const x = ((event.clientX - rect.left) / rect.width - 0.5) * board.width;
+    const y = ((event.clientY - rect.top) / rect.height - 0.5) * board.height;
+    cameraPatch({ x, y }, true);
+  };
+
+  const selectedLabel = selectedScene?.name ?? 'No scene selected';
 
   return (
     <div className="flex h-[100dvh] w-full flex-col overflow-hidden bg-bg-base text-text-primary">
       <TopBar />
-      <main className="flex min-h-0 flex-1 items-center justify-center px-5 py-8">
-        <section className="flex w-full max-w-lg flex-col items-center border border-border-strong bg-bg-surface px-6 py-12 text-center">
-          <div className="mb-5 flex h-14 w-14 items-center justify-center border border-border bg-bg-elevated text-accent"><PanelsTopLeft className="h-6 w-6" /></div>
-          <h1 className="text-xl font-semibold">Board workspace</h1>
-          <p className="mt-2 text-sm text-text-secondary">Coming next</p>
-          <button type="button" onClick={returnToModePicker} className="mt-7 inline-flex min-h-11 items-center gap-2 border border-border-strong bg-bg-elevated px-4 text-sm font-medium hover:bg-bg-hover">
-            <ArrowLeft className="h-4 w-4" /> Back to mode picker
-          </button>
-        </section>
-      </main>
+      <div className="flex min-h-12 shrink-0 items-center gap-2 border-b border-border-strong bg-black px-2 sm:px-3">
+        <div className="flex shrink-0 items-center gap-1">
+          <button type="button" onClick={() => setEditMode('board')} aria-pressed={editMode==='board'} className={`min-h-11 border px-3 text-xs font-semibold ${editMode==='board'?'border-accent bg-bg-active text-white':'border-border-strong text-text-secondary'}`}><Move className="mr-1 inline h-4 w-4" />Edit Board</button>
+          <button type="button" onClick={() => setEditMode('camera')} aria-pressed={editMode==='camera'} className={`min-h-11 border px-3 text-xs font-semibold ${editMode==='camera'?'border-accent bg-bg-active text-white':'border-border-strong text-text-secondary'}`}><Camera className="mr-1 inline h-4 w-4" />Edit Camera</button>
+        </div>
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          <button type="button" onClick={undo} disabled={!pastCount} title="Undo" aria-label="Undo" className="touch-target flex h-11 w-11 items-center justify-center border border-border-strong disabled:opacity-30"><Undo2 className="h-4 w-4" /></button>
+          <button type="button" onClick={redo} disabled={!futureCount} title="Redo" aria-label="Redo" className="touch-target flex h-11 w-11 items-center justify-center border border-border-strong disabled:opacity-30"><Redo2 className="h-4 w-4" /></button>
+          <button type="button" onClick={() => fileInputRef.current?.click()} className="inline-flex min-h-11 items-center gap-2 border border-accent bg-accent px-3 text-xs font-semibold text-white"><ImagePlus className="h-4 w-4" /><span className="hidden xs:inline">Add photo</span></button>
+          <input ref={fileInputRef} type="file" accept="image/*" multiple className="hidden" onChange={(event) => { if (event.target.files) void onAddPhotos(event.target.files); event.currentTarget.value=''; }} />
+        </div>
+      </div>
+
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          <div ref={viewportRef} className={`relative min-h-0 flex-1 touch-none overflow-hidden bg-black ${spaceDown?'cursor-grab':''}`}
+            onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp}
+            onPointerCancel={pointerUp} onWheel={(event) => { event.preventDefault(); setViewZoom((value) => clamp(value * (event.deltaY < 0 ? 1.1 : 0.9),0.045,0.65)); }}
+            onDoubleClick={() => { setViewZoom(0.16); setViewRotation(0); setViewPan({x:0,y:0}); }}>
+            <div className="pointer-events-none absolute left-1/2 top-1/2 border border-[#1b1b1b] bg-[#070707]"
+              style={{ width: boardWidth, height: boardHeight, transform: `translate(-50%,-50%) translate(${viewPan.x}px,${viewPan.y}px) scale(${viewZoom}) rotate(${viewRotation}deg)`, transformOrigin:'center' }}>
+              {board.scenes.map((scene) => {
+                const photo = assets[scene.assetKey || ''] || scene.photoUrl;
+                const width = scene.width * scene.scale;
+                const height = scene.height * scene.scale;
+                return <div key={scene.id} data-scene-id={scene.id} className={`absolute pointer-events-auto select-none ${selectedId===scene.id?'z-20':'z-10'}`}
+                  style={{ left: boardWidth/2+scene.x-width/2, top: boardHeight/2+scene.y-height/2, width, height, transform:`rotate(${scene.rotation}deg)` }}>
+                  <img src={photo} alt={scene.name} draggable={false} className="pointer-events-none h-full w-full object-cover" />
+                  <div className="pointer-events-none absolute inset-0 border border-white/10" />
+                  <div className="pointer-events-none absolute inset-0 flex items-center justify-center border border-dashed border-white/20 bg-black/10 text-[11px] font-semibold tracking-wide text-white/70">LYRICS</div>
+                  {scene.cutoutUrl && <img src={scene.cutoutUrl} alt="" draggable={false} className="pointer-events-none absolute inset-0 h-full w-full object-contain" />}
+                  {selectedId===scene.id && <div className="pointer-events-none absolute -inset-1 border-2 border-accent">
+                    <span className="absolute -left-2 -top-2 h-4 w-4 border-2 border-white bg-accent" />
+                    <span className="absolute -right-2 -top-2 h-4 w-4 border-2 border-white bg-accent" />
+                    <span className="absolute -bottom-2 -right-2 h-4 w-4 border-2 border-white bg-accent" />
+                    <span className="absolute -bottom-2 -left-2 h-4 w-4 border-2 border-white bg-accent" />
+                  </div>}
+                </div>;
+              })}
+              <div className="absolute border-2 border-accent bg-transparent shadow-[0_0_0_1px_#000]"
+                style={{ left: boardWidth/2+camera.x-frameWidth/2, top: boardHeight/2+camera.y-frameHeight/2, width: frameWidth, height: frameHeight, transform:`rotate(${camera.rotation}deg)`, pointerEvents:'none' }}>
+                <span className="absolute -top-6 left-0 bg-accent px-1.5 py-0.5 text-[10px] font-bold text-white">CAMERA</span>
+              </div>
+            </div>
+
+            {board.scenes.length===0 && <div className="pointer-events-none absolute inset-0 flex items-center justify-center"><div className="border border-border-strong bg-bg-surface px-5 py-4 text-center"><ImagePlus className="mx-auto mb-2 h-6 w-6 text-accent" /><p className="text-sm font-semibold">Add your first photo</p><p className="mt-1 text-xs text-text-secondary">Your camera will frame it automatically.</p></div></div>}
+
+            <div className="absolute left-3 top-3 flex gap-1">
+              <button type="button" onClick={() => setViewZoom((z)=>clamp(z/1.15,0.045,0.65))} aria-label="Zoom out" className="touch-target h-11 w-11 border border-border-strong bg-black/95"><ZoomOut className="mx-auto h-4 w-4" /></button>
+              <button type="button" onClick={() => setViewZoom((z)=>clamp(z*1.15,0.045,0.65))} aria-label="Zoom in" className="touch-target h-11 w-11 border border-border-strong bg-black/95"><ZoomIn className="mx-auto h-4 w-4" /></button>
+              <button type="button" onClick={() => {setViewZoom(0.16);setViewRotation(0);setViewPan({x:0,y:0});}} aria-label="Reset board view" className="touch-target h-11 w-11 border border-border-strong bg-black/95"><RotateCcw className="mx-auto h-4 w-4" /></button>
+            </div>
+
+            <div className="absolute bottom-3 left-3 border border-border-strong bg-black/90 px-2 py-1 text-[10px] text-text-secondary">{editMode==='board'?'Drag photos · drag empty space to pan':'Drag to move camera frame'} · {Math.round(viewZoom*100)}%</div>
+
+            <div className="absolute right-3 top-3 z-30 w-36 sm:w-44">
+              <div className="mb-1 flex justify-end">
+                <button type="button" onClick={()=>setMiniMapOpen((v)=>!v)} className="touch-target flex h-9 items-center gap-1 border border-border-strong bg-black px-2 text-[10px]"><Map className="h-3.5 w-3.5" />Map {miniMapOpen?<ChevronUp className="h-3 w-3"/>:<ChevronDown className="h-3 w-3"/>}</button>
+              </div>
+              {miniMapOpen && <div className="relative aspect-[3/2] touch-none border border-border-strong bg-[#090909]"
+                onPointerDown={(event)=>{event.currentTarget.setPointerCapture(event.pointerId);miniMapMove(event);}}
+                onPointerMove={(event)=>{if(event.buttons)miniMapMove(event);}}>
+                {board.scenes.map((scene)=><div key={scene.id} className="absolute border border-white/50 bg-white/20" style={{left:`${(scene.x/board.width+0.5)*100}%`,top:`${(scene.y/board.height+0.5)*100}%`,width:`${Math.max(3,scene.width/board.width*100)}%`,height:`${Math.max(3,scene.height/board.height*100)}%`}} />)}
+                <div className="absolute border-2 border-accent" style={{left:`${(camera.x/board.width+0.5)*100}%`,top:`${(camera.y/board.height+0.5)*100}%`,width:`${Math.min(100,frameWidth/board.width*100)}%`,height:`${Math.min(100,frameHeight/board.height*100)}%`,transform:'translate(-50%,-50%)'}} />
+              </div>}
+            </div>
+          </div>
+
+          <div className="flex min-h-11 shrink-0 items-center justify-between border-t border-border-strong bg-black px-3">
+            <span className="min-w-0 truncate text-xs text-text-secondary">{selectedLabel}</span>
+            <button type="button" onClick={()=>setSceneStripOpen((v)=>!v)} className="touch-target inline-flex h-11 items-center gap-1 px-2 text-xs text-text-secondary">{sceneStripOpen?'Hide scenes':'Show scenes'} {sceneStripOpen?<ChevronDown className="h-3.5 w-3.5"/>:<ChevronUp className="h-3.5 w-3.5"/>}</button>
+          </div>
+          {sceneStripOpen && <div className="flex h-[88px] shrink-0 gap-2 overflow-x-auto border-t border-border bg-bg-surface px-3 py-2">
+            {board.scenes.map((scene,index)=><button key={scene.id} type="button" onClick={()=>frameScene(scene)} className={`flex h-full w-32 shrink-0 items-center gap-2 border p-1.5 text-left ${selectedId===scene.id?'border-accent bg-bg-active':'border-border-strong bg-bg-base'}`}>
+              <img src={assets[scene.assetKey||'']||scene.photoUrl} alt="" className="h-14 w-14 shrink-0 object-cover" />
+              <span className="min-w-0"><span className="block text-[10px] text-text-muted">SCENE {index+1}</span><span className="block truncate text-xs font-medium">{scene.name}</span></span>
+            </button>)}
+            {board.scenes.length===0&&<div className="flex items-center px-2 text-xs text-text-muted">Your scenes will appear here.</div>}
+          </div>}
+        </main>
+
+        <aside className="hidden w-60 shrink-0 flex-col border-l border-border-strong bg-bg-surface p-3 lg:flex">
+          <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-text-muted">Scene properties</h2>
+          {selectedScene ? <>
+            <div className="mb-3 overflow-hidden border border-border"><img src={assets[selectedScene.assetKey||'']||selectedScene.photoUrl} alt="" className="aspect-video w-full object-cover" /></div>
+            <p className="truncate text-sm font-semibold">{selectedScene.name}</p>
+            <div className="mt-4 border-t border-border pt-3">
+              <p className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-text-muted">Layers · bottom to top</p>
+              <div className="space-y-1 text-xs">
+                <div className="flex items-center justify-between border border-border px-2 py-2">Photo <Check className="h-3.5 w-3.5 text-success"/></div>
+                <div className="flex items-center justify-between border border-border px-2 py-2">Lyrics <span className="text-text-muted">Placeholder</span></div>
+                <div className="flex items-center justify-between border border-border px-2 py-2">Cutout <span className="text-text-muted">{selectedScene.cutoutUrl?'Available':'Optional'}</span></div>
+              </div>
+            </div>
+            <div className="mt-4 border-t border-border pt-3 text-[11px] text-text-secondary">
+              <p>X {Math.round(selectedScene.x)} · Y {Math.round(selectedScene.y)}</p>
+              <p className="mt-1">Scale {selectedScene.scale.toFixed(2)} · Rotation {Math.round(selectedScene.rotation)}°</p>
+            </div>
+          </> : <p className="text-xs text-text-muted">Select a photo to inspect its layers and placement.</p>}
+          <button type="button" onClick={()=>setShowExportModal(true)} className="mt-auto min-h-11 border border-border-strong px-3 text-xs font-semibold">Open export</button>
+        </aside>
+      </div>
+      <ExportModal />
     </div>
   );
 }

@@ -149,11 +149,37 @@ export interface SongMeta {
   trimEnd?: number | null;
 }
 
+export interface BoardScene {
+  id: string;
+  photoUrl: string;
+  assetKey?: string;
+  cutoutUrl?: string;
+  cutoutAssetKey?: string;
+  name: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  scale: number;
+  rotation: number;
+  wordIds: string[];
+}
+
+export interface BoardCameraKeyframe {
+  id: string;
+  time: number;
+  x: number;
+  y: number;
+  scale: number;
+  rotation: number;
+  easing: EasingName;
+}
+
 export interface BoardSettings {
   width: number;
   height: number;
-  scenes: Record<string, unknown>[];
-  cameraKeyframes: Record<string, unknown>[];
+  scenes: BoardScene[];
+  cameraKeyframes: BoardCameraKeyframe[];
   defaultPlacement: 'center';
 }
 

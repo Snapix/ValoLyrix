@@ -20,6 +20,8 @@ import type {
   TransitionSpec,
   VzoomSettings,
   ProjectMode,
+  BoardScene,
+  BoardCameraKeyframe,
 } from '../types/project';
 import {
   DEFAULT_TEXT_STYLE,
@@ -187,6 +189,9 @@ interface ProjectStoreState {
   applyImportedSong: (song: SongMeta, words: TimedWord[]) => void;
 
   importPhotoFiles: (files: File[], dropTime?: number) => Promise<void>;
+  addBoardPhotos: (files: File[], placement?: { x: number; y: number }) => Promise<void>;
+  updateBoardScene: (sceneId: string, patch: Partial<BoardScene>, recordHistory?: boolean) => void;
+  updateBoardCamera: (time: number, patch: Partial<BoardCameraKeyframe>, recordHistory?: boolean) => void;
   runPersonCutout: (mediaClipId: string, photoBlob: Blob, assetKey: string) => Promise<void>;
   cancelCutoutJob: (mediaClipId: string) => void;
   updateCutoutFromRefine: (mediaClipId: string, refinedBlob: Blob) => Promise<void>;
@@ -526,6 +531,92 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       });
       set({ showImportModal: false, isEditorOpen: false, isModePickerOpen: true });
       void preloadProjectImages(get().project);
+    },
+
+    addBoardPhotos: async (files, placement) => {
+      const imageFiles = files.filter((file) => file.type.startsWith('image/'));
+      if (!imageFiles.length) {
+        set({ toastMessage: 'Choose one or more image files.' });
+        return;
+      }
+      for (const file of imageFiles) {
+        try {
+          const normalized = await normalizePhoto(file);
+          await saveAssetBlob(normalized.assetKey, normalized.blob);
+          const current = get().project;
+          const board = current.board ?? createDefaultBoardSettings();
+          const index = board.scenes.length;
+          const sceneWidth = Math.min(920, Math.max(420, normalized.width));
+          const sceneHeight = sceneWidth * normalized.height / Math.max(1, normalized.width);
+          const x = placement?.x ?? (index === 0 ? 0 : (index % 2 ? 1450 : -1450));
+          const y = placement?.y ?? (index === 0 ? 0 : Math.floor(index / 2) * 1100);
+          const scene: BoardScene = {
+            id: uid('scene'),
+            photoUrl: normalized.url,
+            assetKey: normalized.assetKey,
+            name: file.name.replace(/\\.[^.]+$/, '') || `Scene ${index + 1}`,
+            x, y, width: sceneWidth, height: sceneHeight,
+            scale: 1, rotation: 0, wordIds: [],
+          };
+          const now = playbackClock.getTime();
+          const previous = [...board.cameraKeyframes].filter((key) => key.time <= now).sort((a,b) => b.time-a.time)[0]
+            ?? [...board.cameraKeyframes].sort((a,b) => a.time-b.time)[0]
+            ?? { x: 0, y: 0, scale: 1, rotation: 0 };
+          const firstScene = board.scenes.length === 0;
+          const camera: BoardCameraKeyframe = {
+            id: uid('board-camera'),
+            time: now,
+            x: firstScene ? scene.x : previous.x,
+            y: firstScene ? scene.y : previous.y,
+            scale: firstScene ? 1 : previous.scale,
+            rotation: firstScene ? 0 : previous.rotation,
+            easing: 'ease-in-out',
+          };
+          commitProject((prev) => ({
+            ...prev,
+            board: {
+              ...prev.board,
+              scenes: [...prev.board.scenes, scene],
+              cameraKeyframes: [
+                ...prev.board.cameraKeyframes.filter((key) => Math.abs(key.time - now) > 0.001),
+                camera,
+              ].sort((a,b) => a.time-b.time),
+            },
+          }));
+        } catch (error: any) {
+          set({ toastMessage: error?.message || `Could not add ${file.name}` });
+        }
+      }
+    },
+
+    updateBoardScene: (sceneId, patch, recordHistory = true) => {
+      commitProject((prev) => ({
+        ...prev,
+        board: {
+          ...prev.board,
+          scenes: prev.board.scenes.map((scene) => scene.id === sceneId ? { ...scene, ...patch } : scene),
+        },
+      }), recordHistory);
+    },
+
+    updateBoardCamera: (time, patch, recordHistory = true) => {
+      commitProject((prev) => {
+        const existing = prev.board.cameraKeyframes.find((key) => Math.abs(key.time - time) < 0.001);
+        const base: BoardCameraKeyframe = existing ?? {
+          id: uid('board-camera'), time, x: 0, y: 0, scale: 1, rotation: 0, easing: 'ease-in-out',
+        };
+        const next = { ...base, ...patch, time };
+        return {
+          ...prev,
+          board: {
+            ...prev.board,
+            cameraKeyframes: [
+              ...prev.board.cameraKeyframes.filter((key) => Math.abs(key.time - time) >= 0.001),
+              next,
+            ].sort((a,b) => a.time-b.time),
+          },
+        };
+      }, recordHistory);
     },
 
     importPhotoFiles: async (files, dropTime) => {
