@@ -1,8 +1,8 @@
 import { openDB, type IDBPDatabase } from 'idb';
-import type { Project, SavedStylePreset } from '../types/project';
+import { createDefaultBoardSettings, type Project, type SavedStylePreset } from '../types/project';
 
 const DB_NAME = 'valolyrix_db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 interface ValoLyrixDB {
   projects: { key: string; value: Project };
@@ -17,40 +17,73 @@ function getDb(): Promise<IDBPDatabase<ValoLyrixDB>> | null {
   if (typeof indexedDB === 'undefined') return null;
   if (!dbPromise) {
     dbPromise = openDB<ValoLyrixDB>(DB_NAME, DB_VERSION, {
-      upgrade(db) {
+      upgrade(db, oldVersion, _newVersion, transaction) {
+        // Preserve the existing object stores and all records. Only create stores
+        // when opening a brand-new database.
         if (!db.objectStoreNames.contains('projects')) db.createObjectStore('projects', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('assets')) db.createObjectStore('assets', { keyPath: 'key' });
         if (!db.objectStoreNames.contains('cutouts')) db.createObjectStore('cutouts', { keyPath: 'photoKey' });
         if (!db.objectStoreNames.contains('presets')) db.createObjectStore('presets', { keyPath: 'id' });
+
+        // v1 -> v2: cursor-update each project in-place. No stores are cleared,
+        // no records are deleted, and every legacy property is spread through.
+        if (oldVersion < 2 && oldVersion > 0) {
+          const cursorRequest = transaction.objectStore('projects').openCursor();
+          cursorRequest.onsuccess = () => {
+            const cursor = cursorRequest.result;
+            if (!cursor) return;
+            const record = cursor.value as Record<string, unknown>;
+            cursor.update({
+              ...record,
+              mode: 'classic',
+              board: record.board && typeof record.board === 'object'
+                ? record.board
+                : createDefaultBoardSettings(),
+            });
+            cursor.continue();
+          };
+        }
       },
     });
   }
   return dbPromise;
 }
 
+function normalizeProjectRecord(record: Project): Project {
+  const value = record as Project & { mode?: unknown; board?: unknown };
+  return {
+    ...value,
+    mode: value.mode === 'board' ? 'board' : 'classic',
+    board: value.board && typeof value.board === 'object'
+      ? value.board as Project['board']
+      : createDefaultBoardSettings(),
+  };
+}
+
 export async function saveProjectToDb(project: Project): Promise<void> {
   const db = await getDb();
   if (!db) return;
-  await db.put('projects', { ...project, updatedAt: Date.now() });
+  await db.put('projects', { ...normalizeProjectRecord(project), updatedAt: Date.now() });
 }
 
 export async function loadProjectsFromDb(): Promise<Project[]> {
   const db = await getDb();
   if (!db) return [];
-  const all = await db.getAll('projects');
+  const all = (await db.getAll('projects')).map(normalizeProjectRecord);
   return all.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
 }
 
 export async function loadProjectById(id: string): Promise<Project | null> {
   const db = await getDb();
   if (!db) return null;
-  return (await db.get('projects', id)) ?? null;
+  const record = await db.get('projects', id);
+  return record ? normalizeProjectRecord(record) : null;
 }
 
 export async function loadLatestProjectFromDb(): Promise<Project | null> {
   const db = await getDb();
   if (!db) return null;
-  const all = await db.getAll('projects');
+  const all = (await db.getAll('projects')).map(normalizeProjectRecord);
   if (!all.length) return null;
   all.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   return all[0] ?? null;

@@ -16,6 +16,7 @@ export function TopBar() {
   const setShowImportModal = useProjectStore((s) => s.setShowImportModal);
   const setShowExportModal = useProjectStore((s) => s.setShowExportModal);
   const returnToProjects = useProjectStore((s) => s.returnToProjects);
+  const returnToModePicker = useProjectStore((s) => s.returnToModePicker);
   const [showFormatMenu, setShowFormatMenu] = useState(false);
   const [showMore, setShowMore] = useState(false);
 
@@ -72,12 +73,13 @@ export function TopBar() {
         <button type="button" onClick={() => setShowExportModal(true)} data-testid="open-export-btn" className="export-action touch-target inline-flex h-9 items-center gap-1.5 px-3 text-xs font-bold">
           <Download className="h-4 w-4" /><span>Export</span>
         </button>
-        <div className="relative sm:hidden">
+        <div className="relative">
           <button type="button" onClick={() => setShowMore((v) => !v)} aria-label="More project actions" aria-expanded={showMore} className="touch-target flex h-9 w-9 items-center justify-center"><MoreHorizontal className="h-4 w-4" /></button>
           {showMore && <div className="absolute right-0 top-11 z-50 flex w-48 flex-col gap-1 border border-border-strong bg-black p-2">
-            <button type="button" onClick={() => { undo(); setShowMore(false); }} disabled={pastCount === 0} className="px-3 py-2 text-left text-xs">Undo</button>
-            <button type="button" onClick={() => { redo(); setShowMore(false); }} disabled={futureCount === 0} className="px-3 py-2 text-left text-xs">Redo</button>
-            <button type="button" onClick={() => { void save(); setShowMore(false); }} className="px-3 py-2 text-left text-xs">Save project</button>
+            <button type="button" onClick={() => { undo(); setShowMore(false); }} disabled={pastCount === 0} className="min-h-11 px-3 py-2 text-left text-xs">Undo</button>
+            <button type="button" onClick={() => { redo(); setShowMore(false); }} disabled={futureCount === 0} className="min-h-11 px-3 py-2 text-left text-xs">Redo</button>
+            <button type="button" onClick={() => { void save(); setShowMore(false); }} className="min-h-11 px-3 py-2 text-left text-xs">Save project</button>
+            <button type="button" onClick={() => { setShowMore(false); if (window.confirm("Switching keeps your song and photos. Animation settings are saved separately for each mode.")) void returnToModePicker(); }} className="min-h-11 px-3 py-2 text-left text-xs">Switch mode</button>
             <div className="border-t border-border-strong px-1 pt-2"><span className="px-2 text-[10px] uppercase tracking-wide text-text-muted">Aspect</span><div className="grid grid-cols-3 gap-1">{aspects.map((a) => <button key={a.id} type="button" onClick={() => { setAspect(a.id); setShowMore(false); }} className={`px-1 py-2 text-[10px] ${project.aspect === a.id ? 'border-accent bg-bg-active text-white' : 'text-text-secondary'}`}>{a.id}</button>)}</div><span className="px-2 text-[10px] uppercase tracking-wide text-text-muted">FPS</span><div className="grid grid-cols-2 gap-1">{[30, 60].map((rate) => <button key={rate} type="button" onClick={() => { setFps(rate); setShowMore(false); }} className={`px-2 py-2 text-xs ${project.fps === rate ? 'border-accent bg-bg-active text-white' : 'text-text-secondary'}`}>{rate} FPS</button>)}</div></div>
             <div className="border-t border-border-strong px-2 pt-2 text-[10px] text-text-muted" data-testid="build-stamp">{buildStamp}</div>
           </div>}

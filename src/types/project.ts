@@ -149,7 +149,29 @@ export interface SongMeta {
   trimEnd?: number | null;
 }
 
+export interface BoardSettings {
+  width: number;
+  height: number;
+  scenes: Record<string, unknown>[];
+  cameraKeyframes: Record<string, unknown>[];
+  defaultPlacement: 'center';
+}
+
+export type ProjectMode = 'classic' | 'board';
+
+export function createDefaultBoardSettings(): BoardSettings {
+  return {
+    width: 1920,
+    height: 1080,
+    scenes: [],
+    cameraKeyframes: [],
+    defaultPlacement: 'center',
+  };
+}
+
 export interface Project {
+  mode: ProjectMode;
+  board: BoardSettings;
   id: string;
   name: string;
   aspect: AspectRatio;

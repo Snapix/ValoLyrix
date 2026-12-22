@@ -19,12 +19,14 @@ import type {
   Transform,
   TransitionSpec,
   VzoomSettings,
+  ProjectMode,
 } from '../types/project';
 import {
   DEFAULT_TEXT_STYLE,
   DEFAULT_TRANSFORM,
   DEFAULT_TRANSITION,
   DEFAULT_VZOOM,
+  createDefaultBoardSettings,
 } from '../types/project';
 import { nearestFreeStart, syncLinkedClips } from '../engine/timelineRules';
 import { generateVzoomKeyframes, getLyricClips } from '../engine/vzoom';
@@ -51,6 +53,8 @@ const uid = (prefix: string) =>
 function createEmptyProject(aspect: AspectRatio = '9:16'): Project {
   return {
     id: uid('proj'),
+    mode: 'classic',
+    board: createDefaultBoardSettings(),
     name: 'Untitled Lyric Video',
     aspect,
     fps: 30,
@@ -141,7 +145,11 @@ interface ProjectStoreState {
   startNewProject: (aspect: AspectRatio) => Promise<void>;
   openProject: (id: string) => Promise<void>;
   returnToProjects: () => Promise<void>;
+  chooseMode: (mode: ProjectMode) => Promise<void>;
+  returnToModePicker: () => Promise<void>;
+  backToSongStep: () => void;
   isEditorOpen: boolean;
+  isModePickerOpen: boolean;
   isHydrated: boolean;
   recentProjects: Project[];
   setToast: (msg: string | null) => void;
@@ -228,6 +236,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
   return {
     project: createEmptyProject(),
     isEditorOpen: false,
+    isModePickerOpen: false,
     isHydrated: false,
     recentProjects: [],
     past: [],
@@ -284,6 +293,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
         selectedClipId: null,
         selectedKeyframeId: null,
         showImportModal: true,
+        isModePickerOpen: false,
         isEditorOpen: true,
       });
       await saveProjectToDb(project).catch(() => {});
@@ -329,6 +339,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
         selectedClipId: null,
         selectedKeyframeId: null,
         showImportModal: false,
+        isModePickerOpen: false,
         isEditorOpen: true,
       });
       void preloadProjectImages(restored);
@@ -341,7 +352,25 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       const current = get().project;
       await saveProjectToDb(current).catch(() => {});
       await get().refreshRecentProjects();
-      set({ isEditorOpen: false, showImportModal: false, selectedClipId: null, selectedKeyframeId: null });
+      set({ isEditorOpen: false, isModePickerOpen: false, showImportModal: false, selectedClipId: null, selectedKeyframeId: null });
+    },
+
+    chooseMode: async (mode) => {
+      const current = get().project;
+      const next = { ...current, mode, board: current.board ?? createDefaultBoardSettings() };
+      set({ project: next, isModePickerOpen: false, isEditorOpen: true, showImportModal: false });
+      await saveProjectToDb(next).catch(() => {});
+      await get().refreshRecentProjects();
+    },
+
+    returnToModePicker: async () => {
+      playbackClock.pause();
+      await saveProjectToDb(get().project).catch(() => {});
+      set({ isEditorOpen: false, isModePickerOpen: true, showImportModal: false });
+    },
+
+    backToSongStep: () => {
+      set({ isModePickerOpen: false, isEditorOpen: true, showImportModal: true });
     },
 
     beginGesture: () => {
@@ -491,7 +520,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
           tracks: [cameraTrack, personTrack, ...textTracks, mediaTrack, audioTrack],
         };
       });
-      set({ showImportModal: false });
+      set({ showImportModal: false, isEditorOpen: false, isModePickerOpen: true });
       void preloadProjectImages(get().project);
     },
 
