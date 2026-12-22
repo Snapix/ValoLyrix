@@ -25,6 +25,7 @@ export function TopBar() {
   const returnToProjects = useProjectStore((s) => s.returnToProjects);
   const startNewProject = useProjectStore((s) => s.startNewProject);
   const [showNewMenu, setShowNewMenu] = React.useState(false);
+  const buildCommit = String((import.meta as any).env?.VITE_BUILD_COMMIT || 'local').slice(0, 7);
 
   const aspects: { id: AspectRatio; label: string; icon: React.ReactNode }[] = [
     { id: '9:16', label: '9:16', icon: <RectangleVertical className="h-3.5 w-3.5" /> },
@@ -68,6 +69,8 @@ export function TopBar() {
           </button>
         ))}
       </div>
+
+      <span title={`Build ${buildCommit}`} className="hidden select-none font-mono text-[9px] text-text-muted xl:inline">BUILD {buildCommit}</span>
 
       {/* Actions */}
       <div className="flex items-center gap-1.5">
