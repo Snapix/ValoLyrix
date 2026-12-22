@@ -66,7 +66,7 @@ function normalizeProjectRecord(record: Project): Project {
     ...value,
     mode: value.mode === 'board' ? 'board' : 'classic',
     board: value.board && typeof value.board === 'object'
-      ? value.board as Project['board']
+      ? { ...createDefaultBoardSettings(), ...value.board, wordStates: value.board.wordStates ?? {} }
       : createDefaultBoardSettings(),
     bakedBoard: value.bakedBoard ?? null,
     // Keep the Classic-only settings snapshot in sync with the existing

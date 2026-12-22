@@ -22,6 +22,7 @@ import type {
   ProjectMode,
   BoardScene,
   BoardCameraKeyframe,
+  BoardWordState,
 } from '../types/project';
 import {
   ASPECT_DIMENSIONS,
@@ -194,6 +195,7 @@ interface ProjectStoreState {
   addBoardPhotos: (files: File[], placement?: { x: number; y: number }) => Promise<void>;
   updateBoardScene: (sceneId: string, patch: Partial<BoardScene>, recordHistory?: boolean) => void;
   updateBoardCamera: (time: number, patch: Partial<BoardCameraKeyframe>, recordHistory?: boolean) => void;
+  updateBoardWordState: (wordId: string, patch: Partial<BoardWordState>, recordHistory?: boolean) => void;
   runPersonCutout: (mediaClipId: string, photoBlob: Blob, assetKey: string) => Promise<void>;
   cancelCutoutJob: (mediaClipId: string) => void;
   updateCutoutFromRefine: (mediaClipId: string, refinedBlob: Blob) => Promise<void>;
@@ -618,6 +620,38 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
               ...prev.board.cameraKeyframes.filter((key) => Math.abs(key.time - time) >= 0.001),
               next,
             ].sort((a,b) => a.time-b.time),
+          },
+        };
+      }, recordHistory);
+    },
+
+    updateBoardWordState: (wordId, patch, recordHistory = true) => {
+      commitProject((prev) => {
+        const board = prev.board ?? createDefaultBoardSettings();
+        const previous = board.wordStates[wordId] ?? {
+          enabled: false,
+          sceneId: null,
+          x: 50,
+          y: 50,
+          style: { ...DEFAULT_TEXT_STYLE },
+        };
+        const next: BoardWordState = {
+          ...previous,
+          ...patch,
+          style: patch.style ? { ...previous.style, ...patch.style } : previous.style,
+        };
+        return {
+          ...prev,
+          board: {
+            ...board,
+            scenes: board.scenes.map((scene) => {
+              const withoutWord = scene.wordIds.filter((id) => id !== wordId);
+              return {
+                ...scene,
+                wordIds: next.sceneId === scene.id ? [...withoutWord, wordId] : withoutWord,
+              };
+            }),
+            wordStates: { ...board.wordStates, [wordId]: next },
           },
         };
       }, recordHistory);

@@ -175,11 +175,20 @@ export interface BoardCameraKeyframe {
   easing: EasingName;
 }
 
+export interface BoardWordState {
+  enabled: boolean;
+  sceneId: string | null;
+  x: number;
+  y: number;
+  style: TextStyle;
+}
+
 export interface BoardSettings {
   width: number;
   height: number;
   scenes: BoardScene[];
   cameraKeyframes: BoardCameraKeyframe[];
+  wordStates: Record<string, BoardWordState>;
   defaultPlacement: 'center';
 }
 
@@ -229,6 +238,7 @@ export function createDefaultBoardSettings(): BoardSettings {
     height: 1080,
     scenes: [],
     cameraKeyframes: [],
+    wordStates: {},
     defaultPlacement: 'center',
   };
 }
