@@ -145,6 +145,7 @@ export interface SongMeta {
   audioFileName?: string;
   lyricsSource?: string;
   timingType?: 'word' | 'line' | 'plain';
+  bpm?: number;
   trimStart?: number;
   trimEnd?: number | null;
 }

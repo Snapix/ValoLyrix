@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { TopBar } from '../editor/TopBar';
 import { ExportModal } from '../editor/ExportModal';
+import { BoardTimeline } from './BoardTimeline';
 import { ImportModal } from '../import/ImportModal';
 import { useProjectStore } from '../../store/useProjectStore';
 import { loadAssetBlob } from '../../engine/storage';
@@ -362,6 +363,7 @@ export function BoardWorkspace() {
           <button type="button" onClick={()=>setShowExportModal(true)} className="mt-auto min-h-11 border border-border-strong px-3 text-xs font-semibold">Open export</button>
         </aside>
       </div>
+      <BoardTimeline project={project} selectedSceneId={selectedId} onSelectScene={frameScene} />
       <ImportModal />
       <ExportModal />
     </div>
