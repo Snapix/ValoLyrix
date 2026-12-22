@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getCameraAt, getClipTransformAt } from '../drawFrame';
-import { DEFAULT_TRANSFORM, DEFAULT_TRANSITION, DEFAULT_VZOOM, type Clip, type Keyframe, type Project } from '../../types/project';
+import { DEFAULT_TRANSFORM, DEFAULT_TRANSITION, DEFAULT_VZOOM, createDefaultBoardSettings, type Clip, type Keyframe, type Project } from '../../types/project';
 
 const projectWithCamera = (keyframes: Keyframe[]): Project => ({
-  id: 'p1', name: 'Test', aspect: '9:16', fps: 30, duration: 20, song: null, vzoom: DEFAULT_VZOOM, updatedAt: 0,
+  id: 'p1', mode: 'classic', classicSettings: { vzoom: DEFAULT_VZOOM }, board: createDefaultBoardSettings(), name: 'Test', aspect: '9:16', fps: 30, duration: 20, song: null, vzoom: DEFAULT_VZOOM, updatedAt: 0,
   tracks: [{
     id: 'track-camera', type: 'camera', name: 'Camera', visible: true, locked: false,
     clips: [{ id: 'camera-global', type: 'camera', name: 'Camera', start: 0, duration: 86400, visible: true, locked: false, transform: DEFAULT_TRANSFORM, keyframes, transitionIn: DEFAULT_TRANSITION, motionPreset: 'none' }],
