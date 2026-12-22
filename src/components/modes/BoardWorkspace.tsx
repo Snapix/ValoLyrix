@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeft, Camera, Check, ChevronDown, ChevronUp, ImagePlus, Map,
-  Move, RotateCcw, RotateCw, Undo2, Redo2, X, ZoomIn, ZoomOut,
+  Camera, Check, ChevronDown, ChevronUp, ImagePlus, Map as MapIcon,
+  Move, RotateCcw, RotateCw, Undo2, Redo2, ZoomIn, ZoomOut,
 } from 'lucide-react';
 import { TopBar } from '../editor/TopBar';
 import { ExportModal } from '../editor/ExportModal';
@@ -65,7 +65,7 @@ export function BoardWorkspace() {
   const [toast, setToast] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
-  const pointersRef = useRef<Map<number, Point>>(new Map());
+  const pointersRef = useRef<globalThis.Map<number, Point>>(new globalThis.Map());
   const dragRef = useRef<DragState | null>(null);
   const spaceRef = useRef(false);
   const projectRef = useRef(project);
@@ -151,6 +151,8 @@ export function BoardWorkspace() {
     if (!list.length) return;
     const center = pendingPlacement ?? { x: -viewPan.x / viewZoom, y: -viewPan.y / viewZoom };
     await addBoardPhotos(list, center);
+    const scenes = useProjectStore.getState().project.board.scenes;
+    if (scenes.length) setSelectedId(scenes[scenes.length-1].id);
     setPendingPlacement(null);
   };
 
@@ -198,8 +200,9 @@ export function BoardWorkspace() {
       setViewRotation(drag.rotation + angleBetween(a,b) - drag.angle);
       return;
     }
-    const dx = (point.x-drag.start.x);
-    const dy = (point.y-drag.start.y);
+    if (!('start' in drag)) return;
+    const dx = point.x-drag.start.x;
+    const dy = point.y-drag.start.y;
     if (drag.kind === 'scene') updateBoardScene(drag.id, { x: drag.origin.x + dx/viewZoom, y: drag.origin.y + dy/viewZoom }, false);
     else if (drag.kind === 'scale') updateBoardScene(drag.id, { scale: clamp(drag.originScale + (dx+dy)/520, 0.25, 3.5) }, false);
     else if (drag.kind === 'rotate') updateBoardScene(drag.id, { rotation: drag.originRotation + dx*0.6 }, false);
@@ -212,7 +215,6 @@ export function BoardWorkspace() {
     if (drag?.kind === 'scene' || drag?.kind === 'scale' || drag?.kind === 'rotate') {
       commitGesture();
     } else if (drag?.kind === 'camera') {
-      const current = cameraAt(projectRef.current.board.cameraKeyframes, playbackClock.getTime());
       commitGesture();
     }
     if (drag?.kind === 'pan') {
@@ -293,7 +295,7 @@ export function BoardWorkspace() {
 
             <div className="absolute right-3 top-3 z-30 w-36 sm:w-44">
               <div className="mb-1 flex justify-end">
-                <button type="button" onClick={()=>setMiniMapOpen((v)=>!v)} className="touch-target flex h-9 items-center gap-1 border border-border-strong bg-black px-2 text-[10px]"><Map className="h-3.5 w-3.5" />Map {miniMapOpen?<ChevronUp className="h-3 w-3"/>:<ChevronDown className="h-3 w-3"/>}</button>
+                <button type="button" onClick={()=>setMiniMapOpen((v)=>!v)} className="touch-target flex h-9 items-center gap-1 border border-border-strong bg-black px-2 text-[10px]"><MapIcon className="h-3.5 w-3.5" />Map {miniMapOpen?<ChevronUp className="h-3 w-3"/>:<ChevronDown className="h-3 w-3"/>}</button>
               </div>
               {miniMapOpen && <div className="relative aspect-[3/2] touch-none border border-border-strong bg-[#090909]"
                 onPointerDown={(event)=>{beginGesture();event.currentTarget.setPointerCapture(event.pointerId);miniMapMove(event);}}
