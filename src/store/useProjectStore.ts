@@ -555,7 +555,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
             id: uid('scene'),
             photoUrl: normalized.url,
             assetKey: normalized.assetKey,
-            name: file.name.replace(/\\.[^.]+$/, '') || `Scene ${index + 1}`,
+            name: file.name.replace(/\.[^.]+$/, '') || `Scene ${index + 1}`,
             x, y, width: sceneWidth, height: sceneHeight,
             scale: 1, rotation: 0, wordIds: [],
           };

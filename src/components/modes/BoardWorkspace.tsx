@@ -170,7 +170,14 @@ export function BoardWorkspace() {
     if (scene && editMode === 'board' && !spaceRef.current) {
       beginGesture();
       setSelectedId(scene.id);
-      dragRef.current = { kind: 'scene', id: scene.id, start: point, origin: { x: scene.x, y: scene.y } };
+      const handle = (event.target as HTMLElement).closest('[data-board-handle]') as HTMLElement | null;
+      if (handle?.dataset.boardHandle === 'scale') {
+        dragRef.current = { kind: 'scale', id: scene.id, start: point, originScale: scene.scale };
+      } else if (handle?.dataset.boardHandle === 'rotate') {
+        dragRef.current = { kind: 'rotate', id: scene.id, start: point, originRotation: scene.rotation };
+      } else {
+        dragRef.current = { kind: 'scene', id: scene.id, start: point, origin: { x: scene.x, y: scene.y } };
+      }
     } else if (editMode === 'camera' && !spaceRef.current) {
       beginGesture();
       dragRef.current = { kind: 'camera', start: point, origin: { x: camera.x, y: camera.y } };
@@ -194,15 +201,16 @@ export function BoardWorkspace() {
     const dx = (point.x-drag.start.x);
     const dy = (point.y-drag.start.y);
     if (drag.kind === 'scene') updateBoardScene(drag.id, { x: drag.origin.x + dx/viewZoom, y: drag.origin.y + dy/viewZoom }, false);
+    else if (drag.kind === 'scale') updateBoardScene(drag.id, { scale: clamp(drag.originScale + (dx+dy)/520, 0.25, 3.5) }, false);
+    else if (drag.kind === 'rotate') updateBoardScene(drag.id, { rotation: drag.originRotation + dx*0.6 }, false);
     else if (drag.kind === 'camera') cameraPatch({ x: drag.origin.x - dx/viewZoom, y: drag.origin.y - dy/viewZoom }, false);
     else if (drag.kind === 'pan') setViewPan({ x: drag.origin.x + dx, y: drag.origin.y + dy });
   };
 
   const pointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current;
-    if (drag?.kind === 'scene') {
-      const scene = projectRef.current.board.scenes.find((item) => item.id === drag.id);
-      if (scene) commitGesture();
+    if (drag?.kind === 'scene' || drag?.kind === 'scale' || drag?.kind === 'rotate') {
+      commitGesture();
     } else if (drag?.kind === 'camera') {
       const current = cameraAt(projectRef.current.board.cameraKeyframes, playbackClock.getTime());
       commitGesture();
@@ -259,10 +267,10 @@ export function BoardWorkspace() {
                   <div className="pointer-events-none absolute inset-0 flex items-center justify-center border border-dashed border-white/20 bg-black/10 text-[11px] font-semibold tracking-wide text-white/70">LYRICS</div>
                   {scene.cutoutUrl && <img src={scene.cutoutUrl} alt="" draggable={false} className="pointer-events-none absolute inset-0 h-full w-full object-contain" />}
                   {selectedId===scene.id && <div className="pointer-events-none absolute -inset-1 border-2 border-accent">
-                    <span className="absolute -left-2 -top-2 h-4 w-4 border-2 border-white bg-accent" />
-                    <span className="absolute -right-2 -top-2 h-4 w-4 border-2 border-white bg-accent" />
-                    <span className="absolute -bottom-2 -right-2 h-4 w-4 border-2 border-white bg-accent" />
-                    <span className="absolute -bottom-2 -left-2 h-4 w-4 border-2 border-white bg-accent" />
+                    <span className="pointer-events-auto absolute -left-2 -top-2 h-4 w-4 border-2 border-white bg-accent" />
+                    <span data-board-handle="rotate" className="pointer-events-auto absolute left-1/2 -top-5 h-4 w-4 -translate-x-1/2 rounded-full border-2 border-white bg-accent" />
+                    <span data-board-handle="scale" className="pointer-events-auto absolute -bottom-2 -right-2 h-4 w-4 border-2 border-white bg-accent" />
+                    <span className="pointer-events-auto absolute -bottom-2 -left-2 h-4 w-4 border-2 border-white bg-accent" />
                   </div>}
                 </div>;
               })}
@@ -298,7 +306,7 @@ export function BoardWorkspace() {
           </div>
 
           <div className="flex min-h-11 shrink-0 items-center justify-between border-t border-border-strong bg-black px-3">
-            <span className="min-w-0 truncate text-xs text-text-secondary">{selectedLabel}</span>
+            <div className="min-w-0 truncate"><span className="text-xs text-text-secondary">{selectedLabel}</span>{selectedScene && <span className="ml-3 text-[10px] text-text-muted">Photo · Lyrics · {selectedScene.cutoutUrl?'Cutout':'Cutout optional'}</span>}</div>
             <button type="button" onClick={()=>setSceneStripOpen((v)=>!v)} className="touch-target inline-flex h-11 items-center gap-1 px-2 text-xs text-text-secondary">{sceneStripOpen?'Hide scenes':'Show scenes'} {sceneStripOpen?<ChevronDown className="h-3.5 w-3.5"/>:<ChevronUp className="h-3.5 w-3.5"/>}</button>
           </div>
           {sceneStripOpen && <div className="flex h-[88px] shrink-0 gap-2 overflow-x-auto border-t border-border bg-bg-surface px-3 py-2">
