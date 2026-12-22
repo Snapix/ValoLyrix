@@ -36,7 +36,8 @@ function formatTrimTime(seconds: number) { const m = Math.floor(seconds / 60); c
 
 export function ImportModal() {
   const open = useProjectStore((s) => s.showImportModal);
-  const projectId = useProjectStore((s) => s.project.id);
+  const project = useProjectStore((s) => s.project);
+  const projectId = project.id;
   const setShowImportModal = useProjectStore((s) => s.setShowImportModal);
   const applyImportedSong = useProjectStore((s) => s.applyImportedSong);
 
@@ -63,6 +64,31 @@ export function ImportModal() {
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => () => { if (timeoutRef.current) clearTimeout(timeoutRef.current); trimAudioRef.current?.pause(); }, []);
+  // When returning from the mode picker (or reopening Import), repopulate
+  // the form from the project so the song and timed lyrics are not lost.
+  useEffect(() => {
+    if (!open || !project.song) return;
+    setSongMeta(project.song);
+    const savedWords = project.tracks
+      .filter((track) => track.type === 'text')
+      .flatMap((track) => track.clips)
+      .filter((clip) => clip.text)
+      .map((clip) => ({
+        text: clip.text || '',
+        start: clip.start,
+        end: clip.start + clip.duration,
+        lineId: clip.lineId || clip.id,
+      }));
+    if (savedWords.length) {
+      setSummary(buildImportSummary(
+        savedWords,
+        project.song.timingType || 'plain',
+        project.song.lyricsSource || 'Saved project',
+        project.song.duration,
+      ));
+      setLookupMessage('Song and lyrics are loaded in this project.');
+    }
+  }, [open, project.id]);
   useEffect(() => { const audio = trimAudioRef.current; if (!audio || !trimStep) return; audio.pause(); setTrimPlaying(false); audio.currentTime = trimStart; }, [trimStart, trimStep]);
   useEffect(() => { const audio = trimAudioRef.current; if (!audio || !trimStep) return; if (audio.currentTime > trimEnd) audio.currentTime = trimEnd; if (audio.currentTime >= trimEnd) { audio.pause(); setTrimPlaying(false); } }, [trimEnd, trimStep]);
   const toggleTrimPreview = async () => { const audio = trimAudioRef.current; if (!audio) return; if (trimPlaying) { audio.pause(); setTrimPlaying(false); return; } if (audio.currentTime < trimStart || audio.currentTime >= trimEnd) audio.currentTime = trimStart; try { await audio.play(); setTrimPlaying(true); } catch { setError('Could not play audio preview.'); } };
