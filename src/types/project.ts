@@ -167,6 +167,7 @@ export interface BoardScene {
 
 export interface BoardCameraKeyframe {
   id: string;
+  sceneId?: string;
   time: number;
   x: number;
   y: number;
@@ -218,6 +219,7 @@ export interface BakedBoardWordClip {
 export interface BakedBoard {
   version: 1;
   createdAt: number;
+  sourceFingerprint: string;
   scenes: BakedBoardSceneClip[];
   words: BakedBoardWordClip[];
   cameraKeyframes: BoardCameraKeyframe[];

@@ -34,6 +34,7 @@ import {
 } from '../types/project';
 import { nearestFreeStart, syncLinkedClips } from '../engine/timelineRules';
 import { generateVzoomKeyframes, getLyricClips } from '../engine/vzoom';
+import { createBakedBoard } from '../engine/boardBake';
 import { normalizePhoto } from '../engine/photoNormalize';
 import {
   deleteStylePreset,
@@ -196,6 +197,7 @@ interface ProjectStoreState {
   updateBoardScene: (sceneId: string, patch: Partial<BoardScene>, recordHistory?: boolean) => void;
   updateBoardCamera: (time: number, patch: Partial<BoardCameraKeyframe>, recordHistory?: boolean) => void;
   updateBoardWordState: (wordId: string, patch: Partial<BoardWordState>, recordHistory?: boolean) => void;
+  bakeBoard: () => void;
   runPersonCutout: (mediaClipId: string, photoBlob: Blob, assetKey: string) => Promise<void>;
   cancelCutoutJob: (mediaClipId: string) => void;
   updateCutoutFromRefine: (mediaClipId: string, refinedBlob: Blob) => Promise<void>;
@@ -655,6 +657,13 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
           },
         };
       }, recordHistory);
+    },
+
+    bakeBoard: () => {
+      const current = get().project;
+      const bakedBoard = createBakedBoard(current);
+      commitProject((prev) => ({ ...prev, bakedBoard }), true);
+      set({ toastMessage: 'Board baked successfully.' });
     },
 
     importPhotoFiles: async (files, dropTime) => {
