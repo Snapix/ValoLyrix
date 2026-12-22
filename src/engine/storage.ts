@@ -34,7 +34,7 @@ function getDb(): Promise<IDBPDatabase<ValoLyrixDB>> | null {
             while (cursor) {
               const record = cursor.value as Record<string, unknown>;
               const vzoom = record.vzoom;
-              cursor.update({
+              await cursor.update({
                 ...record,
                 mode: 'classic',
                 board: record.board && typeof record.board === 'object'
@@ -68,14 +68,14 @@ function normalizeProjectRecord(record: Project): Project {
     board: value.board && typeof value.board === 'object'
       ? value.board as Project['board']
       : createDefaultBoardSettings(),
-    classicSettings: value.classicSettings && typeof value.classicSettings === 'object'
-      ? value.classicSettings as Project['classicSettings']
-      : {
-          vzoom: value.vzoom,
-          motionBlur: value.motionBlur,
-          sceneEffect: value.sceneEffect,
-          sceneEffectIntensity: value.sceneEffectIntensity,
-        },
+    // Keep the Classic-only settings snapshot in sync with the existing
+    // Classic fields. Board settings remain isolated in the board block.
+    classicSettings: {
+      vzoom: value.vzoom,
+      motionBlur: value.motionBlur,
+      sceneEffect: value.sceneEffect,
+      sceneEffectIntensity: value.sceneEffectIntensity,
+    },
   };
 }
 
