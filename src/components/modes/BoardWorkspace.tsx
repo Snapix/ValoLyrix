@@ -19,7 +19,7 @@ type DragState =
   | { kind: 'pan'; start: Point; origin: Point; placement: Point }
   | { kind: 'scale'; id: string; start: Point; originScale: number }
   | { kind: 'rotate'; id: string; start: Point; originRotation: number }
-  | { kind: 'pinch'; distance: number; angle: number; zoom: number; rotation: number; pan: Point };
+  | { kind: 'pinch'; target: 'view' | 'camera'; distance: number; angle: number; zoom: number; rotation: number; pan: Point };
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 const angleBetween = (a: Point, b: Point) => Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
@@ -177,7 +177,8 @@ export function BoardWorkspace() {
     if (pointersRef.current.size === 2) {
       if (dragRef.current && dragRef.current.kind !== 'pinch') commitGesture();
       const [a,b] = Array.from(pointersRef.current.values());
-      dragRef.current = { kind: 'pinch', distance: distanceBetween(a,b), angle: angleBetween(a,b), zoom: viewZoom, rotation: viewRotation, pan: viewPan };
+      if (editMode === 'camera') beginGesture();
+      dragRef.current = { kind: 'pinch', target: editMode === 'camera' ? 'camera' : 'view', distance: distanceBetween(a,b), angle: angleBetween(a,b), zoom: editMode === 'camera' ? camera.scale : viewZoom, rotation: editMode === 'camera' ? camera.rotation : viewRotation, pan: viewPan };
       return;
     }
     const target = (event.target as HTMLElement).closest('[data-scene-id]') as HTMLElement | null;
@@ -210,8 +211,10 @@ export function BoardWorkspace() {
     if (drag.kind === 'pinch' && pointersRef.current.size >= 2) {
       const [a,b] = Array.from(pointersRef.current.values());
       const ratio = distanceBetween(a,b) / Math.max(1,drag.distance);
-      setViewZoom(clamp(drag.zoom * ratio, 0.045, 0.65));
-      setViewRotation(drag.rotation + angleBetween(a,b) - drag.angle);
+      const nextZoom = clamp(drag.zoom * ratio, 0.2, 3.5);
+      const nextRotation = drag.rotation + angleBetween(a,b) - drag.angle;
+      if (drag.target === 'camera') cameraPatch({ scale: nextZoom, rotation: nextRotation }, false);
+      else { setViewZoom(clamp(nextZoom, 0.045, 0.65)); setViewRotation(nextRotation); }
       return;
     }
     if (!('start' in drag)) return;
@@ -239,6 +242,7 @@ export function BoardWorkspace() {
       setPendingPlacement(moved < 6 ? drag.placement : null);
     }
     pointersRef.current.delete(event.pointerId);
+    if (pointersRef.current.size === 0 && drag?.kind === 'pinch' && drag.target === 'camera') commitGesture();
     if (pointersRef.current.size < 2) dragRef.current = null;
   };
 
@@ -271,7 +275,7 @@ export function BoardWorkspace() {
         <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           <div ref={viewportRef} className={`relative min-h-0 flex-1 touch-none overflow-hidden bg-black ${spaceDown?'cursor-grab':''}`}
             onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp}
-            onPointerCancel={pointerUp} onWheel={(event) => { event.preventDefault(); setViewZoom((value) => clamp(value * (event.deltaY < 0 ? 1.1 : 0.9),0.045,0.65)); }}
+            onPointerCancel={pointerUp} onWheel={(event) => { event.preventDefault(); const factor = event.deltaY < 0 ? 1.1 : 0.9; if (editMode === 'camera') cameraPatch({ scale: clamp(camera.scale * factor, 0.2, 3.5) }, true); else setViewZoom((value) => clamp(value * factor,0.045,0.65)); }}
             onDoubleClick={() => { setViewZoom(0.16); setViewRotation(0); setViewPan({x:0,y:0}); }}>
             <div className="pointer-events-none absolute left-1/2 top-1/2 border border-[#1b1b1b] bg-[#070707]"
               style={{ width: boardWidth, height: boardHeight, transform: `translate(-50%,-50%) translate(${viewPan.x}px,${viewPan.y}px) scale(${viewZoom}) rotate(${viewRotation}deg)`, transformOrigin:'center' }}>
@@ -304,7 +308,7 @@ export function BoardWorkspace() {
             <div className="absolute left-3 top-3 flex gap-1" onPointerDown={(event)=>event.stopPropagation()} onPointerUp={(event)=>event.stopPropagation()}>
               <button type="button" onClick={() => setViewZoom((z)=>clamp(z/1.15,0.045,0.65))} aria-label="Zoom out" className="touch-target h-11 w-11 border border-border-strong bg-black/95"><ZoomOut className="mx-auto h-4 w-4" /></button>
               <button type="button" onClick={() => setViewZoom((z)=>clamp(z*1.15,0.045,0.65))} aria-label="Zoom in" className="touch-target h-11 w-11 border border-border-strong bg-black/95"><ZoomIn className="mx-auto h-4 w-4" /></button>
-              <button type="button" onClick={() => setViewRotation((r)=>r+15)} aria-label="Rotate board view" className="touch-target h-11 w-11 border border-border-strong bg-black/95"><RotateCw className="mx-auto h-4 w-4" /></button>
+              <button type="button" onClick={() => editMode === 'camera' ? cameraPatch({ rotation: camera.rotation + 15 }, true) : setViewRotation((r)=>r+15)} aria-label="Rotate board view" className="touch-target h-11 w-11 border border-border-strong bg-black/95"><RotateCw className="mx-auto h-4 w-4" /></button>
               <button type="button" onClick={() => {setViewZoom(0.16);setViewRotation(0);setViewPan({x:0,y:0});}} aria-label="Reset board view" className="touch-target h-11 w-11 border border-border-strong bg-black/95"><RotateCcw className="mx-auto h-4 w-4" /></button>
             </div>
 
