@@ -27,6 +27,13 @@ export function TopBar() {
   ];
 
   const save = async () => { await saveProjectToDb(project); };
+  const switchMode = () => {
+    setShowMore(false);
+    setShowFormatMenu(false);
+    if (window.confirm("Switching keeps your song and photos. Animation settings are saved separately for each mode.")) {
+      void returnToModePicker();
+    }
+  };
   const buildCommit = import.meta.env.VITE_BUILD_COMMIT || 'local';
   const buildDate = import.meta.env.VITE_BUILD_DATE || 'unknown';
   const buildStamp = `Build: ${buildCommit} · ${buildDate}`;
@@ -65,6 +72,7 @@ export function TopBar() {
               <div className="border-t border-border-strong pt-2">
                 <span className="mb-1 block px-1 text-[10px] font-semibold uppercase tracking-wider text-text-muted">Frame rate</span>
                 <div className="grid grid-cols-2 gap-1">{[30, 60].map((rate) => <button key={rate} type="button" onClick={() => { setFps(rate); setShowFormatMenu(false); }} className={`py-2 text-xs ${project.fps === rate ? 'border-accent bg-bg-active text-white' : 'text-text-secondary'}`}>{rate} FPS</button>)}</div>
+                <button type="button" onClick={switchMode} className="mt-2 min-h-11 w-full border-t border-border-strong px-2 pt-2 text-left text-xs font-medium text-text-primary">Switch mode</button>
               </div>
               <div className="border-t border-border-strong px-2 pt-2 text-[10px] text-text-muted" data-testid="build-stamp">{buildStamp}</div>
             </div>
@@ -79,7 +87,7 @@ export function TopBar() {
             <button type="button" onClick={() => { undo(); setShowMore(false); }} disabled={pastCount === 0} className="min-h-11 px-3 py-2 text-left text-xs">Undo</button>
             <button type="button" onClick={() => { redo(); setShowMore(false); }} disabled={futureCount === 0} className="min-h-11 px-3 py-2 text-left text-xs">Redo</button>
             <button type="button" onClick={() => { void save(); setShowMore(false); }} className="min-h-11 px-3 py-2 text-left text-xs">Save project</button>
-            <button type="button" onClick={() => { setShowMore(false); if (window.confirm("Switching keeps your song and photos. Animation settings are saved separately for each mode.")) void returnToModePicker(); }} className="min-h-11 px-3 py-2 text-left text-xs">Switch mode</button>
+            <button type="button" onClick={switchMode} className="min-h-11 px-3 py-2 text-left text-xs">Switch mode</button>
             <div className="border-t border-border-strong px-1 pt-2"><span className="px-2 text-[10px] uppercase tracking-wide text-text-muted">Aspect</span><div className="grid grid-cols-3 gap-1">{aspects.map((a) => <button key={a.id} type="button" onClick={() => { setAspect(a.id); setShowMore(false); }} className={`px-1 py-2 text-[10px] ${project.aspect === a.id ? 'border-accent bg-bg-active text-white' : 'text-text-secondary'}`}>{a.id}</button>)}</div><span className="px-2 text-[10px] uppercase tracking-wide text-text-muted">FPS</span><div className="grid grid-cols-2 gap-1">{[30, 60].map((rate) => <button key={rate} type="button" onClick={() => { setFps(rate); setShowMore(false); }} className={`px-2 py-2 text-xs ${project.fps === rate ? 'border-accent bg-bg-active text-white' : 'text-text-secondary'}`}>{rate} FPS</button>)}</div></div>
             <div className="border-t border-border-strong px-2 pt-2 text-[10px] text-text-muted" data-testid="build-stamp">{buildStamp}</div>
           </div>}
