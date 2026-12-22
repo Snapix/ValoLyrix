@@ -228,6 +228,7 @@ export interface BakedBoard {
 }
 
 export type ProjectMode = 'classic' | 'board';
+export type BoardView = 'edit' | 'review';
 
 export interface ClassicSettings {
   vzoom: VzoomSettings;
@@ -249,6 +250,7 @@ export function createDefaultBoardSettings(): BoardSettings {
 
 export interface Project {
   mode: ProjectMode;
+  boardView?: BoardView;
   classicSettings: ClassicSettings;
   board: BoardSettings;
   bakedBoard: BakedBoard | null;
