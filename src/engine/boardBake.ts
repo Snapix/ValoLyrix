@@ -45,6 +45,7 @@ export function createBakedBoard(project: Project, createdAt = Date.now()): Bake
 
   return {
     version: 1,
+    audio: { volume: 1, offset: 0 },
     createdAt,
     sourceFingerprint: JSON.stringify({ scenes: board.scenes, cameraKeyframes: board.cameraKeyframes, wordStates: board.wordStates }),
     scenes,

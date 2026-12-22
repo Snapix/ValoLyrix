@@ -10,7 +10,7 @@ import { ImportModal } from '../import/ImportModal';
 import { useProjectStore } from '../../store/useProjectStore';
 import { loadAssetBlob } from '../../engine/storage';
 import { playbackClock } from '../../engine/playbackClock';
-import { ASPECT_DIMENSIONS, type BoardCameraKeyframe, type BoardScene } from '../../types/project';
+import { ASPECT_DIMENSIONS, type BoardCameraKeyframe, type BoardScene, type TransitionType } from '../../types/project';
 
 type EditMode = 'board' | 'camera';
 type Point = { x: number; y: number };
@@ -45,6 +45,11 @@ export function BoardWorkspace() {
   const beginGesture = useProjectStore((s) => s.beginGesture);
   const commitGesture = useProjectStore((s) => s.commitGesture);
   const updateBoardCamera = useProjectStore((s) => s.updateBoardCamera);
+  const bakeBoard = useProjectStore((s) => s.bakeBoard);
+  const setBoardView = useProjectStore((s) => s.setBoardView);
+  const updateBakedScene = useProjectStore((s) => s.updateBakedScene);
+  const updateBakedWord = useProjectStore((s) => s.updateBakedWord);
+  const updateBakedAudio = useProjectStore((s) => s.updateBakedAudio);
   const undo = useProjectStore((s) => s.undo);
   const redo = useProjectStore((s) => s.redo);
   const pastCount = useProjectStore((s) => s.past.length);
@@ -74,6 +79,8 @@ export function BoardWorkspace() {
   projectRef.current = project;
 
   const board = project.board;
+  const reviewMode = project.boardView === 'review' && project.bakedBoard !== null;
+  const isBakeStale = Boolean(project.bakedBoard && project.bakedBoard.sourceFingerprint !== JSON.stringify({ scenes: board.scenes, cameraKeyframes: board.cameraKeyframes, wordStates: board.wordStates }));
   const selectedScene = board.scenes.find((scene) => scene.id === selectedId) ?? null;
   const camera = useMemo(() => cameraAt(board.cameraKeyframes, displayTime), [board.cameraKeyframes, displayTime]);
   const aspect = ASPECT_DIMENSIONS[project.aspect];
@@ -171,6 +178,7 @@ export function BoardWorkspace() {
   };
 
   const pointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (reviewMode) return;
     if (event.button !== 0 && event.pointerType === 'mouse') return;
     const point = { x: event.clientX, y: event.clientY };
     pointersRef.current.set(event.pointerId, point);
@@ -248,6 +256,7 @@ export function BoardWorkspace() {
   };
 
   const miniMapMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (reviewMode) return;
     const rect = event.currentTarget.getBoundingClientRect();
     const x = ((event.clientX - rect.left) / rect.width - 0.5) * boardWidth;
     const y = ((event.clientY - rect.top) / rect.height - 0.5) * boardHeight;
@@ -261,8 +270,10 @@ export function BoardWorkspace() {
       <TopBar />
       <div className="flex min-h-12 shrink-0 items-center gap-2 border-b border-border-strong bg-black px-2 sm:px-3">
         <div className="flex shrink-0 items-center gap-1">
-          <button type="button" onClick={() => setEditMode('board')} aria-pressed={editMode==='board'} className={`min-h-11 border px-3 text-xs font-semibold ${editMode==='board'?'border-accent bg-bg-active text-white':'border-border-strong text-text-secondary'}`}><Move className="mr-1 inline h-4 w-4" />Edit Board</button>
-          <button type="button" onClick={() => setEditMode('camera')} aria-pressed={editMode==='camera'} className={`min-h-11 border px-3 text-xs font-semibold ${editMode==='camera'?'border-accent bg-bg-active text-white':'border-border-strong text-text-secondary'}`}><Camera className="mr-1 inline h-4 w-4" />Edit Camera</button>
+          <button type="button" onClick={() => setEditMode('board')} disabled={reviewMode} aria-pressed={editMode==='board'} className={`min-h-11 border px-3 text-xs font-semibold ${editMode==='board'?'border-accent bg-bg-active text-white':'border-border-strong text-text-secondary'}`}><Move className="mr-1 inline h-4 w-4" />Edit Board</button>
+          <button type="button" onClick={() => setEditMode('camera')} disabled={reviewMode} aria-pressed={editMode==='camera'} className={`min-h-11 border px-3 text-xs font-semibold ${editMode==='camera'?'border-accent bg-bg-active text-white':'border-border-strong text-text-secondary'}`}><Camera className="mr-1 inline h-4 w-4" />Edit Camera</button>
+          {reviewMode ? <button type="button" onClick={() => { const now = playbackClock.getTime(); const baked = project.bakedBoard; const nearest = baked?.scenes.reduce<typeof baked.scenes[number] | null>((best, item) => best === null || Math.abs(item.start - now) < Math.abs(best.start - now) ? item : best, null); setSelectedId(nearest?.sceneId ?? null); setBoardView('edit'); }} className="min-h-11 border border-accent px-3 text-xs font-semibold">Edit in Board</button> : <button type="button" disabled={!project.bakedBoard} title={project.bakedBoard ? 'Open the baked result in Review' : 'Bake the Board before opening Review'} onClick={() => setBoardView('review')} className="min-h-11 border border-border-strong px-3 text-xs disabled:cursor-not-allowed disabled:opacity-40">Open in Review</button>}
+          <button type="button" onClick={() => { if (reviewMode && !window.confirm('Re-baking will discard Review trims, transitions and lyric timing edits. Continue?')) return; bakeBoard(); }} className="min-h-11 border border-border-strong px-3 text-xs">{project.bakedBoard ? 'Re-bake' : 'Bake Board'}</button>
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-1">
           <button type="button" onClick={undo} disabled={!pastCount} title="Undo" aria-label="Undo" className="touch-target flex h-11 w-11 items-center justify-center border border-border-strong disabled:opacity-30"><Undo2 className="h-4 w-4" /></button>
@@ -276,7 +287,7 @@ export function BoardWorkspace() {
         <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           <div ref={viewportRef} className={`relative min-h-0 flex-1 touch-none overflow-hidden bg-black ${spaceDown?'cursor-grab':''}`}
             onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp}
-            onPointerCancel={pointerUp} onWheel={(event) => { event.preventDefault(); const factor = event.deltaY < 0 ? 1.1 : 0.9; if (editMode === 'camera') cameraPatch({ scale: clamp(camera.scale * factor, 0.2, 3.5) }, true); else setViewZoom((value) => clamp(value * factor,0.045,0.65)); }}
+            onPointerCancel={pointerUp} onWheel={(event) => { event.preventDefault(); if (reviewMode) return; const factor = event.deltaY < 0 ? 1.1 : 0.9; if (editMode === 'camera') cameraPatch({ scale: clamp(camera.scale * factor, 0.2, 3.5) }, true); else setViewZoom((value) => clamp(value * factor,0.045,0.65)); }}
             onDoubleClick={() => { setViewZoom(0.16); setViewRotation(0); setViewPan({x:0,y:0}); }}>
             <div className="pointer-events-none absolute left-1/2 top-1/2 border border-[#1b1b1b] bg-[#070707]"
               style={{ width: boardWidth, height: boardHeight, transform: `translate(-50%,-50%) translate(${viewPan.x}px,${viewPan.y}px) scale(${viewZoom}) rotate(${viewRotation}deg)`, transformOrigin:'center' }}>
@@ -334,7 +345,7 @@ export function BoardWorkspace() {
             <button type="button" onClick={()=>setSceneStripOpen((v)=>!v)} className="touch-target inline-flex h-11 items-center gap-1 px-2 text-xs text-text-secondary">{sceneStripOpen?'Hide scenes':'Show scenes'} {sceneStripOpen?<ChevronDown className="h-3.5 w-3.5"/>:<ChevronUp className="h-3.5 w-3.5"/>}</button>
           </div>
           {sceneStripOpen && <div className="flex h-[88px] shrink-0 gap-2 overflow-x-auto border-t border-border bg-bg-surface px-3 py-2">
-            {board.scenes.map((scene,index)=><button key={scene.id} type="button" onClick={()=>frameScene(scene)} className={`flex h-full w-32 shrink-0 items-center gap-2 border p-1.5 text-left ${selectedId===scene.id?'border-accent bg-bg-active':'border-border-strong bg-bg-base'}`}>
+            {board.scenes.map((scene,index)=><button key={scene.id} type="button" onClick={()=>reviewMode ? setSelectedId(scene.id) : frameScene(scene)} className={`flex h-full w-32 shrink-0 items-center gap-2 border p-1.5 text-left ${selectedId===scene.id?'border-accent bg-bg-active':'border-border-strong bg-bg-base'}`}>
               <img loading="lazy" src={assets[scene.assetKey||'']||scene.photoUrl} alt="" className="h-14 w-14 shrink-0 object-cover" />
               <span className="min-w-0"><span className="block text-[10px] text-text-muted">SCENE {index+1}</span><span className="block truncate text-xs font-medium">{scene.name}</span></span>
             </button>)}
@@ -343,7 +354,13 @@ export function BoardWorkspace() {
         </main>
 
         <aside className="hidden w-60 shrink-0 flex-col border-l border-border-strong bg-bg-surface p-3 lg:flex">
-          <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-text-muted">Scene properties</h2>
+          <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-text-muted">{reviewMode ? 'Review · baked output' : 'Scene properties'}</h2>
+          {reviewMode && project.bakedBoard && <div className="mb-3 space-y-3 border-b border-border pb-3">
+            <div className="text-[10px] text-text-muted">Review edits affect only the baked group. Scene and word positions are locked.</div>
+            {project.bakedBoard.scenes.find((item) => item.sceneId === selectedId) && (() => { const item = project.bakedBoard.scenes.find((entry) => entry.sceneId === selectedId); if (!item) return null; return <div className="space-y-2 text-xs"><p className="font-semibold">{item.scene.name}</p><label className="block">Scene duration · {item.duration.toFixed(2)}s</label><div className="flex gap-1"><button type="button" onClick={() => updateBakedScene(item.id, { duration: item.duration - 0.25 })} className="min-h-11 flex-1 border border-border-strong">−0.25s</button><button type="button" onClick={() => updateBakedScene(item.id, { duration: item.duration + 0.25 })} className="min-h-11 flex-1 border border-border-strong">+0.25s</button></div><label className="block">Transition<select value={item.transition} onChange={(event) => { const options: TransitionType[] = ['cut', 'crossfade', 'slide', 'zoom', 'wipe']; const next = options.find((option) => option === event.target.value); if (next) updateBakedScene(item.id, { transition: next }); }} className="mt-1 min-h-11 w-full border border-border-strong bg-black px-2">{['cut', 'crossfade', 'slide', 'zoom', 'wipe'].map((value) => <option key={value} value={value}>{value}</option>)}</select></label></div>; })()}
+            <div className="space-y-1 text-xs"><label>Audio volume · {Math.round(project.bakedBoard.audio.volume * 100)}%</label><input aria-label="Review audio volume" type="range" min="0" max="2" step="0.01" value={project.bakedBoard.audio.volume} onChange={(event) => updateBakedAudio({ volume: Number(event.target.value) })} className="w-full accent-white" /><label className="block">Audio offset (seconds)<input aria-label="Review audio offset" type="number" step="0.05" value={project.bakedBoard.audio.offset} onChange={(event) => updateBakedAudio({ offset: Number(event.target.value) })} className="mt-1 min-h-11 w-full border border-border-strong bg-black px-2" /></label></div>
+            <div className="space-y-1 text-xs"><p className="font-semibold">Baked lyrics</p>{project.bakedBoard.words.map((word) => <div key={word.id} className="flex items-center justify-between gap-1 border border-border px-2 py-1"><span className="min-w-0 truncate">{word.text}</span><div className="flex shrink-0 gap-1"><button type="button" aria-label={`Move ${word.text} earlier`} onClick={() => updateBakedWord(word.id, { start: word.start - 0.05, end: word.end - 0.05 })} className="min-h-9 min-w-9 border border-border-strong">−</button><button type="button" aria-label={`Move ${word.text} later`} onClick={() => updateBakedWord(word.id, { start: word.start + 0.05, end: word.end + 0.05 })} className="min-h-9 min-w-9 border border-border-strong">+</button></div></div>)}</div>
+          </div>}
           {selectedScene ? <>
             <div className="mb-3 overflow-hidden border border-border"><img src={assets[selectedScene.assetKey||'']||selectedScene.photoUrl} alt="" className="aspect-video w-full object-cover" /></div>
             <p className="truncate text-sm font-semibold">{selectedScene.name}</p>
@@ -363,7 +380,9 @@ export function BoardWorkspace() {
           <button type="button" onClick={()=>setShowExportModal(true)} className="mt-auto min-h-11 border border-border-strong px-3 text-xs font-semibold">Open export</button>
         </aside>
       </div>
-      <BoardTimeline project={project} selectedSceneId={selectedId} onSelectScene={frameScene} />
+      <BoardTimeline project={project} selectedSceneId={selectedId} onSelectScene={(scene) => reviewMode ? setSelectedId(scene.id) : frameScene(scene)} />
+      {reviewMode && isBakeStale && <div role="status" className="border-t border-warning px-3 py-2 text-xs text-warning">Stale bake: Board source changed. Re-bake to update this Review.</div>}
+      {!project.bakedBoard && <div className="border-t border-border px-3 py-1 text-[10px] text-text-muted">Review is unavailable until you bake the Board.</div>}
       <ImportModal />
       <ExportModal />
     </div>

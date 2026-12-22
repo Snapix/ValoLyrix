@@ -219,6 +219,7 @@ export interface BakedBoardWordClip {
 
 export interface BakedBoard {
   version: 1;
+  audio: { volume: number; offset: number };
   createdAt: number;
   sourceFingerprint: string;
   scenes: BakedBoardSceneClip[];

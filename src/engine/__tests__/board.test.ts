@@ -29,7 +29,7 @@ test('bake snapshots enabled Board words and scene durations without duplicating
   ];
   board.wordStates['word-a'] = { enabled: true, sceneId: 'scene-a', x: 40, y: 55, style: { ...DEFAULT_TEXT_STYLE } };
   const project = {
-    id: 'p', mode: 'board' as const, classicSettings: { vzoom: { zoom: 1, easing: 'linear' as const, leadTime: 0, hold: 0, keepNeighborsVisible: true, rotation: 0 } },
+    id: 'p', mode: 'board' as const, boardView: 'edit' as const, classicSettings: { vzoom: { zoom: 1, easing: 'linear' as const, leadTime: 0, hold: 0, keepNeighborsVisible: true, rotation: 0 } },
     board, bakedBoard: null, name: 'Test', aspect: '16:9' as const, fps: 30, duration: 20, song: null,
     vzoom: { zoom: 1, easing: 'linear' as const, leadTime: 0, hold: 0, keepNeighborsVisible: true, rotation: 0 }, updatedAt: 0,
     tracks: [{ id: 'text', type: 'text' as const, name: 'Text', visible: true, locked: true, clips: [{ id: 'word-a', type: 'text' as const, name: 'Hello', text: 'Hello', lineId: 'line-a', start: 2, duration: 1, visible: true, locked: true, transform: { x: 50, y: 50, scale: 100, rotation: 0, opacity: 1 }, keyframes: [], transitionIn: { type: 'cut' as const, duration: 0, easing: 'linear' as const }, motionPreset: 'none' as const }] }],

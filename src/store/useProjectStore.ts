@@ -23,6 +23,9 @@ import type {
   BoardScene,
   BoardCameraKeyframe,
   BoardWordState,
+  BoardView,
+  BakedBoardSceneClip,
+  BakedBoardWordClip,
 } from '../types/project';
 import {
   ASPECT_DIMENSIONS,
@@ -198,6 +201,10 @@ interface ProjectStoreState {
   updateBoardCamera: (time: number, patch: Partial<BoardCameraKeyframe>, recordHistory?: boolean) => void;
   updateBoardWordState: (wordId: string, patch: Partial<BoardWordState>, recordHistory?: boolean) => void;
   bakeBoard: () => void;
+  setBoardView: (view: BoardView) => void;
+  updateBakedScene: (id: string, patch: Partial<Pick<BakedBoardSceneClip, 'duration' | 'transition' | 'transitionDuration'>>) => void;
+  updateBakedWord: (id: string, patch: Partial<Pick<BakedBoardWordClip, 'start' | 'end'>>) => void;
+  updateBakedAudio: (patch: { volume?: number; offset?: number }) => void;
   runPersonCutout: (mediaClipId: string, photoBlob: Blob, assetKey: string) => Promise<void>;
   cancelCutoutJob: (mediaClipId: string) => void;
   updateCutoutFromRefine: (mediaClipId: string, refinedBlob: Blob) => Promise<void>;
@@ -664,6 +671,28 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       const bakedBoard = createBakedBoard(current);
       commitProject((prev) => ({ ...prev, bakedBoard }), true);
       set({ toastMessage: 'Board baked successfully.' });
+    },
+
+    setBoardView: (view) => {
+      commitProject((prev) => ({ ...prev, boardView: view }), false);
+    },
+    updateBakedScene: (id, patch) => {
+      commitProject((prev) => prev.bakedBoard ? ({
+        ...prev,
+        bakedBoard: { ...prev.bakedBoard, scenes: prev.bakedBoard.scenes.map((scene) => scene.id === id ? { ...scene, ...patch, duration: Math.max(0.1, patch.duration ?? scene.duration) } : scene) },
+      }) : prev, true);
+    },
+    updateBakedWord: (id, patch) => {
+      commitProject((prev) => prev.bakedBoard ? ({
+        ...prev,
+        bakedBoard: { ...prev.bakedBoard, words: prev.bakedBoard.words.map((word) => word.id === id ? { ...word, ...patch, start: Math.max(0, patch.start ?? word.start), end: Math.max((patch.start ?? word.start) + 0.05, patch.end ?? word.end) } : word) },
+      }) : prev, true);
+    },
+    updateBakedAudio: (patch) => {
+      commitProject((prev) => prev.bakedBoard ? ({
+        ...prev,
+        bakedBoard: { ...prev.bakedBoard, audio: { ...prev.bakedBoard.audio, ...patch, volume: Math.max(0, Math.min(2, patch.volume ?? prev.bakedBoard.audio.volume)) } },
+      }) : prev, true);
     },
 
     importPhotoFiles: async (files, dropTime) => {

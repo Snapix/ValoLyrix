@@ -465,7 +465,7 @@ function drawBoardFrame(
   cache: ImageCache,
 ): void {
   const board = project.board;
-  const baked = project.bakedBoard;
+  const baked = project.boardView === 'review' ? project.bakedBoard : null;
   const camera = getBoardCameraAt(baked?.cameraKeyframes ?? board.cameraKeyframes, time);
   const worldScale = Math.max(0.05, Math.min(width / Math.max(1, board.width), height / Math.max(1, board.height))) * camera.scale;
   ctx.save();
