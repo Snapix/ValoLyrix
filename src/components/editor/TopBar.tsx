@@ -81,7 +81,7 @@ export function TopBar() {
         <button type="button" onClick={() => setShowExportModal(true)} data-testid="open-export-btn" className="export-action touch-target inline-flex h-9 items-center gap-1.5 px-3 text-xs font-bold">
           <Download className="h-4 w-4" /><span>Export</span>
         </button>
-        <div className="relative">
+        <div className="relative sm:hidden">
           <button type="button" onClick={() => setShowMore((v) => !v)} aria-label="More project actions" aria-expanded={showMore} className="touch-target flex h-9 w-9 items-center justify-center"><MoreHorizontal className="h-4 w-4" /></button>
           {showMore && <div className="absolute right-0 top-11 z-50 flex w-48 flex-col gap-1 border border-border-strong bg-black p-2">
             <button type="button" onClick={() => { undo(); setShowMore(false); }} disabled={pastCount === 0} className="min-h-11 px-3 py-2 text-left text-xs">Undo</button>
