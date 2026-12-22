@@ -677,10 +677,20 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       commitProject((prev) => ({ ...prev, boardView: view }), false);
     },
     updateBakedScene: (id, patch) => {
-      commitProject((prev) => prev.bakedBoard ? ({
-        ...prev,
-        bakedBoard: { ...prev.bakedBoard, scenes: prev.bakedBoard.scenes.map((scene) => scene.id === id ? { ...scene, ...patch, duration: Math.max(0.1, patch.duration ?? scene.duration) } : scene) },
-      }) : prev, true);
+      commitProject((prev) => prev.bakedBoard ? (() => {
+        const scenes = prev.bakedBoard.scenes;
+        const index = scenes.findIndex((scene) => scene.id === id);
+        if (index < 0) return prev;
+        const current = scenes[index];
+        const duration = Math.max(0.1, patch.duration ?? current.duration);
+        const shift = duration - current.duration;
+        return {
+          ...prev,
+          bakedBoard: { ...prev.bakedBoard, scenes: scenes.map((scene, sceneIndex) => sceneIndex === index
+            ? { ...scene, ...patch, duration }
+            : sceneIndex > index ? { ...scene, start: Math.max(0, scene.start + shift) } : scene) },
+        };
+      })() : prev, true);
     },
     updateBakedWord: (id, patch) => {
       commitProject((prev) => prev.bakedBoard ? ({

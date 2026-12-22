@@ -440,6 +440,7 @@ function drawBoardSceneImage(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
   scene: BoardScene,
   cache: ImageCache,
+  opacity = 1,
 ): void {
   const image = cache.get(scene.photoUrl);
   if (!image || image instanceof Promise) return;
@@ -448,6 +449,7 @@ function drawBoardSceneImage(
   ctx.translate(scene.x + scene.width / 2, scene.y + scene.height / 2);
   ctx.rotate(scene.rotation * Math.PI / 180);
   ctx.scale(scene.scale, scene.scale);
+  ctx.globalAlpha *= opacity;
   ctx.drawImage(bitmap, -scene.width / 2, -scene.height / 2, scene.width, scene.height);
   const cutout = scene.cutoutUrl ? cache.get(scene.cutoutUrl) : undefined;
   if (cutout && !(cutout instanceof Promise)) {
@@ -482,8 +484,32 @@ function drawBoardFrame(
     const next = board.cameraKeyframes[index + 1]?.time ?? project.duration;
     return { id: scene.id, sceneId: scene.id, start, duration: Math.max(0, next - start), scene, transition: 'cut' as const, transitionDuration: 0 };
   });
-  const activeScenes = sceneClips.filter((clip) => time >= clip.start && time < clip.start + clip.duration);
-  for (const clip of activeScenes) drawBoardSceneImage(ctx, clip.scene, cache);
+  const activeScene = sceneClips.find((clip) => time >= clip.start && time < clip.start + clip.duration);
+  if (activeScene) {
+    const index = sceneClips.findIndex((clip) => clip.id === activeScene.id);
+    const next = sceneClips[index + 1];
+    const transitionDuration = Math.min(activeScene.duration, activeScene.transitionDuration);
+    const transitionStart = activeScene.start + activeScene.duration - transitionDuration;
+    if (next && transitionDuration > 0 && time >= transitionStart && activeScene.transition !== 'cut') {
+      const progress = Math.max(0, Math.min(1, (time - transitionStart) / transitionDuration));
+      drawBoardSceneImage(ctx, activeScene.scene, cache, 1 - progress);
+      let incoming = next.scene;
+      if (activeScene.transition === 'slide') incoming = { ...incoming, x: incoming.x + incoming.width * (1 - progress) };
+      if (activeScene.transition === 'zoom') incoming = { ...incoming, scale: incoming.scale * (0.85 + progress * 0.15) };
+      if (activeScene.transition === 'wipe') {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(incoming.x, incoming.y, incoming.width * progress, incoming.height);
+        ctx.clip();
+        drawBoardSceneImage(ctx, incoming, cache, 1);
+        ctx.restore();
+      } else {
+        drawBoardSceneImage(ctx, incoming, cache, progress);
+      }
+    } else {
+      drawBoardSceneImage(ctx, activeScene.scene, cache);
+    }
+  }
 
   if (baked) {
     for (const word of baked.words) {

@@ -66,9 +66,12 @@ export function PreviewPanel() {
   // Attach master audio element to playback clock
   useEffect(() => {
     const audio = audioRef.current;
-    playbackClock.attachAudio(audio, project.song?.trimStart || 0, project.song?.trimEnd ?? null);
+    const reviewAudio = project.boardView === 'review' ? project.bakedBoard?.audio : null;
+    const sourceOffset = Math.max(0, (project.song?.trimStart || 0) + (reviewAudio?.offset ?? 0));
+    if (audio) audio.volume = Math.max(0, Math.min(1, reviewAudio?.volume ?? 1));
+    playbackClock.attachAudio(audio, sourceOffset, project.song?.trimEnd ?? null);
     return () => playbackClock.attachAudio(null);
-  }, [project.song?.audioSrc, project.song?.trimStart, project.song?.trimEnd]);
+  }, [project.song?.audioSrc, project.song?.trimStart, project.song?.trimEnd, project.boardView, project.bakedBoard?.audio.offset, project.bakedBoard?.audio.volume]);
 
   // Only preload when image assets change. Transform edits also update the project
   // object, but must not restart image decoding on every pointer movement.

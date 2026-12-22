@@ -91,12 +91,16 @@ async function exportWithWebCodecs(
     try {
       const decoded = await audioCtx.decodeAudioData(arrayBuf);
       const sampleRate = decoded.sampleRate;
-      const sourceStart = Math.max(0, Math.floor((project.song?.trimStart || 0) * sampleRate));
+      const reviewAudio = project.boardView === 'review' ? project.bakedBoard?.audio : null;
+      const sourceStart = Math.max(0, Math.floor(((project.song?.trimStart || 0) + (reviewAudio?.offset ?? 0)) * sampleRate));
       const sourceEnd = project.song?.trimEnd != null ? Math.min(decoded.length, Math.floor(project.song.trimEnd * sampleRate)) : decoded.length;
       const targetFrames = Math.min(sourceEnd - sourceStart, Math.ceil(duration * sampleRate));
       const trimmed = audioCtx.createBuffer(decoded.numberOfChannels, Math.max(1, targetFrames), sampleRate);
       for (let ch = 0; ch < decoded.numberOfChannels; ch++) {
-        trimmed.copyToChannel(decoded.getChannelData(ch).subarray(sourceStart, sourceStart + targetFrames), ch);
+        const gain = project.boardView === 'review' ? project.bakedBoard?.audio.volume ?? 1 : 1;
+        const samples = decoded.getChannelData(ch).subarray(sourceStart, sourceStart + targetFrames);
+        const adjusted = gain === 1 ? samples : Float32Array.from(samples, (sample) => Math.max(-1, Math.min(1, sample * gain)));
+        trimmed.copyToChannel(adjusted, ch);
       }
       audioBuffer = trimmed;
     } finally {
@@ -180,7 +184,11 @@ async function exportWithMediaRecorder(
     audioCtx = new AudioContext();
     const srcNode = audioCtx.createMediaElementSource(audioEl);
     const dest = audioCtx.createMediaStreamDestination();
-    srcNode.connect(dest);
+    const reviewAudio = project.boardView === 'review' ? project.bakedBoard?.audio : null;
+    const gain = audioCtx.createGain();
+    gain.gain.value = Math.max(0, Math.min(1, reviewAudio?.volume ?? 1));
+    srcNode.connect(gain);
+    gain.connect(dest);
     dest.stream.getAudioTracks().forEach((t) => stream.addTrack(t));
   }
 
@@ -199,7 +207,7 @@ async function exportWithMediaRecorder(
     };
 
     recorder.start(250);
-    if (audioEl) { audioEl.currentTime = project.song?.trimStart || 0; void audioEl.play().catch(() => {}); }
+    if (audioEl) { audioEl.currentTime = Math.max(0, (project.song?.trimStart || 0) + (project.boardView === 'review' ? project.bakedBoard?.audio.offset ?? 0 : 0)); void audioEl.play().catch(() => {}); }
 
     const startPerf = performance.now();
     const step = () => {
