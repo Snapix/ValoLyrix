@@ -15,7 +15,7 @@ type Point = { x: number; y: number };
 type DragState =
   | { kind: 'scene'; id: string; start: Point; origin: Point }
   | { kind: 'camera'; start: Point; origin: Point }
-  | { kind: 'pan'; start: Point; origin: Point }
+  | { kind: 'pan'; start: Point; origin: Point; placement: Point }
   | { kind: 'scale'; id: string; start: Point; originScale: number }
   | { kind: 'rotate'; id: string; start: Point; originRotation: number }
   | { kind: 'pinch'; distance: number; angle: number; zoom: number; rotation: number; pan: Point };
@@ -40,6 +40,8 @@ export function BoardWorkspace() {
   const returnToModePicker = useProjectStore((s) => s.returnToModePicker);
   const addBoardPhotos = useProjectStore((s) => s.addBoardPhotos);
   const updateBoardScene = useProjectStore((s) => s.updateBoardScene);
+  const beginGesture = useProjectStore((s) => s.beginGesture);
+  const commitGesture = useProjectStore((s) => s.commitGesture);
   const updateBoardCamera = useProjectStore((s) => s.updateBoardCamera);
   const undo = useProjectStore((s) => s.undo);
   const redo = useProjectStore((s) => s.redo);
@@ -57,6 +59,7 @@ export function BoardWorkspace() {
   const [miniMapOpen, setMiniMapOpen] = useState(true);
   const [displayTime, setDisplayTime] = useState(0);
   const [assets, setAssets] = useState<Record<string, string>>({});
+  const assetsRef = useRef<Record<string, string>>({});
   const [pendingPlacement, setPendingPlacement] = useState<Point | null>(null);
   const [spaceDown, setSpaceDown] = useState(false);
   const [toast, setToast] = useState('');
@@ -76,6 +79,7 @@ export function BoardWorkspace() {
   const frameHeight = aspect.height / Math.max(0.2, camera.scale);
   const boardWidth = Math.max(4000, board.width * 3);
   const boardHeight = Math.max(3000, board.height * 3);
+  const assetSignature = board.scenes.map((scene) => `${scene.id}:${scene.assetKey || ''}`).join('|');
 
   useEffect(() => {
     const el = viewportRef.current;
@@ -91,15 +95,20 @@ export function BoardWorkspace() {
     let active = true;
     const resolve = async () => {
       const entries = await Promise.all(board.scenes.map(async (scene) => {
-        if (!scene.assetKey || assets[scene.assetKey]) return [scene.id, scene.photoUrl] as const;
+        if (!scene.assetKey || assetsRef.current[scene.assetKey]) return null;
         const blob = await loadAssetBlob(scene.assetKey);
-        return [scene.id, blob ? URL.createObjectURL(blob) : scene.photoUrl] as const;
+        return blob ? [scene.assetKey, URL.createObjectURL(blob)] as const : null;
       }));
-      if (active) setAssets((current) => ({ ...current, ...Object.fromEntries(entries) }));
+      if (!active) return;
+      const next = Object.fromEntries(entries.filter((entry): entry is readonly [string, string] => Boolean(entry)));
+      if (Object.keys(next).length) {
+        assetsRef.current = { ...assetsRef.current, ...next };
+        setAssets(assetsRef.current);
+      }
     };
     void resolve();
     return () => { active = false; };
-  }, [board.scenes, assets]);
+  }, [assetSignature]);
 
   useEffect(() => {
     const id = window.setInterval(() => setDisplayTime(playbackClock.getTime()), 120);
@@ -159,13 +168,14 @@ export function BoardWorkspace() {
     const sceneId = target?.dataset.sceneId;
     const scene = sceneId ? board.scenes.find((item) => item.id === sceneId) : null;
     if (scene && editMode === 'board' && !spaceRef.current) {
+      beginGesture();
       setSelectedId(scene.id);
       dragRef.current = { kind: 'scene', id: scene.id, start: point, origin: { x: scene.x, y: scene.y } };
     } else if (editMode === 'camera' && !spaceRef.current) {
+      beginGesture();
       dragRef.current = { kind: 'camera', start: point, origin: { x: camera.x, y: camera.y } };
     } else {
-      if (!scene) setPendingPlacement(worldPoint(event.clientX, event.clientY));
-      dragRef.current = { kind: 'pan', start: point, origin: viewPan };
+      dragRef.current = { kind: 'pan', start: point, origin: viewPan, placement: worldPoint(event.clientX, event.clientY) };
     }
   };
 
@@ -192,10 +202,14 @@ export function BoardWorkspace() {
     const drag = dragRef.current;
     if (drag?.kind === 'scene') {
       const scene = projectRef.current.board.scenes.find((item) => item.id === drag.id);
-      if (scene) updateBoardScene(drag.id, { x: scene.x, y: scene.y }, true);
+      if (scene) commitGesture();
     } else if (drag?.kind === 'camera') {
       const current = cameraAt(projectRef.current.board.cameraKeyframes, playbackClock.getTime());
-      cameraPatch({ x: current.x, y: current.y }, true);
+      commitGesture();
+    }
+    if (drag?.kind === 'pan') {
+      const moved = Math.hypot(event.clientX-drag.start.x, event.clientY-drag.start.y);
+      setPendingPlacement(moved < 6 ? drag.placement : null);
     }
     pointersRef.current.delete(event.pointerId);
     if (pointersRef.current.size < 2) dragRef.current = null;
@@ -203,8 +217,8 @@ export function BoardWorkspace() {
 
   const miniMapMove = (event: React.PointerEvent<HTMLDivElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
-    const x = ((event.clientX - rect.left) / rect.width - 0.5) * board.width;
-    const y = ((event.clientY - rect.top) / rect.height - 0.5) * board.height;
+    const x = ((event.clientX - rect.left) / rect.width - 0.5) * boardWidth;
+    const y = ((event.clientY - rect.top) / rect.height - 0.5) * boardHeight;
     cameraPatch({ x, y }, true);
   };
 
@@ -263,6 +277,7 @@ export function BoardWorkspace() {
             <div className="absolute left-3 top-3 flex gap-1">
               <button type="button" onClick={() => setViewZoom((z)=>clamp(z/1.15,0.045,0.65))} aria-label="Zoom out" className="touch-target h-11 w-11 border border-border-strong bg-black/95"><ZoomOut className="mx-auto h-4 w-4" /></button>
               <button type="button" onClick={() => setViewZoom((z)=>clamp(z*1.15,0.045,0.65))} aria-label="Zoom in" className="touch-target h-11 w-11 border border-border-strong bg-black/95"><ZoomIn className="mx-auto h-4 w-4" /></button>
+              <button type="button" onClick={() => setViewRotation((r)=>r+15)} aria-label="Rotate board view" className="touch-target h-11 w-11 border border-border-strong bg-black/95"><RotateCw className="mx-auto h-4 w-4" /></button>
               <button type="button" onClick={() => {setViewZoom(0.16);setViewRotation(0);setViewPan({x:0,y:0});}} aria-label="Reset board view" className="touch-target h-11 w-11 border border-border-strong bg-black/95"><RotateCcw className="mx-auto h-4 w-4" /></button>
             </div>
 
@@ -273,10 +288,11 @@ export function BoardWorkspace() {
                 <button type="button" onClick={()=>setMiniMapOpen((v)=>!v)} className="touch-target flex h-9 items-center gap-1 border border-border-strong bg-black px-2 text-[10px]"><Map className="h-3.5 w-3.5" />Map {miniMapOpen?<ChevronUp className="h-3 w-3"/>:<ChevronDown className="h-3 w-3"/>}</button>
               </div>
               {miniMapOpen && <div className="relative aspect-[3/2] touch-none border border-border-strong bg-[#090909]"
-                onPointerDown={(event)=>{event.currentTarget.setPointerCapture(event.pointerId);miniMapMove(event);}}
-                onPointerMove={(event)=>{if(event.buttons)miniMapMove(event);}}>
-                {board.scenes.map((scene)=><div key={scene.id} className="absolute border border-white/50 bg-white/20" style={{left:`${(scene.x/board.width+0.5)*100}%`,top:`${(scene.y/board.height+0.5)*100}%`,width:`${Math.max(3,scene.width/board.width*100)}%`,height:`${Math.max(3,scene.height/board.height*100)}%`}} />)}
-                <div className="absolute border-2 border-accent" style={{left:`${(camera.x/board.width+0.5)*100}%`,top:`${(camera.y/board.height+0.5)*100}%`,width:`${Math.min(100,frameWidth/board.width*100)}%`,height:`${Math.min(100,frameHeight/board.height*100)}%`,transform:'translate(-50%,-50%)'}} />
+                onPointerDown={(event)=>{beginGesture();event.currentTarget.setPointerCapture(event.pointerId);miniMapMove(event);}}
+                onPointerMove={(event)=>{if(event.buttons) { updateBoardCamera(playbackClock.getTime(), { x: ((event.clientX-event.currentTarget.getBoundingClientRect().left)/event.currentTarget.getBoundingClientRect().width-0.5)*boardWidth, y: ((event.clientY-event.currentTarget.getBoundingClientRect().top)/event.currentTarget.getBoundingClientRect().height-0.5)*boardHeight }, false); }}}
+                onPointerUp={()=>commitGesture()} onPointerCancel={()=>commitGesture()}>
+                {board.scenes.map((scene)=><div key={scene.id} className="absolute border border-white/50 bg-white/20" style={{left:`${(scene.x/boardWidth+0.5)*100}%`,top:`${(scene.y/boardHeight+0.5)*100}%`,width:`${Math.max(3,scene.width/boardWidth*100)}%`,height:`${Math.max(3,scene.height/boardHeight*100)}%`}} />)}
+                <div className="absolute border-2 border-accent" style={{left:`${(camera.x/boardWidth+0.5)*100}%`,top:`${(camera.y/boardHeight+0.5)*100}%`,width:`${Math.min(100,frameWidth/boardWidth*100)}%`,height:`${Math.min(100,frameHeight/boardHeight*100)}%`,transform:'translate(-50%,-50%)'}} />
               </div>}
             </div>
           </div>

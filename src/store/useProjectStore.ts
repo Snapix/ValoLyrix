@@ -539,6 +539,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
         set({ toastMessage: 'Choose one or more image files.' });
         return;
       }
+      let addedIndex = 0;
       for (const file of imageFiles) {
         try {
           const normalized = await normalizePhoto(file);
@@ -548,8 +549,8 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
           const index = board.scenes.length;
           const sceneWidth = Math.min(920, Math.max(420, normalized.width));
           const sceneHeight = sceneWidth * normalized.height / Math.max(1, normalized.width);
-          const x = placement?.x ?? (index === 0 ? 0 : (index % 2 ? 1450 : -1450));
-          const y = placement?.y ?? (index === 0 ? 0 : Math.floor(index / 2) * 1100);
+          const x = placement ? placement.x + addedIndex * 180 : (index === 0 ? 0 : (index % 2 ? 1450 : -1450));
+          const y = placement ? placement.y + addedIndex * 140 : (index === 0 ? 0 : Math.floor(index / 2) * 1100);
           const scene: BoardScene = {
             id: uid('scene'),
             photoUrl: normalized.url,
@@ -583,6 +584,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
               ].sort((a,b) => a.time-b.time),
             },
           }));
+          addedIndex += 1;
         } catch (error: any) {
           set({ toastMessage: error?.message || `Could not add ${file.name}` });
         }
