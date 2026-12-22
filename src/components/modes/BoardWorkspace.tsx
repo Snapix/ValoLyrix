@@ -219,7 +219,7 @@ export function BoardWorkspace() {
     const rect = event.currentTarget.getBoundingClientRect();
     const x = ((event.clientX - rect.left) / rect.width - 0.5) * boardWidth;
     const y = ((event.clientY - rect.top) / rect.height - 0.5) * boardHeight;
-    cameraPatch({ x, y }, true);
+    cameraPatch({ x, y }, false);
   };
 
   const selectedLabel = selectedScene?.name ?? 'No scene selected';
