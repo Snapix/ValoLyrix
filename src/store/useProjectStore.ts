@@ -54,6 +54,10 @@ function createEmptyProject(aspect: AspectRatio = '9:16'): Project {
   return {
     id: uid('proj'),
     mode: 'classic',
+    classicSettings: {
+      vzoom: { ...DEFAULT_VZOOM },
+      motionBlur: 0,
+    },
     board: createDefaultBoardSettings(),
     name: 'Untitled Lyric Video',
     aspect,

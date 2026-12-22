@@ -28,20 +28,31 @@ function getDb(): Promise<IDBPDatabase<ValoLyrixDB>> | null {
         // v1 -> v2: cursor-update each project in-place. No stores are cleared,
         // no records are deleted, and every legacy property is spread through.
         if (oldVersion < 2 && oldVersion > 0) {
-          const cursorRequest = transaction.objectStore('projects').openCursor();
-          cursorRequest.onsuccess = () => {
-            const cursor = cursorRequest.result;
-            if (!cursor) return;
-            const record = cursor.value as Record<string, unknown>;
-            cursor.update({
-              ...record,
-              mode: 'classic',
-              board: record.board && typeof record.board === 'object'
-                ? record.board
-                : createDefaultBoardSettings(),
-            });
-            cursor.continue();
+          const migrateProjects = async () => {
+            const store = transaction.objectStore('projects');
+            let cursor = await store.openCursor();
+            while (cursor) {
+              const record = cursor.value as Record<string, unknown>;
+              const vzoom = record.vzoom;
+              cursor.update({
+                ...record,
+                mode: 'classic',
+                board: record.board && typeof record.board === 'object'
+                  ? record.board
+                  : createDefaultBoardSettings(),
+                classicSettings: record.classicSettings && typeof record.classicSettings === 'object'
+                  ? record.classicSettings
+                  : {
+                      vzoom,
+                      motionBlur: record.motionBlur,
+                      sceneEffect: record.sceneEffect,
+                      sceneEffectIntensity: record.sceneEffectIntensity,
+                    },
+              });
+              cursor = await cursor.continue();
+            }
           };
+          void migrateProjects();
         }
       },
     });
@@ -57,6 +68,14 @@ function normalizeProjectRecord(record: Project): Project {
     board: value.board && typeof value.board === 'object'
       ? value.board as Project['board']
       : createDefaultBoardSettings(),
+    classicSettings: value.classicSettings && typeof value.classicSettings === 'object'
+      ? value.classicSettings as Project['classicSettings']
+      : {
+          vzoom: value.vzoom,
+          motionBlur: value.motionBlur,
+          sceneEffect: value.sceneEffect,
+          sceneEffectIntensity: value.sceneEffectIntensity,
+        },
   };
 }
 

@@ -159,6 +159,13 @@ export interface BoardSettings {
 
 export type ProjectMode = 'classic' | 'board';
 
+export interface ClassicSettings {
+  vzoom: VzoomSettings;
+  motionBlur?: number;
+  sceneEffect?: SceneEffect;
+  sceneEffectIntensity?: number;
+}
+
 export function createDefaultBoardSettings(): BoardSettings {
   return {
     width: 1920,
@@ -171,6 +178,7 @@ export function createDefaultBoardSettings(): BoardSettings {
 
 export interface Project {
   mode: ProjectMode;
+  classicSettings: ClassicSettings;
   board: BoardSettings;
   id: string;
   name: string;
