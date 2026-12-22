@@ -266,9 +266,9 @@ export function BoardWorkspace() {
   const selectedLabel = selectedScene?.name ?? 'No scene selected';
 
   return (
-    <div className="flex h-[100dvh] w-full flex-col overflow-hidden bg-bg-base text-text-primary">
+    <div className="board-workspace flex h-[100dvh] w-full flex-col bg-bg-base text-text-primary">
       <TopBar />
-      <div className="flex min-h-12 shrink-0 items-center gap-2 border-b border-border-strong bg-black px-2 sm:px-3">
+      <div className="board-mode-toolbar flex min-h-12 shrink-0 items-center gap-2 border-b border-border-strong bg-black px-2 sm:px-3">
         <div className="flex shrink-0 items-center gap-1">
           <button type="button" onClick={() => setEditMode('board')} disabled={reviewMode} aria-pressed={editMode==='board'} className={`min-h-11 border px-3 text-xs font-semibold ${editMode==='board'?'border-accent bg-bg-active text-white':'border-border-strong text-text-secondary'}`}><Move className="mr-1 inline h-4 w-4" />Edit Board</button>
           <button type="button" onClick={() => setEditMode('camera')} disabled={reviewMode} aria-pressed={editMode==='camera'} className={`min-h-11 border px-3 text-xs font-semibold ${editMode==='camera'?'border-accent bg-bg-active text-white':'border-border-strong text-text-secondary'}`}><Camera className="mr-1 inline h-4 w-4" />Edit Camera</button>
@@ -278,7 +278,7 @@ export function BoardWorkspace() {
         <div className="ml-auto flex shrink-0 items-center gap-1">
           <button type="button" onClick={undo} disabled={!pastCount} title="Undo" aria-label="Undo" className="touch-target flex h-11 w-11 items-center justify-center border border-border-strong disabled:opacity-30"><Undo2 className="h-4 w-4" /></button>
           <button type="button" onClick={redo} disabled={!futureCount} title="Redo" aria-label="Redo" className="touch-target flex h-11 w-11 items-center justify-center border border-border-strong disabled:opacity-30"><Redo2 className="h-4 w-4" /></button>
-          <button type="button" onClick={() => fileInputRef.current?.click()} className="inline-flex min-h-11 items-center gap-2 border border-accent bg-accent px-3 text-xs font-semibold text-white"><ImagePlus className="h-4 w-4" /><span className="sr-only">Add photo</span></button>
+          <button type="button" onClick={() => fileInputRef.current?.click()} className="board-add-photo inline-flex min-h-11 items-center gap-2 border border-accent bg-accent px-3 text-xs font-semibold text-white"><ImagePlus className="h-4 w-4" /><span className="sr-only">Add photo</span></button>
           <input ref={fileInputRef} type="file" accept="image/*" multiple className="hidden" onChange={(event) => { if (event.target.files) void onAddPhotos(event.target.files); event.currentTarget.value=''; }} />
         </div>
       </div>
