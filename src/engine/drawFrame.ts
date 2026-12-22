@@ -1,4 +1,4 @@
-import type { CameraState, Clip, Project, TextStyle, Transform } from '../types/project';
+import type { BoardCameraKeyframe, BoardScene, CameraState, Clip, Project, TextStyle, Transform } from '../types/project';
 import { ASPECT_DIMENSIONS, DEFAULT_TEXT_STYLE } from '../types/project';
 import { evaluateEasing } from '../constants/easings';
 
@@ -117,6 +117,14 @@ export async function preloadProjectImages(project: Project, cache: ImageCache =
   for (const track of project.tracks) {
     if (track.type !== 'media' && track.type !== 'person') continue;
     for (const clip of track.clips) if (clip.src) srcs.add(clip.src);
+  }
+  for (const scene of project.board.scenes) {
+    srcs.add(scene.photoUrl);
+    if (scene.cutoutUrl) srcs.add(scene.cutoutUrl);
+  }
+  for (const sceneClip of project.bakedBoard?.scenes ?? []) {
+    srcs.add(sceneClip.scene.photoUrl);
+    if (sceneClip.scene.cutoutUrl) srcs.add(sceneClip.scene.cutoutUrl);
   }
   for (const src of srcs) {
     if (cache.get(src)) continue;
@@ -410,6 +418,107 @@ export interface DrawFrameOptions {
   showSafeGuides?: boolean;
 }
 
+export function getBoardCameraAt(frames: BoardCameraKeyframe[], time: number): { x: number; y: number; scale: number; rotation: number } {
+  const sorted = [...frames].sort((a, b) => a.time - b.time);
+  if (!sorted.length) return { x: 0, y: 0, scale: 1, rotation: 0 };
+  if (time <= sorted[0].time) return sorted[0];
+  const last = sorted[sorted.length - 1];
+  if (time >= last.time) return last;
+  const nextIndex = sorted.findIndex((frame) => frame.time > time);
+  const a = sorted[nextIndex - 1];
+  const b = sorted[nextIndex];
+  const progress = evaluateEasing((time - a.time) / Math.max(0.001, b.time - a.time), a.easing || 'linear');
+  return {
+    x: a.x + (b.x - a.x) * progress,
+    y: a.y + (b.y - a.y) * progress,
+    scale: Math.max(0.05, a.scale + (b.scale - a.scale) * progress),
+    rotation: a.rotation + (b.rotation - a.rotation) * progress,
+  };
+}
+
+function drawBoardSceneImage(
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  scene: BoardScene,
+  cache: ImageCache,
+): void {
+  const image = cache.get(scene.photoUrl);
+  if (!image || image instanceof Promise) return;
+  const bitmap = image;
+  ctx.save();
+  ctx.translate(scene.x + scene.width / 2, scene.y + scene.height / 2);
+  ctx.rotate(scene.rotation * Math.PI / 180);
+  ctx.scale(scene.scale, scene.scale);
+  ctx.drawImage(bitmap, -scene.width / 2, -scene.height / 2, scene.width, scene.height);
+  const cutout = scene.cutoutUrl ? cache.get(scene.cutoutUrl) : undefined;
+  if (cutout && !(cutout instanceof Promise)) {
+    ctx.drawImage(cutout, -scene.width / 2, -scene.height / 2, scene.width, scene.height);
+  }
+  ctx.restore();
+}
+
+function drawBoardFrame(
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  project: Project,
+  time: number,
+  width: number,
+  height: number,
+  cache: ImageCache,
+): void {
+  const board = project.board;
+  const baked = project.bakedBoard;
+  const camera = getBoardCameraAt(baked?.cameraKeyframes ?? board.cameraKeyframes, time);
+  const worldScale = Math.max(0.05, Math.min(width / Math.max(1, board.width), height / Math.max(1, board.height))) * camera.scale;
+  ctx.save();
+  ctx.clearRect(0, 0, width, height);
+  ctx.fillStyle = '#090a0d';
+  ctx.fillRect(0, 0, width, height);
+  ctx.translate(width / 2, height / 2);
+  ctx.rotate(-camera.rotation * Math.PI / 180);
+  ctx.scale(worldScale, worldScale);
+  ctx.translate(-camera.x, -camera.y);
+
+  const sceneClips = baked?.scenes ?? board.scenes.map((scene, index) => {
+    const start = board.cameraKeyframes[index]?.time ?? (index === 0 ? 0 : project.duration);
+    const next = board.cameraKeyframes[index + 1]?.time ?? project.duration;
+    return { id: scene.id, sceneId: scene.id, start, duration: Math.max(0, next - start), scene, transition: 'cut' as const, transitionDuration: 0 };
+  });
+  const activeScenes = sceneClips.filter((clip) => time >= clip.start && time < clip.start + clip.duration);
+  for (const clip of activeScenes) drawBoardSceneImage(ctx, clip.scene, cache);
+
+  if (baked) {
+    for (const word of baked.words) {
+      if (time < word.start || time >= word.end) continue;
+      const scene = sceneClips.find((clip) => clip.sceneId === word.sceneId)?.scene;
+      if (!scene) continue;
+      const wordClip: Clip = {
+        id: word.id, type: 'text', name: word.text, start: word.start, duration: Math.max(0.01, word.end - word.start),
+        visible: true, locked: true,
+        transform: { x: word.x, y: word.y, scale: 100, rotation: 0, opacity: 1 },
+        keyframes: [], transitionIn: { type: 'cut', duration: 0, easing: 'linear' }, motionPreset: 'none',
+        text: word.text, lineId: word.lineId, style: word.style,
+      };
+      ctx.save();
+      ctx.translate(scene.x, scene.y);
+      drawTextClip(ctx, wordClip, time, scene.width, scene.height, width / Math.max(1, board.width));
+      ctx.restore();
+    }
+  } else {
+    const wordClips = project.tracks.filter((track) => track.type === 'text').flatMap((track) => track.clips);
+    for (const clip of wordClips) {
+      const state = board.wordStates[clip.id];
+      if (!state?.enabled || !state.sceneId || time < clip.start || time >= clip.start + clip.duration) continue;
+      const scene = board.scenes.find((item) => item.id === state.sceneId);
+      if (!scene) continue;
+      const boardClip: Clip = { ...clip, transform: { ...clip.transform, x: state.x, y: state.y }, style: state.style };
+      ctx.save();
+      ctx.translate(scene.x, scene.y);
+      drawTextClip(ctx, boardClip, time, scene.width, scene.height, width / Math.max(1, board.width));
+      ctx.restore();
+    }
+  }
+  ctx.restore();
+}
+
 function drawFrameSharp(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
   project: Project,
@@ -421,6 +530,11 @@ function drawFrameSharp(
   const cache = options.cache ?? defaultImageCache;
   const baseDim = ASPECT_DIMENSIONS[project.aspect] || ASPECT_DIMENSIONS['9:16'];
   const renderScale = Math.max(0.1, Math.min(2, width / baseDim.width));
+
+  if (project.mode === 'board') {
+    drawBoardFrame(ctx, project, time, width, height, cache);
+    return;
+  }
 
   ctx.save();
   ctx.clearRect(0, 0, width, height);
