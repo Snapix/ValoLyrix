@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { TopBar } from '../editor/TopBar';
 import { ExportModal } from '../editor/ExportModal';
+import { ImportModal } from '../import/ImportModal';
 import { useProjectStore } from '../../store/useProjectStore';
 import { loadAssetBlob } from '../../engine/storage';
 import { playbackClock } from '../../engine/playbackClock';
@@ -300,7 +301,7 @@ export function BoardWorkspace() {
 
             {board.scenes.length===0 && <div className="pointer-events-none absolute inset-0 flex items-center justify-center"><div className="border border-border-strong bg-bg-surface px-5 py-4 text-center"><ImagePlus className="mx-auto mb-2 h-6 w-6 text-accent" /><p className="text-sm font-semibold">Add your first photo</p><p className="mt-1 text-xs text-text-secondary">Your camera will frame it automatically.</p></div></div>}
 
-            <div className="absolute left-3 top-3 flex gap-1">
+            <div className="absolute left-3 top-3 flex gap-1" onPointerDown={(event)=>event.stopPropagation()} onPointerUp={(event)=>event.stopPropagation()}>
               <button type="button" onClick={() => setViewZoom((z)=>clamp(z/1.15,0.045,0.65))} aria-label="Zoom out" className="touch-target h-11 w-11 border border-border-strong bg-black/95"><ZoomOut className="mx-auto h-4 w-4" /></button>
               <button type="button" onClick={() => setViewZoom((z)=>clamp(z*1.15,0.045,0.65))} aria-label="Zoom in" className="touch-target h-11 w-11 border border-border-strong bg-black/95"><ZoomIn className="mx-auto h-4 w-4" /></button>
               <button type="button" onClick={() => setViewRotation((r)=>r+15)} aria-label="Rotate board view" className="touch-target h-11 w-11 border border-border-strong bg-black/95"><RotateCw className="mx-auto h-4 w-4" /></button>
@@ -309,7 +310,7 @@ export function BoardWorkspace() {
 
             <div className="absolute bottom-3 left-3 border border-border-strong bg-black/90 px-2 py-1 text-[10px] text-text-secondary">{editMode==='board'?'Drag photos · drag empty space to pan':'Drag to move camera frame'} · {Math.round(viewZoom*100)}%</div>
 
-            <div className="absolute right-3 top-3 z-30 w-36 sm:w-44">
+            <div className="absolute right-3 top-3 z-30 w-36 sm:w-44" onPointerDown={(event)=>event.stopPropagation()} onPointerMove={(event)=>event.stopPropagation()} onPointerUp={(event)=>event.stopPropagation()}>
               <div className="mb-1 flex justify-end">
                 <button type="button" onClick={()=>setMiniMapOpen((v)=>!v)} className="touch-target flex h-9 items-center gap-1 border border-border-strong bg-black px-2 text-[10px]"><MapIcon className="h-3.5 w-3.5" />Map {miniMapOpen?<ChevronUp className="h-3 w-3"/>:<ChevronDown className="h-3 w-3"/>}</button>
               </div>
@@ -357,6 +358,7 @@ export function BoardWorkspace() {
           <button type="button" onClick={()=>setShowExportModal(true)} className="mt-auto min-h-11 border border-border-strong px-3 text-xs font-semibold">Open export</button>
         </aside>
       </div>
+      <ImportModal />
       <ExportModal />
     </div>
   );
