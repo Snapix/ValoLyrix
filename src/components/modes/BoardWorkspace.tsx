@@ -80,7 +80,10 @@ export function BoardWorkspace() {
   const boardWidth = Math.max(4000, board.width * 3);
   const boardHeight = Math.max(3000, board.height * 3);
   const assetSignature = board.scenes.map((scene) => `${scene.id}:${scene.assetKey || ''}`).join('|');
-  const viewCenter = { x: -viewPan.x / viewZoom, y: -viewPan.y / viewZoom };
+  const viewAngle = viewRotation * Math.PI / 180;
+  const panWorldX = -viewPan.x / viewZoom;
+  const panWorldY = -viewPan.y / viewZoom;
+  const viewCenter = { x: panWorldX * Math.cos(viewAngle) + panWorldY * Math.sin(viewAngle), y: -panWorldX * Math.sin(viewAngle) + panWorldY * Math.cos(viewAngle) };
   const visibleScenes = board.scenes.filter((scene) =>
     Math.abs(scene.x - viewCenter.x) < viewport.width / viewZoom / 2 + scene.width * 1.5 &&
     Math.abs(scene.y - viewCenter.y) < viewport.height / viewZoom / 2 + scene.height * 1.5
@@ -138,8 +141,11 @@ export function BoardWorkspace() {
   const worldPoint = useCallback((clientX: number, clientY: number) => {
     const rect = viewportRef.current?.getBoundingClientRect();
     if (!rect) return { x: 0, y: 0 };
-    return { x: (clientX - rect.left - rect.width/2 - viewPan.x) / viewZoom, y: (clientY - rect.top - rect.height/2 - viewPan.y) / viewZoom };
-  }, [viewPan, viewZoom]);
+    const dx = (clientX - rect.left - rect.width/2 - viewPan.x) / viewZoom;
+    const dy = (clientY - rect.top - rect.height/2 - viewPan.y) / viewZoom;
+    const angle = viewRotation * Math.PI / 180;
+    return { x: dx * Math.cos(angle) + dy * Math.sin(angle), y: -dx * Math.sin(angle) + dy * Math.cos(angle) };
+  }, [viewPan, viewZoom, viewRotation]);
 
   const cameraPatch = useCallback((patch: Partial<BoardCameraKeyframe>, history = false) => {
     updateBoardCamera(playbackClock.getTime(), patch, history);
@@ -154,7 +160,8 @@ export function BoardWorkspace() {
   const onAddPhotos = async (files: FileList | File[]) => {
     const list = Array.from(files);
     if (!list.length) return;
-    const center = pendingPlacement ?? { x: -viewPan.x / viewZoom, y: -viewPan.y / viewZoom };
+    const rect = viewportRef.current?.getBoundingClientRect();
+    const center = pendingPlacement ?? (rect ? worldPoint(rect.left + rect.width/2, rect.top + rect.height/2) : { x: 0, y: 0 });
     await addBoardPhotos(list, center);
     const scenes = useProjectStore.getState().project.board.scenes;
     if (scenes.length) setSelectedId(scenes[scenes.length-1].id);
@@ -167,6 +174,7 @@ export function BoardWorkspace() {
     pointersRef.current.set(event.pointerId, point);
     event.currentTarget.setPointerCapture(event.pointerId);
     if (pointersRef.current.size === 2) {
+      if (dragRef.current && dragRef.current.kind !== 'pinch') commitGesture();
       const [a,b] = Array.from(pointersRef.current.values());
       dragRef.current = { kind: 'pinch', distance: distanceBetween(a,b), angle: angleBetween(a,b), zoom: viewZoom, rotation: viewRotation, pan: viewPan };
       return;
@@ -208,10 +216,13 @@ export function BoardWorkspace() {
     if (!('start' in drag)) return;
     const dx = point.x-drag.start.x;
     const dy = point.y-drag.start.y;
-    if (drag.kind === 'scene') updateBoardScene(drag.id, { x: drag.origin.x + dx/viewZoom, y: drag.origin.y + dy/viewZoom }, false);
+    const angle = viewRotation * Math.PI / 180;
+    const worldDx = (dx * Math.cos(angle) + dy * Math.sin(angle)) / viewZoom;
+    const worldDy = (-dx * Math.sin(angle) + dy * Math.cos(angle)) / viewZoom;
+    if (drag.kind === 'scene') updateBoardScene(drag.id, { x: drag.origin.x + worldDx, y: drag.origin.y + worldDy }, false);
     else if (drag.kind === 'scale') updateBoardScene(drag.id, { scale: clamp(drag.originScale + (dx+dy)/520, 0.25, 3.5) }, false);
     else if (drag.kind === 'rotate') updateBoardScene(drag.id, { rotation: drag.originRotation + dx*0.6 }, false);
-    else if (drag.kind === 'camera') cameraPatch({ x: drag.origin.x - dx/viewZoom, y: drag.origin.y - dy/viewZoom }, false);
+    else if (drag.kind === 'camera') cameraPatch({ x: drag.origin.x - worldDx, y: drag.origin.y - worldDy }, false);
     else if (drag.kind === 'pan') setViewPan({ x: drag.origin.x + dx, y: drag.origin.y + dy });
   };
 
@@ -250,7 +261,7 @@ export function BoardWorkspace() {
         <div className="ml-auto flex shrink-0 items-center gap-1">
           <button type="button" onClick={undo} disabled={!pastCount} title="Undo" aria-label="Undo" className="touch-target flex h-11 w-11 items-center justify-center border border-border-strong disabled:opacity-30"><Undo2 className="h-4 w-4" /></button>
           <button type="button" onClick={redo} disabled={!futureCount} title="Redo" aria-label="Redo" className="touch-target flex h-11 w-11 items-center justify-center border border-border-strong disabled:opacity-30"><Redo2 className="h-4 w-4" /></button>
-          <button type="button" onClick={() => fileInputRef.current?.click()} className="inline-flex min-h-11 items-center gap-2 border border-accent bg-accent px-3 text-xs font-semibold text-white"><ImagePlus className="h-4 w-4" /><span className="hidden xs:inline">Add photo</span></button>
+          <button type="button" onClick={() => fileInputRef.current?.click()} className="inline-flex min-h-11 items-center gap-2 border border-accent bg-accent px-3 text-xs font-semibold text-white"><ImagePlus className="h-4 w-4" /><span className="sr-only">Add photo</span></button>
           <input ref={fileInputRef} type="file" accept="image/*" multiple className="hidden" onChange={(event) => { if (event.target.files) void onAddPhotos(event.target.files); event.currentTarget.value=''; }} />
         </div>
       </div>
