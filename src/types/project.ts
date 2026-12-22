@@ -183,6 +183,37 @@ export interface BoardSettings {
   defaultPlacement: 'center';
 }
 
+export interface BakedBoardSceneClip {
+  id: string;
+  sceneId: string;
+  start: number;
+  duration: number;
+  scene: BoardScene;
+  transition: TransitionType;
+  transitionDuration: number;
+}
+
+export interface BakedBoardWordClip {
+  id: string;
+  wordId: string;
+  lineId: string;
+  text: string;
+  start: number;
+  end: number;
+  sceneId: string;
+  x: number;
+  y: number;
+  style: TextStyle;
+}
+
+export interface BakedBoard {
+  version: 1;
+  createdAt: number;
+  scenes: BakedBoardSceneClip[];
+  words: BakedBoardWordClip[];
+  cameraKeyframes: BoardCameraKeyframe[];
+}
+
 export type ProjectMode = 'classic' | 'board';
 
 export interface ClassicSettings {
@@ -206,6 +237,7 @@ export interface Project {
   mode: ProjectMode;
   classicSettings: ClassicSettings;
   board: BoardSettings;
+  bakedBoard: BakedBoard | null;
   id: string;
   name: string;
   aspect: AspectRatio;

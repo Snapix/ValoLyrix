@@ -62,6 +62,7 @@ function createEmptyProject(aspect: AspectRatio = '9:16'): Project {
       motionBlur: 0,
     },
     board: createDefaultBoardSettings(),
+    bakedBoard: null,
     name: 'Untitled Lyric Video',
     aspect,
     fps: 30,
