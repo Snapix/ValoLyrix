@@ -36,6 +36,7 @@ test('bake snapshots enabled Board words and scene durations without duplicating
   };
   const baked = createBakedBoard(project, 123);
   assert.deepEqual(baked.scenes.map((scene) => scene.duration), [8, 12]);
+  assert.deepEqual(baked.scenes.map((scene) => scene.transitionDuration), [0.5, 0]);
   assert.equal(baked.words.length, 1);
   assert.equal(baked.words[0].start, 2);
   assert.equal(baked.words[0].end, 3);

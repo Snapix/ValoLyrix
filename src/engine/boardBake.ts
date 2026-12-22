@@ -17,7 +17,7 @@ export function createBakedBoard(project: Project, createdAt = Date.now()): Bake
       duration: Math.max(0, nextStart - start),
       scene: { ...scene, wordIds: [...scene.wordIds] },
       transition: 'cut',
-      transitionDuration: 0,
+      transitionDuration: index < board.scenes.length - 1 ? 0.5 : 0,
     };
   });
 
