@@ -89,7 +89,7 @@ input[type=range] { accent-color:var(--primary); }
 .board-workspace { position:relative; height:100dvh; min-height:100dvh; overflow-x:clip; }
 .board-workspace > header { height:56px; min-height:56px; flex:0 0 56px; }
 .board-workspace > .board-mode-toolbar { display:none!important; }
-.board-workspace > .flex.min-h-0.flex-1 { min-height:0; flex:1 1 auto; padding-bottom:120px; }
+.board-workspace > .flex.min-h-0.flex-1 { min-height:0; flex:1 1 auto; padding-bottom:0; }
 .board-workspace main { min-height:0; }
 .board-workspace .board-legacy-row,
 .board-workspace .board-legacy-scenes,
@@ -162,3 +162,5 @@ input[type=range] { accent-color:var(--primary); }
 /* Board overflow keeps open/save actions inside the menu. */
 .board-workspace > header[data-board-mode="true"] [data-testid="open-import-btn"],
 .board-workspace > header[data-board-mode="true"] button[title="Save project"] { display:none!important; }
+
+.board-workspace .board-viewport { background-color:var(--canvas)!important; background-image:linear-gradient(rgba(255,255,255,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.035) 1px,transparent 1px); background-size:24px 24px; touch-action:none; }

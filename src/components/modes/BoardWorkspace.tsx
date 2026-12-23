@@ -409,7 +409,7 @@ export function BoardWorkspace() {
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          <div ref={viewportRef} className={`relative min-h-0 flex-1 touch-none overflow-hidden bg-black ${spaceDown?'cursor-grab':''}`}
+          <div ref={viewportRef} className={`board-viewport relative min-h-0 flex-1 touch-none overflow-hidden bg-black ${spaceDown?'cursor-grab':''}`}
             onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp}
             onPointerCancel={pointerCancel} onWheel={(event) => { event.preventDefault(); if (reviewMode) return; const factor = event.deltaY < 0 ? 1.1 : 0.9; if (editMode === 'camera') cameraPatch({ scale: clamp(camera.scale * factor, 0.2, 3.5) }, true); else setViewZoom((value) => clamp(value * factor,0.045,0.65)); }}
             onDoubleClick={() => { setViewZoom(0.16); setViewRotation(0); setViewPan({x:0,y:0}); }}>
@@ -523,8 +523,6 @@ export function BoardWorkspace() {
         onRemovePhoto={(sceneId) => { removeBoardScene(sceneId); if (selectedId === sceneId) setSelectedId(null); }}
       />
       <div className="board-legacy-timeline"><BoardTimeline project={project} selectedSceneId={selectedId} onSelectScene={(scene) => reviewMode ? setSelectedId(scene.id) : frameScene(scene)} /></div>
-      {reviewMode && isBakeStale && <div role="status" className="border-t border-warning px-3 py-2 text-xs text-warning">Stale bake: Board source changed. Re-bake to update this Review.</div>}
-      {!project.bakedBoard && <div className="border-t border-border px-3 py-1 text-[10px] text-text-muted">Review is unavailable until you bake the Board.</div>}
       <ImportModal />
       <ExportModal />
     </div>
