@@ -1,6 +1,7 @@
 import type { BoardCameraKeyframe, BoardScene, CameraState, Clip, Project, TextStyle, Transform } from '../types/project';
 import { ASPECT_DIMENSIONS, DEFAULT_TEXT_STYLE } from '../types/project';
 import { evaluateEasing } from '../constants/easings';
+import { sanitizeLyricText } from './lyricText';
 
 export interface ImageCache {
   get(src: string): ImageBitmap | Promise<ImageBitmap> | undefined;
@@ -247,7 +248,7 @@ function drawTextClip(
   height: number,
   renderScale: number
 ): void {
-  const original = String(clip.text || clip.name || '').trim();
+  const original = sanitizeLyricText(clip.text || clip.name || '');
   if (!original) return;
 
   const style: TextStyle = { ...DEFAULT_TEXT_STYLE, ...clip.style };
@@ -307,7 +308,7 @@ function drawTextClip(
   ctx.rotate(rot);
   if (textAnimation === 'blur-in' || textTransition.type === 'blur') ctx.filter = `blur(${Math.max(textAnimation === 'blur-in' ? (1 - easedIntro) * 14 : 0, transitionIn * 14) * renderScale}px)`;
   if (textAnimation === 'tracking') ctx.scale(1 + (1 - easedIntro) * 0.1, 1);
-  ctx.font = `${style.weight} ${fontSize}px "${style.font}", Inter, sans-serif`;
+  ctx.font = `${style.weight} ${fontSize}px "${style.font}", Inter, Roboto, system-ui, "Noto Sans", "Noto Sans Devanagari", sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';

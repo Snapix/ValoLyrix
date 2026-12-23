@@ -4,6 +4,8 @@ export interface FontItem { family: string; category: FontCategory; isCustom?: b
 export const GOOGLE_FONTS: FontItem[] = [
   // Sans
   { family: 'Inter', category: 'Sans' },
+  { family: 'Noto Sans', category: 'Sans' },
+  { family: 'Noto Sans Devanagari', category: 'Sans' },
   { family: 'Montserrat', category: 'Sans' },
   { family: 'Space Grotesk', category: 'Sans' },
   { family: 'Poppins', category: 'Sans' },
@@ -53,16 +55,51 @@ export const GOOGLE_FONTS: FontItem[] = [
   { family: 'IBM Plex Mono', category: 'Mono' },
 ];
 
-const loadedFonts = new Set<string>(['Inter']);
+const loadedFonts = new Set<string>();
+const fontLoadPromises = new Map<string, Promise<void>>();
 
-export function loadGoogleFont(family: string): void {
-  if (typeof document === 'undefined' || !family || loadedFonts.has(family)) return;
-  loadedFonts.add(family);
+export function loadGoogleFont(family: string): Promise<void> {
+  if (typeof document === 'undefined' || !family || loadedFonts.has(family)) return Promise.resolve();
+  const existing = fontLoadPromises.get(family);
+  if (existing) return existing;
   const encoded = encodeURIComponent(family).replace(/%20/g, '+');
-  const link = document.createElement('link');
-  link.rel = 'stylesheet';
-  link.href = `https://fonts.googleapis.com/css2?family=${encoded}:wght@400;700;800&display=swap`;
-  document.head.appendChild(link);
+  const promise = new Promise<void>((resolve) => {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = `https://fonts.googleapis.com/css2?family=${encoded}:wght@400;700;800&display=swap`;
+    link.onload = () => { loadedFonts.add(family); resolve(); };
+    link.onerror = () => resolve();
+    document.head.appendChild(link);
+  });
+  fontLoadPromises.set(family, promise);
+  return promise;
+}
+
+export async function ensureFontFamiliesLoaded(families: string[], weight = 700): Promise<void> {
+  if (typeof document === 'undefined' || !document.fonts) return;
+  const requested = [...new Set([...families, 'Inter', 'Roboto', 'Noto Sans', 'Noto Sans Devanagari'].filter(Boolean))];
+  await Promise.all(requested.map(async (family) => {
+    try {
+      await loadGoogleFont(family);
+      await document.fonts.load(`${weight} 16px "${family}"`);
+    } catch {
+      // Keep the system fallback available if a remote font cannot be loaded.
+    }
+  }));
+  await document.fonts.ready;
+}
+
+export function projectFontFamilies(project: import('../types/project').Project): string[] {
+  const families = new Set<string>(['Inter']);
+  for (const track of project.tracks) {
+    for (const clip of track.clips) {
+      if (clip.type === 'text' && clip.style?.font) families.add(clip.style.font);
+    }
+  }
+  for (const state of Object.values(project.board?.wordStates ?? {})) {
+    if (state.style?.font) families.add(state.style.font);
+  }
+  return [...families];
 }
 
 export async function registerCustomFontFile(file: File): Promise<string> {

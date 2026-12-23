@@ -1,5 +1,6 @@
 import { parseBlob } from 'music-metadata';
 import type { TimedWord } from '../types/project';
+import { sanitizeLyricText } from './lyricText';
 
 export interface ImportSummary {
   words: TimedWord[];
@@ -31,7 +32,7 @@ export function parseLrc(raw: string, fallbackDuration = 180): { words: TimedWor
         const start = parseStamp(stamp[1], stamp[2]);
         const segStart = (stamp.index ?? 0) + stamp[0].length;
         const segEnd = inline[index + 1]?.index ?? line.length;
-        const segment = line.slice(segStart, segEnd).replace(/\[[^\]]+\]/g, '').trim();
+        const segment = sanitizeLyricText(line.slice(segStart, segEnd).replace(/\[[^\]]+\]/g, ''));
         const tokens = segment.split(/\s+/).filter(Boolean);
         const end = inline[index + 1]
           ? parseStamp(inline[index + 1][1], inline[index + 1][2])
@@ -48,7 +49,7 @@ export function parseLrc(raw: string, fallbackDuration = 180): { words: TimedWor
       continue;
     }
 
-    const text = line.replace(/\[[^\]]+\]/g, '').trim();
+    const text = sanitizeLyricText(line.replace(/\[[^\]]+\]/g, ''));
     const words = text.split(/\s+/).filter(Boolean);
     if (!words.length) continue;
     if (stamps.length) {

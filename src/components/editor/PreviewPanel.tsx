@@ -19,6 +19,7 @@ import {
   preloadProjectImages,
 } from '../../engine/drawFrame';
 import { EditableTimecode, formatTimecode } from '../ui/EditableTimecode';
+import { ensureFontFamiliesLoaded, projectFontFamilies } from '../../constants/fonts';
 
 export function PreviewPanel() {
   const project = useProjectStore((s) => s.project);
@@ -81,9 +82,18 @@ export function PreviewPanel() {
     .map((clip) => `${clip.id}:${clip.assetKey || clip.src?.slice(0, 96) || ''}`)
     .join('|');
 
+  const fontSignature = projectFontFamilies(project).join('|');
+
   useEffect(() => {
-    void preloadProjectImages(projectRef.current);
-  }, [imageSignature]);
+    let active = true;
+    void Promise.all([
+      preloadProjectImages(projectRef.current),
+      ensureFontFamiliesLoaded(projectFontFamilies(projectRef.current)),
+    ]).then(() => {
+      if (active) renderAtRef.current?.(playbackClock.getTime(), playbackClock.isPlaying());
+    });
+    return () => { active = false; };
+  }, [imageSignature, fontSignature]);
 
   // Fit canvas aspect ratio cleanly inside available viewport without overflow
   useEffect(() => {

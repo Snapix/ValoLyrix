@@ -30,6 +30,7 @@ export async function exportProjectVideo(
   onProgress: (progress: ExportProgress) => void,
   signal: AbortSignal
 ): Promise<{ blob: Blob; filename: string; engine: 'webcodecs' | 'mediarecorder' }> {
+  await ensureFontFamiliesLoaded(projectFontFamilies(project));
   await preloadProjectImages(project);
 
   const dims = PRESET_DIMS[options.preset];
