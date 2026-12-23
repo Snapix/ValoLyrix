@@ -48,6 +48,8 @@ export function BoardWorkspace() {
   const beginGesture = useProjectStore((s) => s.beginGesture);
   const commitGesture = useProjectStore((s) => s.commitGesture);
   const updateBoardCamera = useProjectStore((s) => s.updateBoardCamera);
+  const undo = useProjectStore((s) => s.undo);
+  const redo = useProjectStore((s) => s.redo);
 
   const [editMode, setEditMode] = useState<EditMode>('board');
   const [selectedId, setSelectedId] = useState<string | null>(null);
