@@ -557,6 +557,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
         try {
           const normalized = await normalizePhoto(file);
           await saveAssetBlob(normalized.assetKey, normalized.blob);
+          URL.revokeObjectURL(normalized.url);
           const current = get().project;
           const board = current.board ?? createDefaultBoardSettings();
           const index = board.scenes.length;

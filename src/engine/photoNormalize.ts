@@ -1,5 +1,6 @@
 export interface NormalizedPhoto {
   blob: Blob;
+  url: string;
   width: number;
   height: number;
   assetKey: string;
@@ -63,7 +64,7 @@ export async function normalizePhoto(file: Blob): Promise<NormalizedPhoto> {
       });
     }
     if (!blob.size) throw new Error('Could not prepare this photo for the board.');
-    return { blob, width: dimensions.width, height: dimensions.height, assetKey };
+    return { blob, url: URL.createObjectURL(blob), width: dimensions.width, height: dimensions.height, assetKey };
   } finally {
     bitmap.close();
   }
