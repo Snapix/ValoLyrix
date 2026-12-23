@@ -157,7 +157,7 @@ export function BoardControls(props: Props) {
       <div className="board-sheet-header"><h2>{activeSheet === 'photos' ? 'Photos' : activeSheet === 'words' ? 'Words' : 'Camera'}</h2><button type="button" aria-label="Close panel" onClick={() => setActiveSheet(null)}>×</button></div>
       {activeSheet === 'photos' && <div className="board-photo-list">
         {project.board.scenes.map((scene) => <article key={scene.id} className={'board-photo-card' + (selectedId === scene.id ? ' is-selected' : '')}>
-          <button type="button" className="board-photo-select" onClick={() => onFramePhoto(scene)}><img src={assets[scene.thumbnailKey || scene.assetKey || ''] || scene.photoUrl} alt="" /><span>{scene.name}</span></button>
+          <button type="button" className="board-photo-select" onClick={() => onFramePhoto(scene)}><img src={assets[scene.thumbnailKey || ''] || assets[scene.assetKey || ''] || scene.photoUrl} alt="" /><span>{scene.name}</span></button>
           <button type="button" className="board-remove" onClick={() => onRemovePhoto(scene.id)}><Trash2 className="h-4 w-4" /><span>Remove</span></button>
         </article>)}
       </div>}

@@ -38,7 +38,7 @@ import {
 import { nearestFreeStart, syncLinkedClips } from '../engine/timelineRules';
 import { generateVzoomKeyframes, getLyricClips } from '../engine/vzoom';
 import { createBakedBoard } from '../engine/boardBake';
-import { normalizePhoto } from '../engine/photoNormalize';
+import { createPhotoThumbnail, normalizePhoto } from '../engine/photoNormalize';
 import {
   deleteStylePreset,
   loadAssetBlob,
@@ -559,7 +559,6 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
         try {
           const normalized = await normalizePhoto(file);
           await saveAssetBlob(normalized.assetKey, normalized.blob);
-          await saveAssetBlob(normalized.thumbnailKey, normalized.thumbnailBlob);
           URL.revokeObjectURL(normalized.url);
           const current = get().project;
           const board = current.board ?? createDefaultBoardSettings();
@@ -569,11 +568,11 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
           const sceneHeight = Math.max(1, sceneWidth / sourceRatio);
           const x = placement ? placement.x + addedIndex * 180 : (index === 0 ? 0 : (index % 2 ? 1450 : -1450));
           const y = placement ? placement.y + addedIndex * 140 : (index === 0 ? 0 : Math.floor(index / 2) * 1100);
+          const sceneId = uid('scene');
           const scene: BoardScene = {
-            id: uid('scene'),
+            id: sceneId,
             photoUrl: '',
             assetKey: normalized.assetKey,
-            thumbnailKey: normalized.thumbnailKey,
             name: file.name.replace(/\.[^.]+$/, '') || `Scene ${index + 1}`,
             x, y, width: sceneWidth, height: sceneHeight,
             scale: 1, rotation: 0, wordIds: [],
@@ -603,6 +602,14 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
               ].sort((a,b) => a.time-b.time),
             },
           }));
+          void createPhotoThumbnail(normalized.blob, normalized.width, normalized.height, normalized.assetKey)
+            .then(async (thumbnail) => {
+              if (thumbnail.key !== normalized.assetKey) {
+                await saveAssetBlob(thumbnail.key, thumbnail.blob);
+                get().updateBoardScene(sceneId, { thumbnailKey: thumbnail.key }, false);
+              }
+            })
+            .catch(() => set({ toastMessage: 'Photo added. Its thumbnail could not be created, but the full photo is safe.' }));
           addedIndex += 1;
         } catch (error: any) {
           set({ toastMessage: error?.message || `Could not add ${file.name}` });

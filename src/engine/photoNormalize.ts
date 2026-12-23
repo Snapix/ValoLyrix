@@ -1,8 +1,6 @@
 export interface NormalizedPhoto {
   blob: Blob;
   url: string;
-  thumbnailBlob: Blob;
-  thumbnailKey: string;
   width: number;
   height: number;
   assetKey: string;
@@ -62,14 +60,21 @@ export async function normalizePhoto(file: Blob): Promise<NormalizedPhoto> {
 
   try {
     const dimensions = normalizedPhotoDimensions(bitmap.width, bitmap.height);
-    const thumbnailDimensions = normalizedPhotoDimensions(bitmap.width, bitmap.height, 512);
     const blob = await bitmapToBlob(bitmap, dimensions.width, dimensions.height);
-    const thumbnailBlob = thumbnailDimensions.width === dimensions.width && thumbnailDimensions.height === dimensions.height
-      ? blob
-      : await bitmapToBlob(bitmap, thumbnailDimensions.width, thumbnailDimensions.height);
-    if (!blob.size || !thumbnailBlob.size) throw new Error('Could not prepare this photo for the board.');
-    const thumbnailKey = thumbnailBlob === blob ? assetKey : assetKey + '-thumb';
-    return { blob, url: URL.createObjectURL(blob), thumbnailBlob, thumbnailKey, width: dimensions.width, height: dimensions.height, assetKey };
+    if (!blob.size) throw new Error('Could not prepare this photo for the board.');
+    return { blob, url: URL.createObjectURL(blob), width: dimensions.width, height: dimensions.height, assetKey };
+  } finally {
+    bitmap.close();
+  }
+}
+
+export async function createPhotoThumbnail(blob: Blob, width: number, height: number, assetKey: string): Promise<{ blob: Blob; key: string }> {
+  const dimensions = normalizedPhotoDimensions(width, height, 512);
+  if (dimensions.width === width && dimensions.height === height) return { blob, key: assetKey };
+  const bitmap = await createImageBitmap(blob);
+  try {
+    const thumbnail = await bitmapToBlob(bitmap, dimensions.width, dimensions.height);
+    return { blob: thumbnail, key: assetKey + '-thumb' };
   } finally {
     bitmap.close();
   }
