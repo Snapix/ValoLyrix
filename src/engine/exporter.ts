@@ -1,5 +1,6 @@
 import type { ExportOptions, Project } from '../types/project';
 import { drawFrame, preloadProjectImages } from './drawFrame';
+import { ensureFontFamiliesLoaded, projectFontFamilies } from '../constants/fonts';
 
 export interface ExportProgress {
   percent: number;
