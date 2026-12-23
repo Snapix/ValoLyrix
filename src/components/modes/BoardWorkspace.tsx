@@ -363,6 +363,7 @@ export function BoardWorkspace() {
   return (
     <div className="board-workspace relative flex h-[100dvh] w-full flex-col bg-bg-base text-text-primary">
       <TopBar boardMode />
+      <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" multiple className="hidden" onChange={(event) => { if (event.target.files) void onAddPhotos(event.target.files); event.currentTarget.value = ''; }} />
       
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -412,35 +413,9 @@ export function BoardWorkspace() {
           </div>
 
           
-          {sceneStripOpen && }
         </main>
 
-        <aside className="hidden w-60 shrink-0 flex-col border-l border-border-strong bg-bg-surface p-3 lg:flex">
-          <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-text-muted">{reviewMode ? 'Review · baked output' : 'Scene properties'}</h2>
-          {reviewMode && project.bakedBoard && <div className="mb-3 space-y-3 border-b border-border pb-3">
-            <div className="text-[10px] text-text-muted">Review edits affect only the baked group. Scene and word positions are locked.</div>
-            {project.bakedBoard.scenes.find((item) => item.sceneId === selectedId) && (() => { const item = project.bakedBoard.scenes.find((entry) => entry.sceneId === selectedId); if (!item) return null; return <div className="space-y-2 text-xs"><p className="font-semibold">{item.scene.name}</p><label className="block">Scene duration · {item.duration.toFixed(2)}s</label><div className="flex gap-1"><button type="button" onClick={() => updateBakedScene(item.id, { duration: item.duration - 0.25 })} className="min-h-11 flex-1 border border-border-strong">−0.25s</button><button type="button" onClick={() => updateBakedScene(item.id, { duration: item.duration + 0.25 })} className="min-h-11 flex-1 border border-border-strong">+0.25s</button></div><label className="block">Transition<select value={item.transition} onChange={(event) => { const options: TransitionType[] = ['cut', 'crossfade', 'slide', 'zoom', 'wipe']; const next = options.find((option) => option === event.target.value); if (next) updateBakedScene(item.id, { transition: next }); }} className="mt-1 min-h-11 w-full border border-border-strong bg-black px-2">{['cut', 'crossfade', 'slide', 'zoom', 'wipe'].map((value) => <option key={value} value={value}>{value}</option>)}</select></label></div>; })()}
-            <div className="space-y-1 text-xs"><label>Audio volume · {Math.round(project.bakedBoard.audio.volume * 100)}%</label><input aria-label="Review audio volume" type="range" min="0" max="1" step="0.01" value={project.bakedBoard.audio.volume} onChange={(event) => updateBakedAudio({ volume: Number(event.target.value) })} className="w-full accent-white" /><label className="block">Audio offset (seconds)<input aria-label="Review audio offset" type="number" step="0.05" value={project.bakedBoard.audio.offset} onChange={(event) => updateBakedAudio({ offset: Number(event.target.value) })} className="mt-1 min-h-11 w-full border border-border-strong bg-black px-2" /></label></div>
-            <div className="space-y-1 text-xs"><p className="font-semibold">Baked lyrics</p>{project.bakedBoard.words.map((word) => <div key={word.id} className="flex items-center justify-between gap-1 border border-border px-2 py-1"><span className="min-w-0 truncate">{word.text}</span><div className="flex shrink-0 gap-1"><button type="button" aria-label={`Move ${word.text} earlier`} onClick={() => updateBakedWord(word.id, { start: word.start - 0.05, end: word.end - 0.05 })} className="min-h-9 min-w-9 border border-border-strong">−</button><button type="button" aria-label={`Move ${word.text} later`} onClick={() => updateBakedWord(word.id, { start: word.start + 0.05, end: word.end + 0.05 })} className="min-h-9 min-w-9 border border-border-strong">+</button></div></div>)}</div>
-          </div>}
-          {selectedScene ? <>
-            <div className="mb-3 overflow-hidden border border-border"><img src={assets[selectedScene.assetKey||'']||selectedScene.photoUrl} alt="" className="aspect-video w-full object-cover" /></div>
-            <p className="truncate text-sm font-semibold">{selectedScene.name}</p>
-            <div className="mt-4 border-t border-border pt-3">
-              <p className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-text-muted">Layers · bottom to top</p>
-              <div className="space-y-1 text-xs">
-                <div className="flex items-center justify-between border border-border px-2 py-2">Photo <Check className="h-3.5 w-3.5 text-success"/></div>
-                <div className="flex items-center justify-between border border-border px-2 py-2">Lyrics <span className="text-text-muted">Placeholder</span></div>
-                <div className="flex items-center justify-between border border-border px-2 py-2">Cutout <span className="text-text-muted">{selectedScene.cutoutUrl?'Available':'Optional'}</span></div>
-              </div>
-            </div>
-            <div className="mt-4 border-t border-border pt-3 text-[11px] text-text-secondary">
-              <p>X {Math.round(selectedScene.x)} · Y {Math.round(selectedScene.y)}</p>
-              <p className="mt-1">Scale {selectedScene.scale.toFixed(2)} · Rotation {Math.round(selectedScene.rotation)}°</p>
-            </div>
-          </> : <p className="text-xs text-text-muted">Select a photo to inspect its layers and placement.</p>}
-          <button type="button" onClick={()=>setShowExportModal(true)} className="mt-auto min-h-11 border border-border-strong px-3 text-xs font-semibold">Open export</button>
-        </aside>
+
       </div>
       <BoardControls
         project={project}
