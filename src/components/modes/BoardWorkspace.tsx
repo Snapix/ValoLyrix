@@ -6,6 +6,7 @@ import {
 import { TopBar } from '../editor/TopBar';
 import { ExportModal } from '../editor/ExportModal';
 import { BoardTimeline } from './BoardTimeline';
+import { BoardControls } from './BoardControls';
 import { ImportModal } from '../import/ImportModal';
 import { useProjectStore } from '../../store/useProjectStore';
 import { loadAssetBlob } from '../../engine/storage';
@@ -40,6 +41,7 @@ export function BoardWorkspace() {
   const project = useProjectStore((s) => s.project);
   const returnToModePicker = useProjectStore((s) => s.returnToModePicker);
   const addBoardPhotos = useProjectStore((s) => s.addBoardPhotos);
+  const removeBoardScene = useProjectStore((s) => s.removeBoardScene);
   const updateBoardScene = useProjectStore((s) => s.updateBoardScene);
   const beginGesture = useProjectStore((s) => s.beginGesture);
   const commitGesture = useProjectStore((s) => s.commitGesture);
@@ -385,7 +387,7 @@ export function BoardWorkspace() {
   const selectedLabel = selectedScene?.name ?? 'No scene selected';
 
   return (
-    <div className="board-workspace flex h-[100dvh] w-full flex-col bg-bg-base text-text-primary">
+    <div className="board-workspace relative flex h-[100dvh] w-full flex-col bg-bg-base text-text-primary">
       <TopBar />
       <div className="board-mode-toolbar flex min-h-12 shrink-0 items-center gap-2 border-b border-border-strong bg-black px-2 sm:px-3">
         <div className="flex shrink-0 items-center gap-1">
@@ -419,7 +421,6 @@ export function BoardWorkspace() {
                   style={{ left: boardWidth/2+scene.x-width/2, top: boardHeight/2+scene.y-height/2, width, height, transform:`rotate(${scene.rotation}deg)` }}>
                   <img loading="lazy" src={photo} alt={scene.name} draggable={false} className="pointer-events-none h-full w-full object-cover" />
                   <div className="pointer-events-none absolute inset-0 border border-white/10" />
-                  <div className="pointer-events-none absolute inset-0 flex items-center justify-center border border-dashed border-white/20 bg-black/10 text-[11px] font-semibold tracking-wide text-white/70">LYRICS</div>
                   {scene.cutoutUrl && <img src={scene.cutoutUrl} alt="" draggable={false} className="pointer-events-none absolute inset-0 h-full w-full object-contain" />}
                   {selectedId===scene.id && <div className="pointer-events-none absolute -inset-1 border-2 border-accent">
                     <span className="pointer-events-auto absolute -left-2 -top-2 h-4 w-4 border-2 border-white bg-accent" />
@@ -435,18 +436,18 @@ export function BoardWorkspace() {
               </div>
             </div>
 
-            {board.scenes.length===0 && <div className="pointer-events-none absolute inset-0 flex items-center justify-center"><div className="border border-border-strong bg-bg-surface px-5 py-4 text-center"><ImagePlus className="mx-auto mb-2 h-6 w-6 text-accent" /><p className="text-sm font-semibold">Add your first photo</p><p className="mt-1 text-xs text-text-secondary">Your camera will frame it automatically.</p></div></div>}
+            {board.scenes.length===0 && <div className="absolute inset-0 flex items-center justify-center p-6"><button type="button" onClick={() => fileInputRef.current?.click()} className="flex min-h-16 flex-col items-center justify-center gap-2 border border-border-strong bg-bg-surface px-6 py-5 text-center shadow-lg"><ImagePlus className="h-7 w-7 text-primary" /><span className="text-sm font-semibold">Add your first photo</span><span className="text-xs text-text-secondary">Then move the camera to frame it.</span></button></div>}
 
-            <div className="absolute left-3 top-3 flex gap-1" onPointerDown={(event)=>event.stopPropagation()} onPointerUp={(event)=>event.stopPropagation()}>
+            <div className="board-legacy-zoom absolute left-3 top-3 flex gap-1" onPointerDown={(event)=>event.stopPropagation()} onPointerUp={(event)=>event.stopPropagation()}>
               <button type="button" onClick={() => setViewZoom((z)=>clamp(z/1.15,0.045,0.65))} aria-label="Zoom out" className="touch-target h-11 w-11 border border-border-strong bg-black/95"><ZoomOut className="mx-auto h-4 w-4" /></button>
               <button type="button" onClick={() => setViewZoom((z)=>clamp(z*1.15,0.045,0.65))} aria-label="Zoom in" className="touch-target h-11 w-11 border border-border-strong bg-black/95"><ZoomIn className="mx-auto h-4 w-4" /></button>
               <button type="button" onClick={() => editMode === 'camera' ? cameraPatch({ rotation: camera.rotation + 15 }, true) : setViewRotation((r)=>r+15)} aria-label="Rotate board view" className="touch-target h-11 w-11 border border-border-strong bg-black/95"><RotateCw className="mx-auto h-4 w-4" /></button>
               <button type="button" onClick={() => {setViewZoom(0.16);setViewRotation(0);setViewPan({x:0,y:0});}} aria-label="Reset board view" className="touch-target h-11 w-11 border border-border-strong bg-black/95"><RotateCcw className="mx-auto h-4 w-4" /></button>
             </div>
 
-            <div className="absolute bottom-3 left-3 border border-border-strong bg-black/90 px-2 py-1 text-[10px] text-text-secondary">{editMode==='board'?'Drag photos · drag empty space to pan':'Drag to move camera frame'} · {Math.round(viewZoom*100)}%</div>
+            <div className="board-legacy-hint absolute bottom-3 left-3 border border-border-strong bg-black/90 px-2 py-1 text-[10px] text-text-secondary">{editMode==='board'?'Drag photos · drag empty space to pan':'Drag to move camera frame'} · {Math.round(viewZoom*100)}%</div>
 
-            <div className="absolute right-3 top-3 z-30 w-36 sm:w-44" onPointerDown={(event)=>event.stopPropagation()} onPointerMove={(event)=>event.stopPropagation()} onPointerUp={(event)=>event.stopPropagation()}>
+            <div className="board-legacy-map absolute right-3 top-3 z-30 w-36 sm:w-44" onPointerDown={(event)=>event.stopPropagation()} onPointerMove={(event)=>event.stopPropagation()} onPointerUp={(event)=>event.stopPropagation()}>
               <div className="mb-1 flex justify-end">
                 <button type="button" onClick={()=>setMiniMapOpen((v)=>!v)} className="touch-target flex h-9 items-center gap-1 border border-border-strong bg-black px-2 text-[10px]"><MapIcon className="h-3.5 w-3.5" />Map {miniMapOpen?<ChevronUp className="h-3 w-3"/>:<ChevronDown className="h-3 w-3"/>}</button>
               </div>
@@ -460,11 +461,11 @@ export function BoardWorkspace() {
             </div>
           </div>
 
-          <div className="flex min-h-11 shrink-0 items-center justify-between border-t border-border-strong bg-black px-3">
+          <div className="board-legacy-row flex min-h-11 shrink-0 items-center justify-between border-t border-border-strong bg-black px-3">
             <div className="min-w-0 truncate"><span className="text-xs text-text-secondary">{selectedLabel}</span>{selectedScene && <span className="ml-3 text-[10px] text-text-muted">Photo · Lyrics · {selectedScene.cutoutUrl?'Cutout':'Cutout optional'}</span>}</div>
             <button type="button" onClick={()=>setSceneStripOpen((v)=>!v)} className="touch-target inline-flex h-11 items-center gap-1 px-2 text-xs text-text-secondary">{sceneStripOpen?'Hide scenes':'Show scenes'} {sceneStripOpen?<ChevronDown className="h-3.5 w-3.5"/>:<ChevronUp className="h-3.5 w-3.5"/>}</button>
           </div>
-          {sceneStripOpen && <div className="flex h-[88px] shrink-0 gap-2 overflow-x-auto border-t border-border bg-bg-surface px-3 py-2">
+          {sceneStripOpen && <div className="board-legacy-scenes flex h-[88px] shrink-0 gap-2 overflow-x-auto border-t border-border bg-bg-surface px-3 py-2">
             {board.scenes.map((scene,index)=><button key={scene.id} type="button" onClick={()=>reviewMode ? setSelectedId(scene.id) : frameScene(scene)} className={`flex h-full w-32 shrink-0 items-center gap-2 border p-1.5 text-left ${selectedId===scene.id?'border-accent bg-bg-active':'border-border-strong bg-bg-base'}`}>
               <img loading="lazy" src={assets[scene.assetKey||'']||scene.photoUrl} alt="" className="h-14 w-14 shrink-0 object-cover" />
               <span className="min-w-0"><span className="block text-[10px] text-text-muted">SCENE {index+1}</span><span className="block truncate text-xs font-medium">{scene.name}</span></span>
@@ -500,7 +501,20 @@ export function BoardWorkspace() {
           <button type="button" onClick={()=>setShowExportModal(true)} className="mt-auto min-h-11 border border-border-strong px-3 text-xs font-semibold">Open export</button>
         </aside>
       </div>
-      <BoardTimeline project={project} selectedSceneId={selectedId} onSelectScene={(scene) => reviewMode ? setSelectedId(scene.id) : frameScene(scene)} />
+      <BoardControls
+        project={project}
+        assets={assets}
+        selectedScene={selectedScene}
+        selectedId={selectedId}
+        editMode={editMode}
+        camera={camera}
+        onSetMode={setEditMode}
+        onSetCamera={cameraPatch}
+        onFramePhoto={frameScene}
+        onAddPhoto={() => fileInputRef.current?.click()}
+        onRemovePhoto={(sceneId) => { removeBoardScene(sceneId); if (selectedId === sceneId) setSelectedId(null); }}
+      />
+      <div className="board-legacy-timeline"><BoardTimeline project={project} selectedSceneId={selectedId} onSelectScene={(scene) => reviewMode ? setSelectedId(scene.id) : frameScene(scene)} /></div>
       {reviewMode && isBakeStale && <div role="status" className="border-t border-warning px-3 py-2 text-xs text-warning">Stale bake: Board source changed. Re-bake to update this Review.</div>}
       {!project.bakedBoard && <div className="border-t border-border px-3 py-1 text-[10px] text-text-muted">Review is unavailable until you bake the Board.</div>}
       <ImportModal />
