@@ -6,6 +6,7 @@ test('large photos are downscaled to a 2048px long edge without changing aspect 
   assert.deepEqual(normalizedPhotoDimensions(4000, 2000), { width: 2048, height: 1024 });
   assert.deepEqual(normalizedPhotoDimensions(2000, 4000), { width: 1024, height: 2048 });
   assert.equal(MAX_PHOTO_LONG_EDGE, 2048);
+  assert.deepEqual(normalizedPhotoDimensions(4000, 2000, 512), { width: 512, height: 256 });
 });
 
 test('small photos retain their source dimensions', () => {

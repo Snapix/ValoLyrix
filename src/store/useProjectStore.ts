@@ -559,6 +559,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
         try {
           const normalized = await normalizePhoto(file);
           await saveAssetBlob(normalized.assetKey, normalized.blob);
+          await saveAssetBlob(normalized.thumbnailKey, normalized.thumbnailBlob);
           URL.revokeObjectURL(normalized.url);
           const current = get().project;
           const board = current.board ?? createDefaultBoardSettings();
@@ -572,6 +573,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
             id: uid('scene'),
             photoUrl: '',
             assetKey: normalized.assetKey,
+            thumbnailKey: normalized.thumbnailKey,
             name: file.name.replace(/\.[^.]+$/, '') || `Scene ${index + 1}`,
             x, y, width: sceneWidth, height: sceneHeight,
             scale: 1, rotation: 0, wordIds: [],

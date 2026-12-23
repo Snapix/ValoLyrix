@@ -128,7 +128,7 @@ export function BoardControls(props: Props) {
       <button type="button" aria-pressed={editMode === 'camera'} className={editMode === 'camera' ? 'is-active' : ''} onClick={() => onSetMode('camera')}>Camera</button>
     </div>}
 
-    {hasPhotos && <div className="board-fab-wrap">
+    {hasPhotos && !activeSheet && <div className="board-fab-wrap">
       {showAddMenu && <div className="board-add-menu">
         <button type="button" onClick={() => { setShowAddMenu(false); onAddPhoto(); }}><ImagePlus className="h-4 w-4" />Add photo</button>
         <button type="button" onClick={() => { setShowAddMenu(false); if (lyricLines.length) setActiveSheet('words'); else setShowImportModal(true); }}><span className="font-bold">T</span>Add words</button>
@@ -157,7 +157,7 @@ export function BoardControls(props: Props) {
       <div className="board-sheet-header"><h2>{activeSheet === 'photos' ? 'Photos' : activeSheet === 'words' ? 'Words' : 'Camera'}</h2><button type="button" aria-label="Close panel" onClick={() => setActiveSheet(null)}>×</button></div>
       {activeSheet === 'photos' && <div className="board-photo-list">
         {project.board.scenes.map((scene) => <article key={scene.id} className={'board-photo-card' + (selectedId === scene.id ? ' is-selected' : '')}>
-          <button type="button" className="board-photo-select" onClick={() => onFramePhoto(scene)}><img src={assets[scene.assetKey || ''] || scene.photoUrl} alt="" /><span>{scene.name}</span></button>
+          <button type="button" className="board-photo-select" onClick={() => onFramePhoto(scene)}><img src={assets[scene.thumbnailKey || scene.assetKey || ''] || scene.photoUrl} alt="" /><span>{scene.name}</span></button>
           <button type="button" className="board-remove" onClick={() => onRemovePhoto(scene.id)}><Trash2 className="h-4 w-4" /><span>Remove</span></button>
         </article>)}
       </div>}

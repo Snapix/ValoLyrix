@@ -97,7 +97,7 @@ export function BoardWorkspace() {
   const frameHeight = aspect.height / Math.max(0.2, camera.scale);
   const boardWidth = Math.max(4000, board.width * 3);
   const boardHeight = Math.max(3000, board.height * 3);
-  const assetSignature = board.scenes.map((scene) => `${scene.id}:${scene.assetKey || ''}`).join('|');
+  const assetSignature = board.scenes.map((scene) => `${scene.id}:${scene.assetKey || ''}:${scene.thumbnailKey || ''}`).join('|');
   const viewAngle = viewRotation * Math.PI / 180;
   const panWorldX = -viewPan.x / viewZoom;
   const panWorldY = -viewPan.y / viewZoom;
@@ -119,7 +119,7 @@ export function BoardWorkspace() {
 
   useEffect(() => {
     let active = true;
-    const activeKeys = new Set(board.scenes.map((scene) => scene.assetKey).filter((key): key is string => Boolean(key)));
+    const activeKeys = new Set(board.scenes.flatMap((scene) => [scene.assetKey, scene.thumbnailKey].filter((key): key is string => Boolean(key))));
     for (const [key, url] of Object.entries(assetsRef.current)) {
       if (!activeKeys.has(key)) {
         URL.revokeObjectURL(url);
@@ -127,23 +127,25 @@ export function BoardWorkspace() {
       }
     }
     const resolve = async () => {
-      const entries = await Promise.all(board.scenes.map(async (scene) => {
-        const key = scene.assetKey;
-        if (!key || assetsRef.current[key]) return null;
-        const blob = await loadAssetBlob(key);
-        if (!blob) throw new Error(`The saved photo “${scene.name}” could not be found. Your project is still safe.`);
-        const url = URL.createObjectURL(blob);
-        try {
-          const image = new Image();
-          image.src = url;
-          await image.decode();
-          if (!image.naturalWidth || !image.naturalHeight) throw new Error('The saved photo has no image dimensions.');
-          return [key, url] as const;
-        } catch (error) {
-          URL.revokeObjectURL(url);
-          throw new Error(`Could not decode “${scene.name}”. Try replacing it with a JPG or PNG.`);
-        }
-      }));
+      const jobs = board.scenes.flatMap((scene) => [scene.assetKey, scene.thumbnailKey]
+        .filter((key): key is string => Boolean(key))
+        .map(async (key) => {
+          if (assetsRef.current[key]) return null;
+          const blob = await loadAssetBlob(key);
+          if (!blob) throw new Error('A saved photo asset could not be found. Your project is still safe.');
+          const url = URL.createObjectURL(blob);
+          try {
+            const image = new Image();
+            image.src = url;
+            await image.decode();
+            if (!image.naturalWidth || !image.naturalHeight) throw new Error('The saved photo has no image dimensions.');
+            return [key, url] as const;
+          } catch {
+            URL.revokeObjectURL(url);
+            throw new Error('Could not decode a saved photo. Try replacing it with a JPG or PNG.');
+          }
+        }));
+      const entries = await Promise.all(jobs);
       if (!active) {
         entries.forEach((entry) => { if (entry) URL.revokeObjectURL(entry[1]); });
         return;
@@ -157,30 +159,7 @@ export function BoardWorkspace() {
     return () => { active = false; };
   }, [assetSignature]);
 
-  useEffect(() => () => {
-    Object.values(assetsRef.current).forEach((url) => URL.revokeObjectURL(url));
-    assetsRef.current = {};
-  }, []);
 
-  // In Camera mode, the editor view is a viewport onto the camera's world-space
-  // frame. The frame stays centered and its contents match the export camera.
-  useEffect(() => {
-    const previousMode = previousEditModeRef.current;
-    if (editMode === 'camera') {
-      if (previousMode !== 'camera') {
-        boardViewRef.current = { pan: viewPan, zoom: viewZoom, rotation: viewRotation };
-      }
-      const fitted = cameraViewForViewport(camera, viewport, aspect);
-      setViewZoom(fitted.zoom);
-      setViewPan(fitted.pan);
-      setViewRotation(-camera.rotation);
-    } else if (previousMode === 'camera') {
-      setViewPan(boardViewRef.current.pan);
-      setViewZoom(boardViewRef.current.zoom);
-      setViewRotation(boardViewRef.current.rotation);
-    }
-    previousEditModeRef.current = editMode;
-  }, [editMode, camera.x, camera.y, camera.scale, camera.rotation, viewport.width, viewport.height, aspect.width, aspect.height]);
 
   useEffect(() => {
     const id = window.setInterval(() => setDisplayTime(playbackClock.getTime()), 120);

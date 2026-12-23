@@ -1,6 +1,8 @@
 export interface NormalizedPhoto {
   blob: Blob;
   url: string;
+  thumbnailBlob: Blob;
+  thumbnailKey: string;
   width: number;
   height: number;
   assetKey: string;
@@ -17,6 +19,25 @@ export function normalizedPhotoDimensions(width: number, height: number, maxLong
     width: Math.max(1, Math.round(width * scale)),
     height: Math.max(1, Math.round(height * scale)),
   };
+}
+
+async function bitmapToBlob(bitmap: ImageBitmap, width: number, height: number): Promise<Blob> {
+  if (typeof OffscreenCanvas !== 'undefined') {
+    const canvas = new OffscreenCanvas(width, height);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Could not initialize photo processing.');
+    ctx.drawImage(bitmap, 0, 0, width, height);
+    return canvas.convertToBlob({ type: 'image/png' });
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Could not initialize photo processing.');
+  ctx.drawImage(bitmap, 0, 0, width, height);
+  return new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((result) => result ? resolve(result) : reject(new Error('Could not prepare this photo for the board.')), 'image/png');
+  });
 }
 
 async function hashBlob(blob: Blob): Promise<string> {
@@ -45,26 +66,15 @@ export async function normalizePhoto(file: Blob): Promise<NormalizedPhoto> {
 
   try {
     const dimensions = normalizedPhotoDimensions(bitmap.width, bitmap.height);
-    let blob: Blob;
-    if (typeof OffscreenCanvas !== 'undefined') {
-      const canvas = new OffscreenCanvas(dimensions.width, dimensions.height);
-      const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('Could not initialize photo processing.');
-      ctx.drawImage(bitmap, 0, 0, dimensions.width, dimensions.height);
-      blob = await canvas.convertToBlob({ type: 'image/png' });
-    } else {
-      const canvas = document.createElement('canvas');
-      canvas.width = dimensions.width;
-      canvas.height = dimensions.height;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('Could not initialize photo processing.');
-      ctx.drawImage(bitmap, 0, 0, dimensions.width, dimensions.height);
-      blob = await new Promise<Blob>((resolve, reject) => {
-        canvas.toBlob((result) => result ? resolve(result) : reject(new Error('Could not prepare this photo for the board.')), 'image/png');
-      });
-    }
-    if (!blob.size) throw new Error('Could not prepare this photo for the board.');
-    return { blob, url: URL.createObjectURL(blob), width: dimensions.width, height: dimensions.height, assetKey };
+    const thumbnailDimensions = normalizedPhotoDimensions(bitmap.width, bitmap.height, 512);
+    const blob = await bitmapToBlob(bitmap, dimensions.width, dimensions.height);
+    const thumbnailBlob = thumbnailDimensions.width === dimensions.width && thumbnailDimensions.height === dimensions.height
+      ? blob
+      : await bitmapToBlob(bitmap, thumbnailDimensions.width, thumbnailDimensions.height);
+    if (!blob.size || !thumbnailBlob.size) throw new Error('Could not prepare this photo for the board.');
+    const thumbnailKey = thumbnailBlob === blob ? assetKey : assetKey + '-thumb';
+    return { blob, url: URL.createObjectURL(blob), thumbnailBlob, thumbnailKey, width: dimensions.width, height: dimensions.height, assetKey };
+  }
   } finally {
     bitmap.close();
   }

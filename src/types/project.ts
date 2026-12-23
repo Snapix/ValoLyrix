@@ -154,6 +154,7 @@ export interface BoardScene {
   id: string;
   photoUrl: string;
   assetKey?: string;
+  thumbnailKey?: string;
   cutoutUrl?: string;
   cutoutAssetKey?: string;
   name: string;
