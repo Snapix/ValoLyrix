@@ -74,7 +74,6 @@ export function BoardWorkspace() {
   const assetsRef = useRef<Record<string, string>>({});
   const [pendingPlacement, setPendingPlacement] = useState<Point | null>(null);
   const [spaceDown, setSpaceDown] = useState(false);
-  const [toast, setToast] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
@@ -428,7 +427,7 @@ export function BoardWorkspace() {
                     const state = board.wordStates[word.id];
                     const text = sanitizeLyricText(word.text || word.name);
                     const style = state.style || word.style;
-                    return <span key={word.id} className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap text-center" style={{ left: state.x + '%', top: state.y + '%', color: style?.color || '#fff', fontFamily: (style?.font || 'Inter') + ', Roboto, system-ui, "Noto Sans", "Noto Sans Devanagari", sans-serif', fontSize: Math.max(12, Number(style?.fontSize || 34)) / Math.max(0.045, viewZoom), fontWeight: Number(style?.weight || 700), textShadow: '0 2px 6px rgba(0,0,0,.75)' }}>{text}</span>;
+                    return <span key={word.id} className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap text-center" style={{ left: state.x + '%', top: state.y + '%', color: style?.color || '#fff', fontFamily: (style?.font || 'Inter') + ', Roboto, system-ui, "Noto Sans", "Noto Sans Devanagari", sans-serif', fontSize: Math.max(12, Number(style?.size || 34)) / Math.max(0.045, viewZoom), fontWeight: Number(style?.weight || 700), textShadow: '0 2px 6px rgba(0,0,0,.75)' }}>{text}</span>;
                   })}
                   {scene.cutoutUrl && <img src={scene.cutoutUrl} alt="" draggable={false} className="pointer-events-none absolute inset-0 h-full w-full object-contain" />}
                   {selectedId===scene.id && <div className="pointer-events-none absolute -inset-1 border-2 border-accent">
