@@ -5,8 +5,10 @@
 :root {
   color-scheme: dark;
   --bg: #303030;
-  --surface-1: #424242;
-  --surface-2: #4a4a4a;
+  --surface: #424242;
+  --surface-raised: #4a4a4a;
+  --surface-1: var(--surface);
+  --surface-2: var(--surface-raised);
   --app-bar: #212121;
   --divider: rgba(255,255,255,.12);
   --text-high: rgba(255,255,255,.87);
@@ -26,6 +28,11 @@
   --space-2: 8px;
   --space-4: 16px;
   --space-6: 24px;
+  --font-family: Roboto, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-title: 500 20px/1.3 var(--font-family);
+  --font-body: 400 14px/1.4 var(--font-family);
+  --font-caption: 400 12px/1.35 var(--font-family);
+  --font-button: 500 14px/1.2 var(--font-family);
   --bg-base: var(--bg);
   --bg-surface: var(--surface-1);
   --bg-elevated: var(--surface-2);
@@ -47,9 +54,11 @@
 }
 
 @layer base {
-  html, body, #root { min-height:100%; width:100%; margin:0; padding:0; background:var(--bg); color:var(--text-high); font-family:Roboto, system-ui, -apple-system, sans-serif; font-size:14px; line-height:1.4; -webkit-tap-highlight-color:transparent; }
+  html, body, #root { min-height:100%; width:100%; margin:0; padding:0; background:var(--bg); color:var(--text-high); font-family:var(--font-family); font-size:14px; line-height:1.4; -webkit-tap-highlight-color:transparent; }
   * { box-sizing:border-box; border-color:var(--divider); }
   button,input,select,textarea { font:inherit; }
+  body { font-size:14px; }
+  h1,h2,h3 { font-family:var(--font-family); }
   button { -webkit-tap-highlight-color:transparent; }
   button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible { outline:2px solid var(--primary)!important; outline-offset:2px; }
 }
