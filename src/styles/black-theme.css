@@ -89,16 +89,8 @@ input[type=range] { accent-color:var(--primary); }
 /* Simplified Board controls */
 .board-workspace { position:relative; height:100dvh; min-height:100dvh; }
 .board-workspace > header { height:56px; min-height:56px; flex:0 0 56px; }
-.board-workspace > .board-mode-toolbar { display:none!important; }
 .board-workspace > .flex.min-h-0.flex-1 { min-height:0; flex:1 1 auto; padding-bottom:0; }
 .board-workspace main { min-height:0; }
-.board-workspace .board-legacy-row,
-.board-workspace .board-legacy-scenes,
-.board-workspace .board-legacy-timeline,
-.board-workspace .board-legacy-hint,
-.board-workspace .board-legacy-map,
-.board-workspace aside:not(.board-sheet) { display:none!important; }
-.board-workspace .board-legacy-zoom { display:none!important; }
 .board-mode-switch { position:fixed; z-index:50; top:calc(56px + var(--sat) + 8px); left:max(8px,var(--sal)); display:flex; gap:8px; padding:4px; border-radius:8px; background:var(--surface-2); box-shadow:var(--shadow-raised); }
 .board-mode-switch button { min-width:76px; min-height:48px; padding:0 12px; display:flex; align-items:center; justify-content:center; gap:6px; background:transparent; box-shadow:none; border-color:transparent; }
 .board-mode-switch button.is-active { background:var(--primary); color:var(--on-primary); }
