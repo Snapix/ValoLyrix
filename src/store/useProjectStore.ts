@@ -198,6 +198,8 @@ interface ProjectStoreState {
   importPhotoFiles: (files: File[], dropTime?: number) => Promise<void>;
   addBoardPhotos: (files: File[], placement?: { x: number; y: number }) => Promise<void>;
   updateBoardScene: (sceneId: string, patch: Partial<BoardScene>, recordHistory?: boolean) => void;
+  removeBoardScene: (sceneId: string) => void;
+  removeBoardCameraKeyframe: (keyId: string) => void;
   updateBoardCamera: (time: number, patch: Partial<BoardCameraKeyframe>, recordHistory?: boolean) => void;
   updateBoardWordState: (wordId: string, patch: Partial<BoardWordState>, recordHistory?: boolean) => void;
   bakeBoard: () => void;
@@ -614,6 +616,23 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
           scenes: prev.board.scenes.map((scene) => scene.id === sceneId ? { ...scene, ...patch } : scene),
         },
       }), recordHistory);
+    },
+
+    removeBoardScene: (sceneId) => {
+      commitProject((prev) => {
+        const wordStates = { ...prev.board.wordStates };
+        for (const [wordId, state] of Object.entries(wordStates)) {
+          if (state.sceneId === sceneId) wordStates[wordId] = { ...state, enabled: false, sceneId: null };
+        }
+        return { ...prev, board: { ...prev.board, scenes: prev.board.scenes.filter((scene) => scene.id !== sceneId), wordStates } };
+      });
+    },
+
+    removeBoardCameraKeyframe: (keyId) => {
+      commitProject((prev) => ({
+        ...prev,
+        board: { ...prev.board, cameraKeyframes: prev.board.cameraKeyframes.filter((key) => key.id !== keyId) },
+      }));
     },
 
     updateBoardCamera: (time, patch, recordHistory = true) => {
