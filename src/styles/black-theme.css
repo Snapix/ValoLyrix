@@ -1,5 +1,6 @@
 /* Shared Material 2 dark-grey theme. Tokens are defined in tokens.css. */
 html, body, #root {
+  min-height:100dvh;
   background: var(--bg) !important;
   color: var(--text-high);
   font-family: var(--font-family);
@@ -110,7 +111,7 @@ input[type=range] { accent-color:var(--primary); }
 .board-time { flex:0 0 auto; min-width:88px; font-size:12px; font-variant-numeric:tabular-nums; color:var(--text-med); }
 .board-transport input[type=range] { flex:1; min-width:0; min-height:48px; height:48px; accent-color:var(--primary); }
 .board-set-camera { min-width:96px!important; background:var(--primary)!important; color:var(--on-primary)!important; }
-.board-actions { position:fixed; z-index:55; left:0; right:0; bottom:var(--sab); height:56px; display:grid; grid-template-columns:repeat(3,1fr); gap:8px; padding:4px max(8px,var(--sal)) 4px max(8px,var(--sar)); background:var(--app-bar); box-shadow:var(--shadow-appbar); }
+.board-actions { position:fixed; z-index:55; left:0; right:0; bottom:0; height:calc(56px + var(--sab)); display:grid; grid-template-columns:repeat(3,1fr); gap:8px; padding:4px max(8px,var(--sar)) calc(4px + var(--sab)) max(8px,var(--sal)); background:var(--app-bar); box-shadow:var(--shadow-appbar); }
 .board-actions button { min-height:48px; box-shadow:none; border:0; background:transparent; }
 .board-actions button.is-active { color:var(--primary); border-bottom:2px solid var(--primary); border-radius:0; }
 .board-sheet { position:fixed; z-index:54; left:0; right:0; bottom:calc(120px + var(--sab)); max-height:40dvh; min-height:140px; overflow:auto; padding:8px 16px 16px; background:var(--surface-1); border-radius:var(--radius-sheet) var(--radius-sheet) 0 0; box-shadow:var(--shadow-overlay); }
