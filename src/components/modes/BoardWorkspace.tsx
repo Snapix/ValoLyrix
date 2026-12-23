@@ -21,11 +21,14 @@ type GesturePreview = {
   sceneId?: string;
   scenePatch?: Partial<BoardScene>;
   sceneStyle?: { dx: number; dy: number; width?: number; height?: number; rotation: number };
+  wordId?: string;
+  wordPatch?: { x: number; y: number };
   cameraPatch?: Partial<BoardCameraKeyframe>;
   view?: { pan: Point; zoom: number; rotation: number };
 };
 type DragState =
   | { kind: 'scene'; id: string; start: Point; origin: Point }
+  | { kind: 'word'; id: string; sceneId: string; start: Point; origin: Point }
   | { kind: 'camera'; start: Point; origin: Point }
   | { kind: 'pan'; start: Point; origin: Point; placement: Point }
   | { kind: 'scale'; id: string; start: Point; originScale: number }
@@ -45,6 +48,7 @@ export function BoardWorkspace() {
   const removeBoardScene = useProjectStore((s) => s.removeBoardScene);
   const setToast = useProjectStore((s) => s.setToast);
   const updateBoardScene = useProjectStore((s) => s.updateBoardScene);
+  const updateBoardWordState = useProjectStore((s) => s.updateBoardWordState);
   const beginGesture = useProjectStore((s) => s.beginGesture);
   const commitGesture = useProjectStore((s) => s.commitGesture);
   const updateBoardCamera = useProjectStore((s) => s.updateBoardCamera);
@@ -224,6 +228,15 @@ export function BoardWorkspace() {
       dragRef.current = { kind: 'pinch', target: editMode === 'camera' ? 'camera' : 'view', distance: distanceBetween(a,b), angle: angleBetween(a,b), zoom: editMode === 'camera' ? camera.scale : viewZoom, rotation: editMode === 'camera' ? camera.rotation : viewRotation, pan: viewPan };
       return;
     }
+    const wordTarget = (event.target as HTMLElement).closest('[data-word-id]') as HTMLElement | null;
+    const wordId = wordTarget?.dataset.wordId;
+    const wordState = wordId ? board.wordStates[wordId] : null;
+    const wordScene = wordState?.sceneId ? board.scenes.find((item) => item.id === wordState.sceneId) : null;
+    if (wordId && wordState && wordScene && editMode === 'board' && !spaceRef.current) {
+      beginGesture(); setSelectedId(wordScene.id);
+      dragRef.current = { kind: 'word', id: wordId, sceneId: wordScene.id, start: point, origin: { x: wordState.x, y: wordState.y } };
+      return;
+    }
     const target = (event.target as HTMLElement).closest('[data-scene-id]') as HTMLElement | null;
     const sceneId = target?.dataset.sceneId;
     const scene = sceneId ? board.scenes.find((item) => item.id === sceneId) : null;
@@ -252,6 +265,10 @@ export function BoardWorkspace() {
       gestureRafRef.current = null;
       const pending = gesturePreviewRef.current;
       if (!pending) return;
+      if (pending.wordId && pending.wordPatch) {
+        const element = viewportRef.current?.querySelector<HTMLElement>('[data-word-id="' + pending.wordId + '"]');
+        if (element) { element.style.left = pending.wordPatch.x + '%'; element.style.top = pending.wordPatch.y + '%'; }
+      }
       if (pending.sceneId && pending.sceneStyle) {
         const element = viewportRef.current?.querySelector<HTMLElement>(`[data-scene-id="${pending.sceneId}"]`);
         if (element) {
@@ -291,12 +308,10 @@ export function BoardWorkspace() {
       const ratio = distanceBetween(a,b) / Math.max(1,drag.distance);
       if (drag.target === 'camera') {
         const nextZoom = clampCameraZoom(drag.zoom * ratio);
-        const nextRotation = drag.rotation + angleBetween(a,b) - drag.angle;
-        gesturePreviewRef.current = { cameraPatch: { scale: nextZoom, rotation: nextRotation } };
+        gesturePreviewRef.current = { cameraPatch: { scale: nextZoom } };
       } else {
         const nextZoom = clamp(drag.zoom * ratio, 0.045, 0.65);
-        const nextRotation = drag.rotation + angleBetween(a,b) - drag.angle;
-        gesturePreviewRef.current = { view: { pan: drag.pan, zoom: nextZoom, rotation: nextRotation } };
+        gesturePreviewRef.current = { view: { pan: drag.pan, zoom: nextZoom, rotation: drag.rotation } };
       }
       scheduleGesturePaint();
       return;
@@ -307,7 +322,11 @@ export function BoardWorkspace() {
     const angle = viewRotation * Math.PI / 180;
     const worldDx = (dx * Math.cos(angle) + dy * Math.sin(angle)) / Math.max(0.045, viewZoom);
     const worldDy = (-dx * Math.sin(angle) + dy * Math.cos(angle)) / Math.max(0.045, viewZoom);
-    if (drag.kind === 'scene') {
+    if (drag.kind === 'word') {
+      const scene = board.scenes.find((item) => item.id === drag.sceneId);
+      if (!scene) return;
+      gesturePreviewRef.current = { wordId: drag.id, wordPatch: { x: drag.origin.x + worldDx / Math.max(1, scene.width) * 100, y: drag.origin.y + worldDy / Math.max(1, scene.height) * 100 } };
+    } else if (drag.kind === 'scene') {
       const scene = board.scenes.find((item) => item.id === drag.id);
       if (!scene) return;
       const patch = { x: drag.origin.x + worldDx, y: drag.origin.y + worldDy };
@@ -335,14 +354,16 @@ export function BoardWorkspace() {
     const pending = gesturePreviewRef.current;
     if (!cancelled && pending) {
       if (pending.sceneId && pending.scenePatch) updateBoardScene(pending.sceneId, pending.scenePatch, false);
+      if (pending.wordId && pending.wordPatch) updateBoardWordState(pending.wordId, pending.wordPatch, false);
       if (pending.cameraPatch) updateBoardCamera(playbackClock.getTime(), pending.cameraPatch, false);
       if (pending.view) {
         setViewPan(pending.view.pan);
         setViewZoom(pending.view.zoom);
         setViewRotation(pending.view.rotation);
       }
-      if (pending.sceneId || pending.cameraPatch || (drag?.kind === 'pinch' && drag.target === 'camera')) commitGesture();
+      if (pending.sceneId || pending.wordId || pending.cameraPatch || (drag?.kind === 'pinch' && drag.target === 'camera')) commitGesture();
     }
+    if (cancelled) setViewPan((current) => ({ ...current }));
     if (drag?.kind === 'pan' && !cancelled) {
       const moved = Math.hypot(event.clientX - drag.start.x, event.clientY - drag.start.y);
       setPendingPlacement(moved < 6 ? drag.placement : null);
@@ -406,7 +427,7 @@ export function BoardWorkspace() {
                     const state = board.wordStates[word.id];
                     const text = sanitizeLyricText(word.text || word.name);
                     const style = state.style || word.style;
-                    return <span key={word.id} className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap text-center" style={{ left: state.x + '%', top: state.y + '%', color: style?.color || '#fff', fontFamily: (style?.font || 'Inter') + ', Roboto, system-ui, "Noto Sans", "Noto Sans Devanagari", sans-serif', fontSize: Math.max(12, Number(style?.size || 34)) / Math.max(0.045, viewZoom), fontWeight: Number(style?.weight || 700), textShadow: '0 2px 6px rgba(0,0,0,.75)' }}>{text}</span>;
+                    return <span key={word.id} data-word-id={word.id} className="pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 cursor-move whitespace-nowrap text-center" style={{ left: state.x + '%', top: state.y + '%', color: style?.color || '#fff', fontFamily: (style?.font || 'Inter') + ', Roboto, system-ui, "Noto Sans", "Noto Sans Devanagari", sans-serif', fontSize: Math.max(12, Number(style?.size || 34)) / Math.max(0.045, viewZoom), fontWeight: Number(style?.weight || 700), textShadow: '0 2px 6px rgba(0,0,0,.75)' }}>{text}</span>;
                   })}
                   {scene.cutoutUrl && <img src={scene.cutoutUrl} alt="" draggable={false} className="pointer-events-none absolute inset-0 h-full w-full object-contain" />}
                   {selectedId===scene.id && <div className="pointer-events-none absolute -inset-1 border-2 border-accent">
