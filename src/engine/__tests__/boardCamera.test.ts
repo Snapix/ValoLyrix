@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cameraViewForViewport, clampCameraZoom, interpolateBoardCamera } from '../boardCamera';
+import { cameraViewForViewport, clampCameraZoom, interpolateBoardCamera, screenDeltaToWorldDelta } from '../boardCamera';
 import type { BoardCameraKeyframe } from '../../types/project';
 
 const keys: BoardCameraKeyframe[] = [
@@ -31,4 +31,11 @@ test('camera view transform centers camera world point and fits 9:16 frame', () 
   assert.ok(view.zoom > 0);
   assert.equal(view.pan.x, -400 * view.zoom);
   assert.equal(view.pan.y, 200 * view.zoom);
+});
+
+test('screen drag deltas are converted to world units using current editor zoom', () => {
+  assert.deepEqual(screenDeltaToWorldDelta(100, 50, 0.5), { x: 200, y: 100 });
+  const rotated = screenDeltaToWorldDelta(0, 100, 1, 90);
+  assert.ok(Math.abs(rotated.x - 100) < 1e-8);
+  assert.ok(Math.abs(rotated.y) < 1e-8);
 });

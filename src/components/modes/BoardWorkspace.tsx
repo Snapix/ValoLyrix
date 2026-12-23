@@ -15,6 +15,13 @@ import { cameraViewForViewport, clampCameraZoom, interpolateBoardCamera } from '
 
 type EditMode = 'board' | 'camera';
 type Point = { x: number; y: number };
+type GesturePreview = {
+  sceneId?: string;
+  scenePatch?: Partial<BoardScene>;
+  sceneStyle?: { dx: number; dy: number; width?: number; height?: number; rotation: number };
+  cameraPatch?: Partial<BoardCameraKeyframe>;
+  view?: { pan: Point; zoom: number; rotation: number };
+};
 type DragState =
   | { kind: 'scene'; id: string; start: Point; origin: Point }
   | { kind: 'camera'; start: Point; origin: Point }
@@ -66,6 +73,10 @@ export function BoardWorkspace() {
   const [toast, setToast] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
+  const worldRef = useRef<HTMLDivElement>(null);
+  const cameraFrameRef = useRef<HTMLDivElement>(null);
+  const gesturePreviewRef = useRef<GesturePreview | null>(null);
+  const gestureRafRef = useRef<number | null>(null);
   const pointersRef = useRef<globalThis.Map<number, Point>>(new globalThis.Map());
   const dragRef = useRef<DragState | null>(null);
   const spaceRef = useRef(false);
@@ -252,6 +263,41 @@ export function BoardWorkspace() {
     }
   };
 
+  const scheduleGesturePaint = () => {
+    if (gestureRafRef.current !== null) return;
+    gestureRafRef.current = requestAnimationFrame(() => {
+      gestureRafRef.current = null;
+      const pending = gesturePreviewRef.current;
+      if (!pending) return;
+      if (pending.sceneId && pending.sceneStyle) {
+        const element = viewportRef.current?.querySelector<HTMLElement>(`[data-scene-id="${pending.sceneId}"]`);
+        if (element) {
+          element.style.transform = `translate3d(${pending.sceneStyle.dx}px,${pending.sceneStyle.dy}px,0) rotate(${pending.sceneStyle.rotation}deg)`;
+          if (pending.sceneStyle.width) element.style.width = `${pending.sceneStyle.width}px`;
+          if (pending.sceneStyle.height) element.style.height = `${pending.sceneStyle.height}px`;
+        }
+      }
+      if (pending.view && worldRef.current) {
+        const { pan, zoom, rotation } = pending.view;
+        worldRef.current.style.transform = `translate(-50%,-50%) translate3d(${pan.x}px,${pan.y}px,0) scale(${zoom}) rotate(${rotation}deg)`;
+      }
+      if (pending.cameraPatch && worldRef.current) {
+        const nextCamera = { ...camera, ...pending.cameraPatch };
+        const fitted = cameraViewForViewport(nextCamera, viewport, aspect);
+        worldRef.current.style.transform = `translate(-50%,-50%) translate3d(${fitted.pan.x}px,${fitted.pan.y}px,0) scale(${fitted.zoom}) rotate(${-nextCamera.rotation}deg)`;
+        if (cameraFrameRef.current) {
+          const width = aspect.width / Math.max(0.2, nextCamera.scale);
+          const height = aspect.height / Math.max(0.2, nextCamera.scale);
+          cameraFrameRef.current.style.left = `${boardWidth / 2 + nextCamera.x - width / 2}px`;
+          cameraFrameRef.current.style.top = `${boardHeight / 2 + nextCamera.y - height / 2}px`;
+          cameraFrameRef.current.style.width = `${width}px`;
+          cameraFrameRef.current.style.height = `${height}px`;
+          cameraFrameRef.current.style.transform = `rotate(${nextCamera.rotation}deg)`;
+        }
+      }
+    });
+  };
+
   const pointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
     const point = { x: event.clientX, y: event.clientY };
     if (pointersRef.current.has(event.pointerId)) pointersRef.current.set(event.pointerId, point);
@@ -260,40 +306,73 @@ export function BoardWorkspace() {
     if (drag.kind === 'pinch' && pointersRef.current.size >= 2) {
       const [a,b] = Array.from(pointersRef.current.values());
       const ratio = distanceBetween(a,b) / Math.max(1,drag.distance);
-      const nextZoom = clamp(drag.zoom * ratio, 0.2, 3.5);
-      const nextRotation = drag.rotation + angleBetween(a,b) - drag.angle;
-      if (drag.target === 'camera') cameraPatch({ scale: nextZoom, rotation: nextRotation }, false);
-      else { setViewZoom(clamp(nextZoom, 0.045, 0.65)); setViewRotation(nextRotation); }
+      if (drag.target === 'camera') {
+        const nextZoom = clampCameraZoom(drag.zoom * ratio);
+        const nextRotation = drag.rotation + angleBetween(a,b) - drag.angle;
+        gesturePreviewRef.current = { cameraPatch: { scale: nextZoom, rotation: nextRotation } };
+      } else {
+        const nextZoom = clamp(drag.zoom * ratio, 0.045, 0.65);
+        const nextRotation = drag.rotation + angleBetween(a,b) - drag.angle;
+        gesturePreviewRef.current = { view: { pan: drag.pan, zoom: nextZoom, rotation: nextRotation } };
+      }
+      scheduleGesturePaint();
       return;
     }
     if (!('start' in drag)) return;
-    const dx = point.x-drag.start.x;
-    const dy = point.y-drag.start.y;
+    const dx = point.x - drag.start.x;
+    const dy = point.y - drag.start.y;
     const angle = viewRotation * Math.PI / 180;
-    const worldDx = (dx * Math.cos(angle) + dy * Math.sin(angle)) / viewZoom;
-    const worldDy = (-dx * Math.sin(angle) + dy * Math.cos(angle)) / viewZoom;
-    if (drag.kind === 'scene') updateBoardScene(drag.id, { x: drag.origin.x + worldDx, y: drag.origin.y + worldDy }, false);
-    else if (drag.kind === 'scale') updateBoardScene(drag.id, { scale: clamp(drag.originScale + (dx+dy)/520, 0.25, 3.5) }, false);
-    else if (drag.kind === 'rotate') updateBoardScene(drag.id, { rotation: drag.originRotation + dx*0.6 }, false);
-    else if (drag.kind === 'camera') cameraPatch({ x: drag.origin.x - worldDx, y: drag.origin.y - worldDy }, false);
-    else if (drag.kind === 'pan') setViewPan({ x: drag.origin.x + dx, y: drag.origin.y + dy });
+    const worldDx = (dx * Math.cos(angle) + dy * Math.sin(angle)) / Math.max(0.045, viewZoom);
+    const worldDy = (-dx * Math.sin(angle) + dy * Math.cos(angle)) / Math.max(0.045, viewZoom);
+    if (drag.kind === 'scene') {
+      const scene = board.scenes.find((item) => item.id === drag.id);
+      if (!scene) return;
+      const patch = { x: drag.origin.x + worldDx, y: drag.origin.y + worldDy };
+      gesturePreviewRef.current = { sceneId: drag.id, scenePatch: patch, sceneStyle: { dx: worldDx, dy: worldDy, rotation: scene.rotation } };
+    } else if (drag.kind === 'scale') {
+      const scene = board.scenes.find((item) => item.id === drag.id);
+      if (!scene) return;
+      const scale = clamp(drag.originScale + (dx + dy) / 520, 0.25, 3.5);
+      gesturePreviewRef.current = { sceneId: drag.id, scenePatch: { scale }, sceneStyle: { dx: 0, dy: 0, width: scene.width * scale, height: scene.height * scale, rotation: scene.rotation } };
+    } else if (drag.kind === 'rotate') {
+      const scene = board.scenes.find((item) => item.id === drag.id);
+      if (!scene) return;
+      const rotation = drag.originRotation + dx * 0.6;
+      gesturePreviewRef.current = { sceneId: drag.id, scenePatch: { rotation }, sceneStyle: { dx: 0, dy: 0, rotation } };
+    } else if (drag.kind === 'camera') {
+      gesturePreviewRef.current = { cameraPatch: { x: drag.origin.x - worldDx, y: drag.origin.y - worldDy } };
+    } else if (drag.kind === 'pan') {
+      gesturePreviewRef.current = { view: { pan: { x: drag.origin.x + dx, y: drag.origin.y + dy }, zoom: viewZoom, rotation: viewRotation } };
+    }
+    scheduleGesturePaint();
   };
 
-  const pointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+  const finishGesture = (event: React.PointerEvent<HTMLDivElement>, cancelled = false) => {
     const drag = dragRef.current;
-    if (drag?.kind === 'scene' || drag?.kind === 'scale' || drag?.kind === 'rotate') {
-      commitGesture();
-    } else if (drag?.kind === 'camera') {
-      commitGesture();
+    const pending = gesturePreviewRef.current;
+    if (!cancelled && pending) {
+      if (pending.sceneId && pending.scenePatch) updateBoardScene(pending.sceneId, pending.scenePatch, false);
+      if (pending.cameraPatch) updateBoardCamera(playbackClock.getTime(), pending.cameraPatch, false);
+      if (pending.view) {
+        setViewPan(pending.view.pan);
+        setViewZoom(pending.view.zoom);
+        setViewRotation(pending.view.rotation);
+      }
+      if (pending.sceneId || pending.cameraPatch || (drag?.kind === 'pinch' && drag.target === 'camera')) commitGesture();
     }
-    if (drag?.kind === 'pan') {
-      const moved = Math.hypot(event.clientX-drag.start.x, event.clientY-drag.start.y);
+    if (drag?.kind === 'pan' && !cancelled) {
+      const moved = Math.hypot(event.clientX - drag.start.x, event.clientY - drag.start.y);
       setPendingPlacement(moved < 6 ? drag.placement : null);
     }
+    if (gestureRafRef.current !== null) cancelAnimationFrame(gestureRafRef.current);
+    gestureRafRef.current = null;
+    gesturePreviewRef.current = null;
     pointersRef.current.delete(event.pointerId);
-    if (pointersRef.current.size === 0 && drag?.kind === 'pinch' && drag.target === 'camera') commitGesture();
     if (pointersRef.current.size < 2) dragRef.current = null;
   };
+
+  const pointerUp = (event: React.PointerEvent<HTMLDivElement>) => finishGesture(event, false);
+  const pointerCancel = (event: React.PointerEvent<HTMLDivElement>) => finishGesture(event, true);
 
   const miniMapMove = (event: React.PointerEvent<HTMLDivElement>) => {
     if (reviewMode) return;
@@ -328,10 +407,10 @@ export function BoardWorkspace() {
         <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           <div ref={viewportRef} className={`relative min-h-0 flex-1 touch-none overflow-hidden bg-black ${spaceDown?'cursor-grab':''}`}
             onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp}
-            onPointerCancel={pointerUp} onWheel={(event) => { event.preventDefault(); if (reviewMode) return; const factor = event.deltaY < 0 ? 1.1 : 0.9; if (editMode === 'camera') cameraPatch({ scale: clamp(camera.scale * factor, 0.2, 3.5) }, true); else setViewZoom((value) => clamp(value * factor,0.045,0.65)); }}
+            onPointerCancel={pointerCancel} onWheel={(event) => { event.preventDefault(); if (reviewMode) return; const factor = event.deltaY < 0 ? 1.1 : 0.9; if (editMode === 'camera') cameraPatch({ scale: clamp(camera.scale * factor, 0.2, 3.5) }, true); else setViewZoom((value) => clamp(value * factor,0.045,0.65)); }}
             onDoubleClick={() => { setViewZoom(0.16); setViewRotation(0); setViewPan({x:0,y:0}); }}>
             <div className="pointer-events-none absolute left-1/2 top-1/2 border border-[#1b1b1b] bg-[#070707]"
-              style={{ width: boardWidth, height: boardHeight, transform: `translate(-50%,-50%) translate(${viewPan.x}px,${viewPan.y}px) scale(${viewZoom}) rotate(${viewRotation}deg)`, transformOrigin:'center' }}>
+              ref={worldRef} style={{ width: boardWidth, height: boardHeight, transform: `translate(-50%,-50%) translate(${viewPan.x}px,${viewPan.y}px) scale(${viewZoom}) rotate(${viewRotation}deg)`, transformOrigin:'center' }}>
               {visibleScenes.map((scene) => {
                 const photo = assets[scene.assetKey || ''] || scene.photoUrl;
                 const width = scene.width * scene.scale;

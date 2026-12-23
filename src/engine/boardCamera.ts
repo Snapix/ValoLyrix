@@ -17,6 +17,15 @@ import { EASING_FUNCTIONS } from '../constants/easings';
 export interface CameraViewport { width: number; height: number; }
 export interface CameraViewTransform { zoom: number; pan: { x: number; y: number }; }
 
+export function screenDeltaToWorldDelta(dx: number, dy: number, zoom: number, rotationDegrees = 0): { x: number; y: number } {
+  const safeZoom = Number.isFinite(zoom) ? Math.max(0.045, zoom) : 1;
+  const angle = (Number.isFinite(rotationDegrees) ? rotationDegrees : 0) * Math.PI / 180;
+  return {
+    x: (dx * Math.cos(angle) + dy * Math.sin(angle)) / safeZoom,
+    y: (-dx * Math.sin(angle) + dy * Math.cos(angle)) / safeZoom,
+  };
+}
+
 export function clampCameraZoom(value: number): number {
   return Number.isFinite(value) ? Math.max(0.2, Math.min(3.5, value)) : 1;
 }
