@@ -110,22 +110,48 @@ export function BoardWorkspace() {
 
   useEffect(() => {
     let active = true;
+    const activeKeys = new Set(board.scenes.map((scene) => scene.assetKey).filter((key): key is string => Boolean(key)));
+    for (const [key, url] of Object.entries(assetsRef.current)) {
+      if (!activeKeys.has(key)) {
+        URL.revokeObjectURL(url);
+        delete assetsRef.current[key];
+      }
+    }
     const resolve = async () => {
       const entries = await Promise.all(board.scenes.map(async (scene) => {
-        if (!scene.assetKey || assetsRef.current[scene.assetKey]) return null;
-        const blob = await loadAssetBlob(scene.assetKey);
-        return blob ? [scene.assetKey, URL.createObjectURL(blob)] as const : null;
+        const key = scene.assetKey;
+        if (!key || assetsRef.current[key]) return null;
+        const blob = await loadAssetBlob(key);
+        if (!blob) throw new Error(`The saved photo “${scene.name}” could not be found. Your project is still safe.`);
+        const url = URL.createObjectURL(blob);
+        try {
+          const image = new Image();
+          image.src = url;
+          await image.decode();
+          if (!image.naturalWidth || !image.naturalHeight) throw new Error('The saved photo has no image dimensions.');
+          return [key, url] as const;
+        } catch (error) {
+          URL.revokeObjectURL(url);
+          throw new Error(`Could not decode “${scene.name}”. Try replacing it with a JPG or PNG.`);
+        }
       }));
-      if (!active) return;
-      const next = Object.fromEntries(entries.filter((entry): entry is readonly [string, string] => Boolean(entry)));
-      if (Object.keys(next).length) {
-        assetsRef.current = { ...assetsRef.current, ...next };
-        setAssets(assetsRef.current);
+      if (!active) {
+        entries.forEach((entry) => { if (entry) URL.revokeObjectURL(entry[1]); });
+        return;
       }
+      for (const entry of entries) if (entry) assetsRef.current[entry[0]] = entry[1];
+      setAssets({ ...assetsRef.current });
     };
-    void resolve();
+    void resolve().catch((error) => {
+      if (active) useProjectStore.setState({ toastMessage: error instanceof Error ? error.message : 'Could not load a saved photo.' });
+    });
     return () => { active = false; };
   }, [assetSignature]);
+
+  useEffect(() => () => {
+    Object.values(assetsRef.current).forEach((url) => URL.revokeObjectURL(url));
+    assetsRef.current = {};
+  }, []);
 
   useEffect(() => {
     const id = window.setInterval(() => setDisplayTime(playbackClock.getTime()), 120);

@@ -1,12 +1,22 @@
 export interface NormalizedPhoto {
   blob: Blob;
-  url: string;
   width: number;
   height: number;
   assetKey: string;
 }
 
-const MAX_LONG_EDGE = 2000;
+export const MAX_PHOTO_LONG_EDGE = 2048;
+
+export function normalizedPhotoDimensions(width: number, height: number, maxLongEdge = MAX_PHOTO_LONG_EDGE) {
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+    throw new Error('This photo has invalid dimensions. Choose a valid JPG or PNG image.');
+  }
+  const scale = Math.min(1, maxLongEdge / Math.max(width, height));
+  return {
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)),
+  };
+}
 
 async function hashBlob(blob: Blob): Promise<string> {
   const buf = await blob.arrayBuffer();
@@ -18,32 +28,43 @@ async function hashBlob(blob: Blob): Promise<string> {
 }
 
 export async function normalizePhoto(file: Blob): Promise<NormalizedPhoto> {
-  const assetKey = await hashBlob(file);
-  const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
-  const longest = Math.max(bitmap.width, bitmap.height);
-  const scale = longest > MAX_LONG_EDGE ? MAX_LONG_EDGE / longest : 1;
-  const width = Math.max(1, Math.round(bitmap.width * scale));
-  const height = Math.max(1, Math.round(bitmap.height * scale));
-
-  let blob: Blob;
-  if (typeof OffscreenCanvas !== 'undefined') {
-    const canvas = new OffscreenCanvas(width, height);
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('Could not initialize 2D context for photo normalization');
-    ctx.drawImage(bitmap, 0, 0, width, height);
-    blob = await canvas.convertToBlob({ type: 'image/png' });
-  } else {
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('Could not initialize 2D context for photo normalization');
-    ctx.drawImage(bitmap, 0, 0, width, height);
-    blob = await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Photo encode failed'))), 'image/png');
-    });
+  if (!file.type.startsWith('image/')) {
+    throw new Error('Choose a JPG, PNG, or WebP photo.');
   }
-  bitmap.close();
-  const url = URL.createObjectURL(blob);
-  return { blob, url, width, height, assetKey };
+  const assetKey = await hashBlob(file);
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  } catch {
+    const isHeic = /heic|heif/i.test(file.type) || /\.hei[cf]$/i.test((file as File).name || '');
+    throw new Error(isHeic
+      ? 'HEIC photos are not supported by this browser yet. Convert the photo to JPG or PNG and try again.'
+      : 'Could not decode this photo. Try a JPG or PNG image.');
+  }
+
+  try {
+    const dimensions = normalizedPhotoDimensions(bitmap.width, bitmap.height);
+    let blob: Blob;
+    if (typeof OffscreenCanvas !== 'undefined') {
+      const canvas = new OffscreenCanvas(dimensions.width, dimensions.height);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Could not initialize photo processing.');
+      ctx.drawImage(bitmap, 0, 0, dimensions.width, dimensions.height);
+      blob = await canvas.convertToBlob({ type: 'image/png' });
+    } else {
+      const canvas = document.createElement('canvas');
+      canvas.width = dimensions.width;
+      canvas.height = dimensions.height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Could not initialize photo processing.');
+      ctx.drawImage(bitmap, 0, 0, dimensions.width, dimensions.height);
+      blob = await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob((result) => result ? resolve(result) : reject(new Error('Could not prepare this photo for the board.')), 'image/png');
+      });
+    }
+    if (!blob.size) throw new Error('Could not prepare this photo for the board.');
+    return { blob, width: dimensions.width, height: dimensions.height, assetKey };
+  } finally {
+    bitmap.close();
+  }
 }

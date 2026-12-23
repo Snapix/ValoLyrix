@@ -560,13 +560,14 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
           const current = get().project;
           const board = current.board ?? createDefaultBoardSettings();
           const index = board.scenes.length;
+          const sourceRatio = normalized.width / Math.max(1, normalized.height);
           const sceneWidth = Math.min(920, Math.max(420, normalized.width));
-          const sceneHeight = sceneWidth * normalized.height / Math.max(1, normalized.width);
+          const sceneHeight = Math.max(1, sceneWidth / sourceRatio);
           const x = placement ? placement.x + addedIndex * 180 : (index === 0 ? 0 : (index % 2 ? 1450 : -1450));
           const y = placement ? placement.y + addedIndex * 140 : (index === 0 ? 0 : Math.floor(index / 2) * 1100);
           const scene: BoardScene = {
             id: uid('scene'),
-            photoUrl: normalized.url,
+            photoUrl: '',
             assetKey: normalized.assetKey,
             name: file.name.replace(/\.[^.]+$/, '') || `Scene ${index + 1}`,
             x, y, width: sceneWidth, height: sceneHeight,
@@ -582,7 +583,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
             time: now,
             x: firstScene ? scene.x : previous.x,
             y: firstScene ? scene.y : previous.y,
-            scale: firstScene ? Math.min(ASPECT_DIMENSIONS[current.aspect].width / sceneWidth, ASPECT_DIMENSIONS[current.aspect].height / sceneHeight) : previous.scale,
+            scale: firstScene ? Math.min((ASPECT_DIMENSIONS[current.aspect].width * 0.7) / sceneWidth, (ASPECT_DIMENSIONS[current.aspect].height * 0.7) / sceneHeight) : previous.scale,
             rotation: firstScene ? 0 : previous.rotation,
             easing: 'ease-in-out',
           };
