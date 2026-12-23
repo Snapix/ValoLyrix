@@ -2,6 +2,26 @@
 
 ValoLyrix turns your photos, audio, and timed lyrics into Story/Reel (9:16), Square (1:1), or Landscape (16:9) lyric videos—featuring automatic person cutout layering so lyrics appear behind you, global camera keyframing, and frame-by-frame MP4 export directly in the browser.
 
+## Board camera coordinate model
+
+The Board is a flat world measured in board units. The camera is persisted as
+`{ x, y, scale, rotation }`: `x` and `y` are the world point at the centre
+of the exported frame, and `scale` is zoom (`1` means the base export-frame
+width). The persisted field name remains `scale` for backwards compatibility.
+
+The export frame keeps the project's aspect ratio (9:16 by default). The editor
+viewport has a separate view transform that is never included in export. In
+Camera mode the editor view follows the camera; dragging moves the camera and
+pinching changes camera zoom. In Move mode, dragging a photo or lyric word moves
+that item, while empty-board drags pan the editor view. Pointer deltas are
+converted to world units by dividing by the current editor-view zoom.
+
+Camera moves are interpolated between time-based camera positions with the
+selected easing curve. Before the first move and after the last move, the
+nearest endpoint is held. Preview and export both prepare the same ephemeral
+baked Board snapshot and render through the shared `drawFrame` path; this does
+not rewrite the user's saved project.
+
 ## Tech Stack
 - **Frontend:** Vite 6, React 18, TypeScript, Tailwind CSS, Zustand
 - **Media & AI:** WebCodecs + `mediabunny` (MP4 muxing), `@imgly/background-removal` (in-browser Web Worker), `music-metadata`, `idb` (IndexedDB)
