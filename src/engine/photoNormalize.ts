@@ -40,20 +40,16 @@ async function bitmapToBlob(bitmap: ImageBitmap, width: number, height: number):
   });
 }
 
-async function hashBlob(blob: Blob): Promise<string> {
-  const buf = await blob.arrayBuffer();
-  if (globalThis.crypto?.subtle) {
-    const digest = await crypto.subtle.digest('SHA-256', buf);
-    return Array.from(new Uint8Array(digest)).slice(0, 12).map((b) => b.toString(16).padStart(2, '0')).join('');
-  }
-  return `photo-${blob.size}-${Date.now()}`;
+function createAssetKey(): string {
+  const randomId = globalThis.crypto?.randomUUID?.();
+  return randomId ? 'photo-' + randomId : 'photo-' + Date.now() + '-' + Math.random().toString(36).slice(2);
 }
 
 export async function normalizePhoto(file: Blob): Promise<NormalizedPhoto> {
   if (!file.type.startsWith('image/')) {
     throw new Error('Choose a JPG, PNG, or WebP photo.');
   }
-  const assetKey = await hashBlob(file);
+  const assetKey = createAssetKey();
   let bitmap: ImageBitmap;
   try {
     bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
