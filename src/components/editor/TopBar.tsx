@@ -72,6 +72,7 @@ export function TopBar({ boardMode = false }: { boardMode?: boolean }) {
               <div className="border-t border-border-strong pt-2">
                 <span className="mb-1 block px-1 text-[10px] font-semibold uppercase tracking-wider text-text-muted">Frame rate</span>
                 <div className="grid grid-cols-2 gap-1">{[30, 60].map((rate) => <button key={rate} type="button" onClick={() => { setFps(rate); setShowFormatMenu(false); }} className={`py-2 text-xs ${project.fps === rate ? 'border-accent bg-bg-active text-white' : 'text-text-secondary'}`}>{rate} FPS</button>)}</div>
+                {boardMode && <button type="button" onClick={() => { setShowImportModal(true); setShowFormatMenu(false); }} className="min-h-11 w-full px-2 text-left text-xs font-medium text-text-primary">Open project</button>}
                 <button type="button" onClick={switchMode} className="mt-2 min-h-11 w-full border-t border-border-strong px-2 pt-2 text-left text-xs font-medium text-text-primary">Switch mode</button>
               </div>
               <div className="border-t border-border-strong px-2 pt-2 text-[10px] text-text-muted" data-testid="build-stamp">{buildStamp}</div>
