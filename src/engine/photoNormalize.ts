@@ -74,7 +74,6 @@ export async function normalizePhoto(file: Blob): Promise<NormalizedPhoto> {
     if (!blob.size || !thumbnailBlob.size) throw new Error('Could not prepare this photo for the board.');
     const thumbnailKey = thumbnailBlob === blob ? assetKey : assetKey + '-thumb';
     return { blob, url: URL.createObjectURL(blob), thumbnailBlob, thumbnailKey, width: dimensions.width, height: dimensions.height, assetKey };
-  }
   } finally {
     bitmap.close();
   }
