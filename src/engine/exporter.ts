@@ -1,6 +1,7 @@
 import type { ExportOptions, Project } from '../types/project';
 import { drawFrame, preloadProjectImages } from './drawFrame';
 import { ensureFontFamiliesLoaded, projectFontFamilies } from '../constants/fonts';
+import { prepareBoardRenderProject } from './boardBake';
 
 export interface ExportProgress {
   percent: number;
@@ -31,8 +32,9 @@ export async function exportProjectVideo(
   onProgress: (progress: ExportProgress) => void,
   signal: AbortSignal
 ): Promise<{ blob: Blob; filename: string; engine: 'webcodecs' | 'mediarecorder' }> {
-  await ensureFontFamiliesLoaded(projectFontFamilies(project));
-  await preloadProjectImages(project);
+  const renderProject = prepareBoardRenderProject(project);
+  await ensureFontFamiliesLoaded(projectFontFamilies(renderProject));
+  await preloadProjectImages(renderProject);
 
   const dims = PRESET_DIMS[options.preset];
   const scale = options.quality === 'fast' ? 0.75 : 1;
@@ -41,11 +43,11 @@ export async function exportProjectVideo(
   const fps = options.fps || project.fps || 30;
   const duration = Math.max(1, project.duration);
   const totalFrames = Math.ceil(duration * fps);
-  const songSlug = sanitizeFileName(project.song?.title || project.name);
+  const songSlug = sanitizeFileName(renderProject.song?.title || renderProject.name);
 
   if (supportsWebCodecsMp4()) {
     try {
-      const blob = await exportWithWebCodecs(project, width, height, fps, duration, totalFrames, options.quality, onProgress, signal);
+      const blob = await exportWithWebCodecs(renderProject, width, height, fps, duration, totalFrames, options.quality, onProgress, signal);
       return { blob, filename: `valolyrix-${songSlug}.mp4`, engine: 'webcodecs' };
     } catch (err: any) {
       if (signal.aborted) throw new Error('Export cancelled');
@@ -53,7 +55,7 @@ export async function exportProjectVideo(
     }
   }
 
-  const blob = await exportWithMediaRecorder(project, width, height, fps, duration, totalFrames, onProgress, signal);
+  const blob = await exportWithMediaRecorder(renderProject, width, height, fps, duration, totalFrames, onProgress, signal);
   return { blob, filename: `valolyrix-${songSlug}.webm`, engine: 'mediarecorder' };
 }
 

@@ -20,6 +20,7 @@ import {
 } from '../../engine/drawFrame';
 import { EditableTimecode, formatTimecode } from '../ui/EditableTimecode';
 import { ensureFontFamiliesLoaded, projectFontFamilies } from '../../constants/fonts';
+import { prepareBoardRenderProject } from '../../engine/boardBake';
 
 export function PreviewPanel() {
   const project = useProjectStore((s) => s.project);
@@ -36,8 +37,9 @@ export function PreviewPanel() {
   const viewportRef = useRef<HTMLDivElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const projectRef = useRef(project);
+  const renderProject = useMemo(() => prepareBoardRenderProject(project), [project]);
   const renderAtRef = useRef<((time: number, isPlaying: boolean) => void) | null>(null);
-  projectRef.current = project;
+  projectRef.current = renderProject;
   const [playing, setPlaying] = useState(false);
   const [displayTime, setDisplayTime] = useState(0);
   const [canvasCssSize, setCanvasCssSize] = useState({ width: 320, height: 568 });

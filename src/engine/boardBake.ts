@@ -53,3 +53,12 @@ export function createBakedBoard(project: Project, createdAt = Date.now()): Bake
     cameraKeyframes: orderedCamera.map((key) => ({ ...key })),
   };
 }
+/** Create an ephemeral baked render snapshot without changing the saved project. */
+export function prepareBoardRenderProject(project: Project): Project {
+  if (project.mode !== 'board') return project;
+  return {
+    ...project,
+    bakedBoard: createBakedBoard(project),
+    boardView: 'review',
+  };
+}
