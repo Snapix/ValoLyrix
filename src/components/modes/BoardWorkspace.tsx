@@ -7,6 +7,7 @@ import { TopBar } from '../editor/TopBar';
 import { ExportModal } from '../editor/ExportModal';
 import { BoardTimeline } from './BoardTimeline';
 import { BoardControls } from './BoardControls';
+import { sanitizeLyricText } from '../../engine/lyricText';
 import { ImportModal } from '../import/ImportModal';
 import { useProjectStore } from '../../store/useProjectStore';
 import { loadAssetBlob } from '../../engine/storage';
@@ -42,6 +43,7 @@ export function BoardWorkspace() {
   const returnToModePicker = useProjectStore((s) => s.returnToModePicker);
   const addBoardPhotos = useProjectStore((s) => s.addBoardPhotos);
   const removeBoardScene = useProjectStore((s) => s.removeBoardScene);
+  const setToast = useProjectStore((s) => s.setToast);
   const updateBoardScene = useProjectStore((s) => s.updateBoardScene);
   const beginGesture = useProjectStore((s) => s.beginGesture);
   const commitGesture = useProjectStore((s) => s.commitGesture);
@@ -86,6 +88,7 @@ export function BoardWorkspace() {
   projectRef.current = project;
 
   const board = project.board;
+  const boardTextClips = useMemo(() => project.tracks.filter((track) => track.type === 'text').flatMap((track) => track.clips).sort((a, b) => a.start - b.start), [project.tracks]);
   const reviewMode = project.boardView === 'review' && project.bakedBoard !== null;
   const isBakeStale = Boolean(project.bakedBoard && project.bakedBoard.sourceFingerprint !== JSON.stringify({ scenes: board.scenes, cameraKeyframes: board.cameraKeyframes, wordStates: board.wordStates }));
   const selectedScene = board.scenes.find((scene) => scene.id === selectedId) ?? null;
@@ -388,7 +391,7 @@ export function BoardWorkspace() {
 
   return (
     <div className="board-workspace relative flex h-[100dvh] w-full flex-col bg-bg-base text-text-primary">
-      <TopBar />
+      <TopBar boardMode />
       <div className="board-mode-toolbar flex min-h-12 shrink-0 items-center gap-2 border-b border-border-strong bg-black px-2 sm:px-3">
         <div className="flex shrink-0 items-center gap-1">
           <button type="button" onClick={() => setEditMode('board')} disabled={reviewMode} aria-pressed={editMode==='board'} className={`min-h-11 border px-3 text-xs font-semibold ${editMode==='board'?'border-accent bg-bg-active text-white':'border-border-strong text-text-secondary'}`}><Move className="mr-1 inline h-4 w-4" />Edit Board</button>
@@ -419,8 +422,14 @@ export function BoardWorkspace() {
                 const height = scene.height * scene.scale;
                 return <div key={scene.id} data-scene-id={scene.id} className={`absolute pointer-events-auto select-none ${selectedId===scene.id?'z-20':'z-10'}`}
                   style={{ left: boardWidth/2+scene.x-width/2, top: boardHeight/2+scene.y-height/2, width, height, transform:`rotate(${scene.rotation}deg)` }}>
-                  <img loading="lazy" src={photo} alt={scene.name} draggable={false} className="pointer-events-none h-full w-full object-cover" />
+                  <img loading="lazy" src={photo} alt={scene.name} draggable={false} onError={() => setToast("Could not load this photo. Try replacing it with a JPG or PNG.")} className="pointer-events-none h-full w-full object-cover" />
                   <div className="pointer-events-none absolute inset-0 border border-white/10" />
+                  {boardTextClips.filter((word) => board.wordStates[word.id]?.enabled && board.wordStates[word.id]?.sceneId === scene.id).map((word) => {
+                    const state = board.wordStates[word.id];
+                    const text = sanitizeLyricText(word.text || word.name);
+                    const style = state.style || word.style;
+                    return <span key={word.id} className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap text-center" style={{ left: state.x + '%', top: state.y + '%', color: style?.color || '#fff', fontFamily: (style?.font || 'Inter') + ', Roboto, system-ui, "Noto Sans", "Noto Sans Devanagari", sans-serif', fontSize: Math.max(12, Number(style?.fontSize || 34)) / Math.max(0.045, viewZoom), fontWeight: Number(style?.weight || 700), textShadow: '0 2px 6px rgba(0,0,0,.75)' }}>{text}</span>;
+                  })}
                   {scene.cutoutUrl && <img src={scene.cutoutUrl} alt="" draggable={false} className="pointer-events-none absolute inset-0 h-full w-full object-contain" />}
                   {selectedId===scene.id && <div className="pointer-events-none absolute -inset-1 border-2 border-accent">
                     <span className="pointer-events-auto absolute -left-2 -top-2 h-4 w-4 border-2 border-white bg-accent" />

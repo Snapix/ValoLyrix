@@ -4,7 +4,7 @@ import { useProjectStore } from '../../store/useProjectStore';
 import { saveProjectToDb } from '../../engine/storage';
 import type { AspectRatio } from '../../types/project';
 
-export function TopBar() {
+export function TopBar({ boardMode = false }: { boardMode?: boolean }) {
   const project = useProjectStore((s) => s.project);
   const pastCount = useProjectStore((s) => s.past.length);
   const futureCount = useProjectStore((s) => s.future.length);
@@ -39,7 +39,7 @@ export function TopBar() {
   const buildStamp = `Build: ${buildCommit} · ${buildDate}`;
 
   return (
-    <header className="relative z-30 flex h-12 shrink-0 items-center gap-2 border-b border-border-strong bg-black px-2 sm:px-3" style={{ paddingTop: 'var(--sat)' }}>
+    <header data-board-mode={boardMode ? "true" : undefined} className="relative z-30 flex h-12 shrink-0 items-center gap-2 border-b border-border-strong bg-black px-2 sm:px-3" style={{ paddingTop: 'var(--sat)' }}>
       <div className="flex min-w-0 flex-1 items-center gap-2">
         <button type="button" onClick={() => void returnToProjects()} title="All projects" aria-label="Back to projects" className="touch-target flex h-9 w-9 shrink-0 items-center justify-center">
           <ChevronLeft className="h-4 w-4" />
@@ -84,6 +84,7 @@ export function TopBar() {
         <div className="relative sm:hidden">
           <button type="button" onClick={() => setShowMore((v) => !v)} aria-label="More project actions" aria-expanded={showMore} className="touch-target flex h-9 w-9 items-center justify-center"><MoreHorizontal className="h-4 w-4" /></button>
           {showMore && <div className="absolute right-0 top-11 z-50 flex w-48 flex-col gap-1 border border-border-strong bg-black p-2">
+            {boardMode && <button type="button" onClick={() => { setShowImportModal(true); setShowMore(false); }} className="min-h-11 px-3 py-2 text-left text-xs">Open project</button>}
             <button type="button" onClick={() => { undo(); setShowMore(false); }} disabled={pastCount === 0} className="min-h-11 px-3 py-2 text-left text-xs">Undo</button>
             <button type="button" onClick={() => { redo(); setShowMore(false); }} disabled={futureCount === 0} className="min-h-11 px-3 py-2 text-left text-xs">Redo</button>
             <button type="button" onClick={() => { void save(); setShowMore(false); }} className="min-h-11 px-3 py-2 text-left text-xs">Save project</button>

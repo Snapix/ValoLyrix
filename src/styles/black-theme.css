@@ -158,3 +158,7 @@ input[type=range] { accent-color:var(--primary); }
   .board-time { min-width:80px; font-size:11px; }
   .board-set-camera { min-width:84px!important; font-size:12px; }
 }
+
+/* Board overflow keeps open/save actions inside the menu. */
+.board-workspace > header[data-board-mode="true"] [data-testid="open-import-btn"],
+.board-workspace > header[data-board-mode="true"] button[title="Save project"] { display:none!important; }
