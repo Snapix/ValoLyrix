@@ -11,6 +11,7 @@ import { useProjectStore } from '../../store/useProjectStore';
 import { loadAssetBlob } from '../../engine/storage';
 import { playbackClock } from '../../engine/playbackClock';
 import { ASPECT_DIMENSIONS, type BoardCameraKeyframe, type BoardScene, type TransitionType } from '../../types/project';
+import { cameraViewForViewport, clampCameraZoom, interpolateBoardCamera } from '../../engine/boardCamera';
 
 type EditMode = 'board' | 'camera';
 type Point = { x: number; y: number };
@@ -26,16 +27,7 @@ const clamp = (value: number, min: number, max: number) => Math.max(min, Math.mi
 const angleBetween = (a: Point, b: Point) => Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
 const distanceBetween = (a: Point, b: Point) => Math.hypot(b.x - a.x, b.y - a.y);
 
-function cameraAt(keys: BoardCameraKeyframe[], time: number): BoardCameraKeyframe {
-  if (!keys.length) return { id: 'camera-default', time, x: 0, y: 0, scale: 1, rotation: 0, easing: 'ease-in-out' };
-  const sorted = [...keys].sort((a,b) => a.time-b.time);
-  const before = [...sorted].reverse().find((key) => key.time <= time);
-  const after = sorted.find((key) => key.time > time);
-  if (!before) return sorted[0];
-  if (!after) return before;
-  const t = clamp((time-before.time)/Math.max(0.0001,after.time-before.time),0,1);
-  return { ...before, x: before.x+(after.x-before.x)*t, y: before.y+(after.y-before.y)*t, scale: before.scale+(after.scale-before.scale)*t, rotation: before.rotation+(after.rotation-before.rotation)*t };
-}
+const cameraAt = interpolateBoardCamera;
 
 export function BoardWorkspace() {
   const project = useProjectStore((s) => s.project);
@@ -61,6 +53,8 @@ export function BoardWorkspace() {
   const [viewZoom, setViewZoom] = useState(0.16);
   const [viewRotation, setViewRotation] = useState(0);
   const [viewPan, setViewPan] = useState<Point>({ x: 0, y: 0 });
+  const boardViewRef = useRef({ pan: { x: 0, y: 0 }, zoom: 0.16, rotation: 0 });
+  const previousEditModeRef = useRef<EditMode>('board');
   const [viewport, setViewport] = useState({ width: 900, height: 600 });
   const [sceneStripOpen, setSceneStripOpen] = useState(true);
   const [miniMapOpen, setMiniMapOpen] = useState(true);
@@ -153,6 +147,26 @@ export function BoardWorkspace() {
     assetsRef.current = {};
   }, []);
 
+  // In Camera mode, the editor view is a viewport onto the camera's world-space
+  // frame. The frame stays centered and its contents match the export camera.
+  useEffect(() => {
+    const previousMode = previousEditModeRef.current;
+    if (editMode === 'camera') {
+      if (previousMode !== 'camera') {
+        boardViewRef.current = { pan: viewPan, zoom: viewZoom, rotation: viewRotation };
+      }
+      const fitted = cameraViewForViewport(camera, viewport, aspect);
+      setViewZoom(fitted.zoom);
+      setViewPan(fitted.pan);
+      setViewRotation(-camera.rotation);
+    } else if (previousMode === 'camera') {
+      setViewPan(boardViewRef.current.pan);
+      setViewZoom(boardViewRef.current.zoom);
+      setViewRotation(boardViewRef.current.rotation);
+    }
+    previousEditModeRef.current = editMode;
+  }, [editMode, camera.x, camera.y, camera.scale, camera.rotation, viewport.width, viewport.height, aspect.width, aspect.height]);
+
   useEffect(() => {
     const id = window.setInterval(() => setDisplayTime(playbackClock.getTime()), 120);
     return () => window.clearInterval(id);
@@ -188,7 +202,7 @@ export function BoardWorkspace() {
 
   const frameScene = (scene: BoardScene) => {
     const fit = Math.min(aspect.width / Math.max(1, scene.width * scene.scale), aspect.height / Math.max(1, scene.height * scene.scale));
-    cameraPatch({ x: scene.x, y: scene.y, scale: clamp(fit * 1.25, 0.35, 2.5), rotation: scene.rotation }, true);
+    cameraPatch({ x: scene.x, y: scene.y, scale: clampCameraZoom(fit * 0.7), rotation: scene.rotation }, true);
     setSelectedId(scene.id);
   };
 
@@ -298,6 +312,7 @@ export function BoardWorkspace() {
         <div className="flex shrink-0 items-center gap-1">
           <button type="button" onClick={() => setEditMode('board')} disabled={reviewMode} aria-pressed={editMode==='board'} className={`min-h-11 border px-3 text-xs font-semibold ${editMode==='board'?'border-accent bg-bg-active text-white':'border-border-strong text-text-secondary'}`}><Move className="mr-1 inline h-4 w-4" />Edit Board</button>
           <button type="button" onClick={() => setEditMode('camera')} disabled={reviewMode} aria-pressed={editMode==='camera'} className={`min-h-11 border px-3 text-xs font-semibold ${editMode==='camera'?'border-accent bg-bg-active text-white':'border-border-strong text-text-secondary'}`}><Camera className="mr-1 inline h-4 w-4" />Edit Camera</button>
+          {editMode === 'camera' && <button type="button" onClick={() => cameraPatch({ x: camera.x, y: camera.y, scale: clampCameraZoom(camera.scale), rotation: camera.rotation }, true)} className="min-h-11 border border-accent bg-accent px-3 text-xs font-semibold text-white">Set camera here</button>}
           {reviewMode ? <button type="button" onClick={() => { const now = playbackClock.getTime(); const baked = project.bakedBoard; const nearest = baked?.scenes.reduce<typeof baked.scenes[number] | null>((best, item) => best === null || Math.abs(item.start - now) < Math.abs(best.start - now) ? item : best, null); setSelectedId(nearest?.sceneId ?? null); setBoardView('edit'); }} className="min-h-11 border border-accent px-3 text-xs font-semibold">Edit in Board</button> : <button type="button" disabled={!project.bakedBoard} title={project.bakedBoard ? 'Open the baked result in Review' : 'Bake the Board before opening Review'} onClick={() => setBoardView('review')} className="min-h-11 border border-border-strong px-3 text-xs disabled:cursor-not-allowed disabled:opacity-40">Open in Review</button>}
           <button type="button" onClick={() => { if (reviewMode && !window.confirm('Re-baking will discard Review trims, transitions and lyric timing edits. Continue?')) return; bakeBoard(); }} className="min-h-11 border border-border-strong px-3 text-xs">{project.bakedBoard ? 'Re-bake' : 'Bake Board'}</button>
         </div>
