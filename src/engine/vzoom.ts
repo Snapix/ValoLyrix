@@ -1,5 +1,16 @@
-import type { Clip, Keyframe, Project, VzoomSettings } from '../types/project';
+import type { Clip, Keyframe, Project, VzoomPreset, VzoomSettings } from '../types/project';
 import { evaluateEasing } from '../constants/easings';
+
+export const VZOOM_PRESETS: Record<VzoomPreset, Partial<VzoomSettings>> = {
+  off: { preset: 'off', zoom: 1, rotation: 0 },
+  low: { preset: 'low', zoom: 1.35, leadTime: 0.18, hold: 0.16, keepNeighborsVisible: true, rotation: 0 },
+  medium: { preset: 'medium', zoom: 1.85, leadTime: 0.14, hold: 0.12, keepNeighborsVisible: true, rotation: 0 },
+  high: { preset: 'high', zoom: 2.35, leadTime: 0.1, hold: 0.08, keepNeighborsVisible: false, rotation: 0 },
+};
+
+export function applyVzoomPresetToSettings(current: VzoomSettings, preset: VzoomPreset): VzoomSettings {
+  return { ...current, ...VZOOM_PRESETS[preset], preset };
+}
 
 export function getLyricClips(project: Project): Clip[] {
   return project.tracks

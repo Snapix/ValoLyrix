@@ -23,6 +23,10 @@ export default defineConfig({
     exclude: ['@imgly/background-removal'],
   },
   server: {
+    host: '0.0.0.0',
+    port: 3000,
+    allowedHosts: true,
+    hmr: false,
     headers: {
       'Cross-Origin-Opener-Policy': 'same-origin',
       'Cross-Origin-Embedder-Policy': 'credentialless',

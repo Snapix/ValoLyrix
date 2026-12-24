@@ -2,6 +2,7 @@ import type { ExportOptions, Project } from '../types/project';
 import { drawFrame, preloadProjectImages } from './drawFrame';
 import { ensureFontFamiliesLoaded, projectFontFamilies } from '../constants/fonts';
 import { prepareBoardRenderProject } from './boardBake';
+import { loadAssetBlob, loadCutoutBlob } from './storage';
 
 export interface ExportProgress {
   percent: number;
@@ -26,37 +27,113 @@ function sanitizeFileName(name: string): string {
   return (name || 'project').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'project';
 }
 
+async function hydrateProjectForExport(project: Project): Promise<{ hydrated: Project; revoke: () => void }> {
+  const createdUrls: string[] = [];
+  const hydrated: Project = structuredClone(project);
+
+  for (const track of hydrated.tracks) {
+    for (const clip of track.clips) {
+      if (clip.type === 'media' && clip.assetKey && !clip.src) {
+        const blob = await loadAssetBlob(clip.assetKey);
+        if (blob) {
+          const url = URL.createObjectURL(blob);
+          createdUrls.push(url);
+          clip.src = url;
+        }
+      } else if (clip.type === 'person' && clip.assetKey && !clip.src) {
+        const blob = await loadCutoutBlob(clip.assetKey);
+        if (blob) {
+          const url = URL.createObjectURL(blob);
+          createdUrls.push(url);
+          clip.src = url;
+        }
+      }
+    }
+  }
+
+  if (hydrated.board?.scenes?.length) {
+    for (const scene of hydrated.board.scenes) {
+      if (!scene.photoUrl && scene.assetKey) {
+        const blob = await loadAssetBlob(scene.assetKey);
+        if (blob) {
+          const url = URL.createObjectURL(blob);
+          createdUrls.push(url);
+          scene.photoUrl = url;
+        }
+      }
+      if (!scene.cutoutUrl && scene.cutoutAssetKey) {
+        const blob = await loadCutoutBlob(scene.cutoutAssetKey);
+        if (blob) {
+          const url = URL.createObjectURL(blob);
+          createdUrls.push(url);
+          scene.cutoutUrl = url;
+        }
+      }
+    }
+  }
+
+  if (hydrated.song && !hydrated.song.audioSrc && hydrated.song.audioAssetKey) {
+    const audioBlob = await loadAssetBlob(hydrated.song.audioAssetKey);
+    if (audioBlob) {
+      const url = URL.createObjectURL(audioBlob);
+      createdUrls.push(url);
+      hydrated.song.audioSrc = url;
+    }
+  }
+
+  return {
+    hydrated,
+    revoke: () => {
+      createdUrls.forEach((url) => URL.revokeObjectURL(url));
+    },
+  };
+}
+
 export async function exportProjectVideo(
   project: Project,
   options: ExportOptions,
   onProgress: (progress: ExportProgress) => void,
   signal: AbortSignal
 ): Promise<{ blob: Blob; filename: string; engine: 'webcodecs' | 'mediarecorder' }> {
-  const renderProject = prepareBoardRenderProject(project);
-  await ensureFontFamiliesLoaded(projectFontFamilies(renderProject));
-  await preloadProjectImages(renderProject);
+  const { hydrated, revoke } = await hydrateProjectForExport(project);
+  try {
+    const renderProject = prepareBoardRenderProject(hydrated);
+    await ensureFontFamiliesLoaded(projectFontFamilies(renderProject));
+    await preloadProjectImages(renderProject);
 
-  const dims = PRESET_DIMS[options.preset];
-  const scale = options.quality === 'fast' ? 0.75 : 1;
-  const width = Math.max(2, Math.floor((dims.width * scale) / 2) * 2);
-  const height = Math.max(2, Math.floor((dims.height * scale) / 2) * 2);
-  const fps = options.fps || project.fps || 30;
-  const duration = Math.max(1, project.duration);
-  const totalFrames = Math.ceil(duration * fps);
-  const songSlug = sanitizeFileName(renderProject.song?.title || renderProject.name);
+    const dims = PRESET_DIMS[options.preset];
+    const scale = options.quality === 'fast' ? 0.67 : 1;
+    const width = Math.max(2, Math.floor((dims.width * scale) / 2) * 2);
+    const height = Math.max(2, Math.floor((dims.height * scale) / 2) * 2);
+    const fps = options.fps || project.fps || 30;
+    const duration = Math.max(1, project.duration);
+    const totalFrames = Math.ceil(duration * fps);
+    const songSlug = sanitizeFileName(renderProject.song?.title || renderProject.name);
 
-  if (supportsWebCodecsMp4()) {
+    if (supportsWebCodecsMp4()) {
+      try {
+        const blob = await exportWithWebCodecs(renderProject, width, height, fps, duration, totalFrames, options.quality, onProgress, signal);
+        return { blob, filename: `valolyrix-${songSlug}.mp4`, engine: 'webcodecs' };
+      } catch (err: any) {
+        if (signal.aborted) throw new Error('Export cancelled');
+        console.warn('[ValoLyrix Export] WebCodecs failed, falling back to MediaRecorder:', err);
+      }
+    }
+
     try {
-      const blob = await exportWithWebCodecs(renderProject, width, height, fps, duration, totalFrames, options.quality, onProgress, signal);
-      return { blob, filename: `valolyrix-${songSlug}.mp4`, engine: 'webcodecs' };
+      const blob = await exportWithMediaRecorder(renderProject, width, height, fps, duration, totalFrames, onProgress, signal);
+      return { blob, filename: `valolyrix-${songSlug}.webm`, engine: 'mediarecorder' };
     } catch (err: any) {
       if (signal.aborted) throw new Error('Export cancelled');
-      console.warn('[ValoLyrix Export] WebCodecs failed, falling back to MediaRecorder:', err);
+      const isMemoryOrEncoder = /memory|allocation|encoder|codec|quota|size/i.test(err?.message || '');
+      if (isMemoryOrEncoder && options.quality === 'high') {
+        throw new Error('This device ran low on memory at High quality. Try Fast quality or a smaller format.');
+      }
+      throw err;
     }
+  } finally {
+    revoke();
   }
-
-  const blob = await exportWithMediaRecorder(renderProject, width, height, fps, duration, totalFrames, onProgress, signal);
-  return { blob, filename: `valolyrix-${songSlug}.webm`, engine: 'mediarecorder' };
 }
 
 async function exportWithWebCodecs(

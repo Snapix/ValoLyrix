@@ -1,53 +1,27 @@
-# ValoLyrix — Beat-Synced Lyric Video Studio
+# ValoLyrix Studio
 
-ValoLyrix turns your photos, audio, and timed lyrics into Story/Reel (9:16), Square (1:1), or Landscape (16:9) lyric videos—featuring automatic person cutout layering so lyrics appear behind you, global camera keyframing, and frame-by-frame MP4 export directly in the browser.
+A mobile-first, touch-friendly web studio for creating beat-synced vertical (`9:16`), square (`1:1`), and landscape (`16:9`) lyric videos directly in the browser with **IndexedDB** local persistence.
 
-## Board camera coordinate model
+## Modes
 
-The Board is a flat world measured in board units. The camera is persisted as
-`{ x, y, scale, rotation }`: `x` and `y` are the world point at the centre
-of the exported frame, and `scale` is zoom (`1` means the base export-frame
-width). The persisted field name remains `scale` for backwards compatibility.
+- **Classic Timeline Editor** — Five-lane timeline (`Camera`, `Person`, `Text`, `Media`, `Audio` with waveform preview), word/line timing, person cutout extraction & refinement, text templates/fonts/effects/animations, transitions, and **Auto Lyric Zoom (`Vzoom`)** with `Off / Low / Medium / High` presets plus expandable fine-tuning.
+- **Board Mode (Semi-3D Canvas)** — Place multiple photos along a spacious S-curve path, arrange lyric words in front of or behind extracted person cutouts, keyframe a smooth moving camera across the canvas, and preview or bake directly into export.
 
-The export frame keeps the project's aspect ratio (9:16 by default). The editor
-viewport has a separate view transform that is never included in export. In
-Camera mode the editor view follows the camera; dragging moves the camera and
-pinching changes camera zoom. In Move mode, dragging a photo or lyric word moves
-that item, while empty-board drags pan the editor view. Pointer deltas are
-converted to world units by dividing by the current editor-view zoom.
+Both modes share the same project data, song audio, and lyrics so you can switch modes at any time from the top-bar `...` menu.
 
-Camera moves are interpolated between time-based camera positions with the
-selected easing curve. Before the first move and after the last move, the
-nearest endpoint is held. Preview and export both prepare the same ephemeral
-baked Board snapshot and render through the shared `drawFrame` path; this does
-not rewrite the user's saved project.
+## Architecture
 
-## Tech Stack
-- **Frontend:** Vite 6, React 18, TypeScript, Tailwind CSS, Zustand
-- **Media & AI:** WebCodecs + `mediabunny` (MP4 muxing), `@imgly/background-removal` (in-browser Web Worker), `music-metadata`, `idb` (IndexedDB)
-- **Serverless API (Vercel):** TypeScript functions in `api/` integrating Zarz Apple Music word-timed lyrics, LRCLIB, and `ytmusic-api`
+- **State & Storage** (`src/store/useProjectStore.ts`, `src/engine/storage.ts`): Zustand store synced to IndexedDB. Large binary assets (photos, cutouts, audio) are stored as blobs by `assetKey` and hydrated on load/export—ephemeral `blob:` URLs are stripped before persisting.
+- **Unified Camera Model** (`src/engine/boardCamera.ts`): Board camera poses use `{ x, y, zoom, rotation }` with legacy `scale` normalized transparently. Helper functions handle S-curve auto-spread (`computeSpreadPhotoPosition`), rotated word-to-world projection (`computeWordWorldPosition`), and frustum culling / out-of-frame detection (`isPointInBoardCamera`).
+- **Rendering & Export** (`src/engine/drawFrame.ts`, `src/engine/exporter.ts`): Canvas 2D renderer with Devanagari/Unicode font fallbacks, lyric text sanitization (`src/engine/lyricText.ts`), cutout layering (`behind` words → cutout → `front` words), WebM/MP4 export with Web Share API fallback, and one-tap **Retry with Fast quality** recovery for memory-constrained mobile devices.
+- **Design System** (`src/styles/tokens.css`, `src/styles/black-theme.css`): Material 3 Expressive (`--m3-*` tonal tokens) supporting **Dark** (default), **AMOLED**, and **Light** modes with shape-morphing interactive states and spring easing.
 
-## Local Setup
+## Local Scripts
 
 ```bash
-npm install
-npm run dev
+npm run dev         # Start local Vite + Express dev server (port 3000)
+npm run typecheck   # TypeScript type-check (tsc --noEmit)
+npm run test:unit   # Run engine unit tests (node:test via tsx)
+npm run build       # Production build
+npm run test:e2e    # Run Playwright E2E suite
 ```
-
-Open `http://localhost:5173`.
-
-## Scripts
-- `npm run dev` — Start Vite development server
-- `npm run typecheck` — Run strict TypeScript type checking (`tsc --noEmit`)
-- `npm run build` — Typecheck and build production bundle to `dist/`
-- `npm run test:unit` — Run engine unit tests (`camera`, `timelineRules`, `vzoom`)
-- `npm run test:e2e` — Run Playwright tests across phone (`390x844`), tablet (`768x1024`), and desktop (`1440x900`)
-
-## Environment Variables
-No mandatory API keys are required out of the box—the `api/` serverless endpoints query public lyric/metadata backends (`api.zarz.moe`, `lrclib.net`, and `ytmusic-api`).
-
-## Deploying to Vercel
-1. Push this repository to GitHub (`valolyrix`).
-2. Import the project in Vercel (Framework Preset: **Vite**).
-3. `vercel.json` is preconfigured with `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: credentialless` headers for WebCodecs/Worker performance, along with `/api/*` routing.
-4. Click **Deploy**.

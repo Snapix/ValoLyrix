@@ -25,9 +25,11 @@ interface TimelinePanelProps {
 
 const LABEL_COL_W = 108;
 const RULER_H = 26;
-const TRACK_H = 44;
+const DESKTOP_TRACK_H = 44;
+const MOBILE_TRACK_H = 38;
 
 export function TimelinePanel({ isMobile = false }: TimelinePanelProps) {
+  const trackHeight = isMobile ? MOBILE_TRACK_H : DESKTOP_TRACK_H;
   const project = useProjectStore((s) => s.project);
   const selectedClipId = useProjectStore((s) => s.selectedClipId);
   const selectedKeyframeId = useProjectStore((s) => s.selectedKeyframeId);
@@ -317,12 +319,15 @@ export function TimelinePanel({ isMobile = false }: TimelinePanelProps) {
 
       const clipBg =
         track.type === 'media'
-          ? 'bg-bg-elevated border-warning/70'
+          ? 'bg-[var(--m3-surface-container-high)] border-[var(--m3-tertiary)]/55'
           : track.type === 'person'
-            ? 'bg-bg-elevated border-success/70'
+            ? 'bg-[var(--m3-surface-container-high)] border-emerald-400/55'
             : track.type === 'text'
-              ? 'bg-bg-elevated border-accent/70'
-              : 'bg-bg-elevated border-border-strong';
+              ? 'bg-[var(--m3-primary-container)]/50 border-[var(--m3-primary)]/50'
+              : 'bg-[var(--m3-secondary-container)]/55 border-[var(--m3-secondary)]/45';
+
+      const waveformPeaks =
+        track.type === 'audio' ? project.song?.waveformPeaks : undefined;
 
       return (
         <div
@@ -330,21 +335,45 @@ export function TimelinePanel({ isMobile = false }: TimelinePanelProps) {
           data-testid={`timeline-clip-${clip.id}`}
           onPointerDown={(e) => startClipDrag(e, clip, 'move')}
           style={{ left, width }}
-          className={`group absolute top-1 bottom-1 flex select-none items-center overflow-hidden rounded-sm px-1.5 text-[11px] ${width >= 9 ? 'border' : ''} ${clipBg} ${
-            isSelected ? 'ring-1 ring-accent border-accent' : ''
+          className={`group absolute top-1 bottom-1 flex select-none items-center overflow-hidden rounded-[8px] px-1.5 text-[11px] ${width >= 9 ? 'border' : ''} ${clipBg} ${
+            isSelected ? 'ring-2 ring-[var(--m3-primary)] border-[var(--m3-primary)]' : ''
           }`}
         >
+          {/* Audio Waveform Bars */}
+          {waveformPeaks && waveformPeaks.length > 0 && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 inset-y-1 flex items-center justify-between gap-px opacity-55"
+            >
+              {waveformPeaks
+                .filter((_, idx) => {
+                  const maxBars = Math.min(waveformPeaks.length, Math.max(12, Math.floor(width / 3)));
+                  const step = Math.max(1, Math.floor(waveformPeaks.length / maxBars));
+                  return idx % step === 0;
+                })
+                .map((peak, i) => (
+                  <span
+                    key={i}
+                    className="min-w-[1px] flex-1 rounded-full bg-[var(--m3-primary)]"
+                    style={{ height: `${Math.max(10, Math.min(100, Math.round(peak * 100)))}%` }}
+                  />
+                ))}
+            </div>
+          )}
+
           {/* Left Trim Handle */}
           {!clip.locked && width > 18 && (
             <div
               onPointerDown={(e) => startClipDrag(e, clip, 'trim-left')}
-              className="timeline-trim-handle absolute left-0 top-0 bottom-0 z-20 w-3 cursor-ew-resize touch-none bg-transparent hover:bg-accent/70"
+              className="timeline-trim-handle absolute left-0 top-0 bottom-0 z-20 w-3 cursor-ew-resize touch-none bg-transparent hover:bg-[var(--m3-primary)]/60"
             />
           )}
 
           {/* Label (hidden on tiny clips < 28px) */}
           {width >= 28 && (
-            <span className="truncate font-medium text-text-primary">{clip.name}</span>
+            <span className="relative z-10 truncate font-medium text-[var(--m3-on-surface)] drop-shadow-none">
+              {clip.name}
+            </span>
           )}
 
           {/* Person cutout progress bar on media clip */}
@@ -406,7 +435,7 @@ export function TimelinePanel({ isMobile = false }: TimelinePanelProps) {
       onPointerMove={handleTimelinePointerMove}
       onPointerUp={handleTimelinePointerUp}
       onPointerCancel={handleTimelinePointerUp}
-      className="flex h-full min-h-0 flex-col border-t border-border bg-bg-surface"
+      className="flex h-full min-h-0 flex-col border-t border-[var(--m3-outline-variant)] bg-[var(--m3-surface-container-low)]"
     >
       {/* Timeline Action & Zoom Bar */}
       <div className="timeline-action-bar flex min-h-10 shrink-0 items-center justify-between gap-2 border-b border-border px-2.5">
@@ -516,6 +545,7 @@ export function TimelinePanel({ isMobile = false }: TimelinePanelProps) {
       </div>
 
       {/* Scrollable Track Grid */}
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
       <div
         ref={scrollRef}
         onScroll={(e) => {
@@ -611,8 +641,8 @@ export function TimelinePanel({ isMobile = false }: TimelinePanelProps) {
             <div
               key={track.id}
               data-testid={`timeline-track-${track.type}`}
-              style={{ height: TRACK_H }}
-              className="flex border-b border-border"
+              style={{ height: trackHeight }}
+              className="flex border-b border-[var(--m3-outline-variant)]/50"
             >
               {isMobile && (
                 <div
@@ -663,10 +693,11 @@ export function TimelinePanel({ isMobile = false }: TimelinePanelProps) {
           )}
         </div>
 
-        {/* Mobile Fixed Center Playhead */}
+      </div>
+        {/* Mobile Fixed Center Playhead aligned to exact visible timeline height */}
         {isMobile && (
-          <div className="pointer-events-none sticky left-1/2 top-0 bottom-0 z-30 -mt-[220px] h-[220px] w-px bg-accent">
-            <div className="-ml-1.5 h-3 w-3 rounded-full bg-accent border border-text-primary" />
+          <div className="pointer-events-none absolute inset-y-0 left-1/2 z-30 w-px -translate-x-1/2 bg-[var(--m3-primary)]">
+            <div className="-ml-1.5 h-3 w-3 rounded-full border border-[var(--m3-on-primary)] bg-[var(--m3-primary)]" />
           </div>
         )}
       </div>

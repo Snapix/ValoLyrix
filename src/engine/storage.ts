@@ -1,5 +1,7 @@
 import { openDB, type IDBPDatabase } from 'idb';
 import { createDefaultBoardSettings, type Project, type SavedStylePreset } from '../types/project';
+import { sanitizeLyricText } from './lyricText';
+import { clampCameraZoom } from './boardCamera';
 
 const DB_NAME = 'valolyrix_db';
 const DB_VERSION = 2;
@@ -61,13 +63,49 @@ function getDb(): Promise<IDBPDatabase<ValoLyrixDB>> | null {
 }
 
 function normalizeProjectRecord(record: Project): Project {
-  const value = record as Project & { mode?: unknown; board?: unknown };
+  const value = record as Project & { mode?: unknown; board?: any };
+  const boardRaw = value.board && typeof value.board === 'object'
+    ? { ...createDefaultBoardSettings(), ...value.board, wordStates: value.board.wordStates ?? {} }
+    : createDefaultBoardSettings();
+
+  const normalizedBoard = {
+    ...boardRaw,
+    scenes: (boardRaw.scenes ?? []).map((scene: any) => ({
+      ...scene,
+      photoUrl: typeof scene.photoUrl === 'string' && !scene.photoUrl.startsWith('blob:') ? scene.photoUrl : '',
+      thumbUrl: undefined,
+      cutoutUrl: typeof scene.cutoutUrl === 'string' && !scene.cutoutUrl.startsWith('blob:') ? scene.cutoutUrl : undefined,
+    })),
+    cameraKeyframes: (boardRaw.cameraKeyframes ?? []).map((key: any) => {
+      const zoom = clampCameraZoom(Number.isFinite(key.zoom) ? key.zoom : key.scale);
+      return { ...key, scale: zoom, zoom };
+    }),
+  };
+
+  const normalizedTracks = (value.tracks ?? []).map((track) => ({
+    ...track,
+    clips: (track.clips ?? []).map((clip) => {
+      if (clip.type === 'text') {
+        const clean = sanitizeLyricText(clip.text ?? clip.name);
+        return { ...clip, text: clean, name: clean || clip.name };
+      }
+      return clip;
+    }),
+  }));
+
+  const normalizedSong = value.song
+    ? {
+        ...value.song,
+        audioAssetKey: value.song.audioAssetKey || (value.song.audioFileName || value.song.audioSrc ? `audio-${value.id}` : undefined),
+      }
+    : null;
+
   return {
     ...value,
     mode: value.mode === 'board' ? 'board' : 'classic',
-    board: value.board && typeof value.board === 'object'
-      ? { ...createDefaultBoardSettings(), ...value.board, wordStates: value.board.wordStates ?? {} }
-      : createDefaultBoardSettings(),
+    song: normalizedSong,
+    tracks: normalizedTracks,
+    board: normalizedBoard,
     bakedBoard: value.bakedBoard ? { ...value.bakedBoard, audio: value.bakedBoard.audio ?? { volume: 1, offset: 0 } } : null,
     // Keep the Classic-only settings snapshot in sync with the existing
     // Classic fields. Board settings remain isolated in the board block.
@@ -80,10 +118,45 @@ function normalizeProjectRecord(record: Project): Project {
   };
 }
 
+function stripEphemeralUrls(project: Project): Project {
+  const normalized = normalizeProjectRecord(project);
+  return {
+    ...normalized,
+    song: normalized.song
+      ? {
+          ...normalized.song,
+          audioSrc: normalized.song.audioSrc?.startsWith('blob:') ? undefined : normalized.song.audioSrc,
+        }
+      : null,
+    tracks: normalized.tracks.map((track) => ({
+      ...track,
+      clips: track.clips.map((clip) => ({
+        ...clip,
+        src: clip.src?.startsWith('blob:') ? undefined : clip.src,
+      })),
+    })),
+    board: {
+      ...normalized.board,
+      scenes: normalized.board.scenes.map((scene) => ({
+        ...scene,
+        photoUrl: '',
+        thumbUrl: undefined,
+        cutoutUrl: undefined,
+      })),
+    },
+  };
+}
+
 export async function saveProjectToDb(project: Project): Promise<void> {
   const db = await getDb();
   if (!db) return;
-  await db.put('projects', { ...normalizeProjectRecord(project), updatedAt: Date.now() });
+  await db.put('projects', { ...stripEphemeralUrls(project), updatedAt: Date.now() });
+}
+
+export async function deleteProjectFromDb(id: string): Promise<void> {
+  const db = await getDb();
+  if (!db) return;
+  await db.delete('projects', id);
 }
 
 export async function loadProjectsFromDb(): Promise<Project[]> {

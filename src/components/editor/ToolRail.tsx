@@ -44,32 +44,37 @@ export function ToolRail({ orientation, onSelectCategory }: ToolRailProps) {
 
   if (orientation === 'horizontal') {
     return (
-      <div className="relative shrink-0 border-t border-border bg-black">
-      <nav
-        aria-label="Editor tools"
-        className="flex items-stretch gap-1.5 overflow-x-auto px-2 py-2 pr-16 [scrollbar-width:thin]"
-        style={{ paddingBottom: 'max(6px, var(--sab))' }}
-      >
-        {MENU_ITEMS.map((item) => {
-          const active = activeCategory === item.id && item.id !== 'export';
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => handleSelect(item.id)}
-              className={`touch-target flex min-h-[62px] min-w-[70px] shrink-0 flex-col items-center justify-center gap-1 rounded-lg px-2.5 py-2 text-[11px] font-semibold ${
-                active
-                  ? 'border border-accent bg-bg-active text-text-primary'
-                  : 'border border-transparent text-text-secondary hover:bg-bg-hover hover:text-text-primary'
-              }`}
-            >
-              {item.icon}
-              <span className="whitespace-nowrap">{item.label}</span>
-            </button>
-          );
-        })}
-      </nav>
-      <span aria-hidden="true" className="pointer-events-none absolute right-0 top-0 flex h-full items-center border-l border-border-strong bg-black px-2 text-[10px] font-medium text-text-secondary">More →</span>
+      <div className="relative shrink-0 border-t border-[var(--m3-outline-variant)] bg-[var(--m3-surface-container-low)]">
+        <nav
+          aria-label="Editor tools"
+          className="flex items-stretch gap-1 overflow-x-auto px-2 py-1.5 pr-16 [scrollbar-width:thin]"
+          style={{ paddingBottom: 'max(6px, var(--sab))' }}
+        >
+          {MENU_ITEMS.map((item) => {
+            const active = activeCategory === item.id && item.id !== 'export';
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => handleSelect(item.id)}
+                className={`touch-target flex min-h-[56px] min-w-[68px] shrink-0 flex-col items-center justify-center gap-1 rounded-[16px] px-2.5 py-1.5 text-[11px] font-semibold transition-all ${
+                  active
+                    ? 'bg-[var(--m3-secondary-container)] text-[var(--m3-on-secondary-container)]'
+                    : 'text-[var(--m3-on-surface-variant)] hover:bg-[var(--m3-surface-container-high)] hover:text-[var(--m3-on-surface)]'
+                }`}
+              >
+                {item.icon}
+                <span className="whitespace-nowrap">{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute right-0 top-0 flex h-full items-center border-l border-[var(--m3-outline-variant)] bg-[var(--m3-surface-container-low)] px-2 text-[10px] font-medium text-[var(--m3-on-surface-variant)]"
+        >
+          More →
+        </span>
       </div>
     );
   }
@@ -77,7 +82,7 @@ export function ToolRail({ orientation, onSelectCategory }: ToolRailProps) {
   return (
     <nav
       aria-label="Editor tools"
-      className="flex w-16 shrink-0 flex-col items-center gap-1 border-r border-border bg-bg-surface py-2"
+      className="flex w-16 shrink-0 flex-col items-center gap-1.5 border-r border-[var(--m3-outline-variant)] bg-[var(--m3-surface-container-low)] py-2.5"
     >
       {MENU_ITEMS.map((item) => {
         const active = activeCategory === item.id && item.id !== 'export';
@@ -86,10 +91,10 @@ export function ToolRail({ orientation, onSelectCategory }: ToolRailProps) {
             key={item.id}
             type="button"
             onClick={() => handleSelect(item.id)}
-            className={`flex w-14 flex-col items-center justify-center gap-1 rounded-sm py-2 text-[10px] font-medium ${
+            className={`flex w-14 flex-col items-center justify-center gap-1 rounded-[16px] py-2 text-[10px] font-semibold transition-all ${
               active
-                ? 'border border-accent bg-bg-active text-text-primary'
-                : 'border border-transparent text-text-secondary hover:bg-bg-hover hover:text-text-primary'
+                ? 'bg-[var(--m3-secondary-container)] text-[var(--m3-on-secondary-container)]'
+                : 'text-[var(--m3-on-surface-variant)] hover:bg-[var(--m3-surface-container-high)] hover:text-[var(--m3-on-surface)]'
             }`}
           >
             {item.icon}

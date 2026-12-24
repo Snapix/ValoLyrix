@@ -39,6 +39,9 @@ export function createBakedBoard(project: Project, createdAt = Date.now()): Bake
       sceneId: state.sceneId,
       x: state.x,
       y: state.y,
+      scale: state.scale ?? 1,
+      rotation: state.rotation ?? 0,
+      layerMode: state.layerMode ?? 'front',
       style: { ...state.style },
     });
   }
@@ -50,7 +53,10 @@ export function createBakedBoard(project: Project, createdAt = Date.now()): Bake
     sourceFingerprint: JSON.stringify({ scenes: board.scenes, cameraKeyframes: board.cameraKeyframes, wordStates: board.wordStates }),
     scenes,
     words,
-    cameraKeyframes: orderedCamera.map((key) => ({ ...key })),
+    cameraKeyframes: orderedCamera.map((key) => {
+      const z = Number.isFinite(key.zoom) ? (key.zoom as number) : key.scale;
+      return { ...key, scale: z, zoom: z };
+    }),
   };
 }
 /** Create an ephemeral baked render snapshot without changing the saved project. */

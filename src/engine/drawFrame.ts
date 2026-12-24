@@ -120,11 +120,11 @@ export async function preloadProjectImages(project: Project, cache: ImageCache =
     for (const clip of track.clips) if (clip.src) srcs.add(clip.src);
   }
   for (const scene of project.board.scenes) {
-    srcs.add(scene.photoUrl);
+    if (scene.photoUrl) srcs.add(scene.photoUrl);
     if (scene.cutoutUrl) srcs.add(scene.cutoutUrl);
   }
   for (const sceneClip of project.bakedBoard?.scenes ?? []) {
-    srcs.add(sceneClip.scene.photoUrl);
+    if (sceneClip.scene.photoUrl) srcs.add(sceneClip.scene.photoUrl);
     if (sceneClip.scene.cutoutUrl) srcs.add(sceneClip.scene.cutoutUrl);
   }
   for (const src of srcs) {
@@ -308,7 +308,7 @@ function drawTextClip(
   ctx.rotate(rot);
   if (textAnimation === 'blur-in' || textTransition.type === 'blur') ctx.filter = `blur(${Math.max(textAnimation === 'blur-in' ? (1 - easedIntro) * 14 : 0, transitionIn * 14) * renderScale}px)`;
   if (textAnimation === 'tracking') ctx.scale(1 + (1 - easedIntro) * 0.1, 1);
-  ctx.font = `${style.weight} ${fontSize}px "${style.font}", Inter, Roboto, system-ui, "Noto Sans", "Noto Sans Devanagari", sans-serif`;
+  ctx.font = `${style.weight} ${fontSize}px "${style.font}", "Noto Sans", "Noto Sans Devanagari", "Plus Jakarta Sans", Inter, Roboto, system-ui, sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
@@ -421,10 +421,11 @@ export interface DrawFrameOptions {
 
 export function getBoardCameraAt(frames: BoardCameraKeyframe[], time: number): { x: number; y: number; scale: number; rotation: number } {
   const sorted = [...frames].sort((a, b) => a.time - b.time);
+  const readZoom = (k: BoardCameraKeyframe) => Math.max(0.05, Number.isFinite(k.zoom) ? (k.zoom as number) : k.scale);
   if (!sorted.length) return { x: 0, y: 0, scale: 1, rotation: 0 };
-  if (time <= sorted[0].time) return sorted[0];
+  if (time <= sorted[0].time) return { x: sorted[0].x, y: sorted[0].y, scale: readZoom(sorted[0]), rotation: sorted[0].rotation };
   const last = sorted[sorted.length - 1];
-  if (time >= last.time) return last;
+  if (time >= last.time) return { x: last.x, y: last.y, scale: readZoom(last), rotation: last.rotation };
   const nextIndex = sorted.findIndex((frame) => frame.time > time);
   const a = sorted[nextIndex - 1];
   const b = sorted[nextIndex];
@@ -432,30 +433,83 @@ export function getBoardCameraAt(frames: BoardCameraKeyframe[], time: number): {
   return {
     x: a.x + (b.x - a.x) * progress,
     y: a.y + (b.y - a.y) * progress,
-    scale: Math.max(0.05, a.scale + (b.scale - a.scale) * progress),
+    scale: Math.max(0.05, readZoom(a) + (readZoom(b) - readZoom(a)) * progress),
     rotation: a.rotation + (b.rotation - a.rotation) * progress,
   };
 }
 
-function drawBoardSceneImage(
+interface BoardDrawableWord {
+  id: string;
+  text: string;
+  lineId: string;
+  start: number;
+  end: number;
+  x: number;
+  y: number;
+  scale: number;
+  rotation: number;
+  layerMode: 'behind' | 'front';
+  style: TextStyle;
+}
+
+function drawBoardSceneWithWords(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
   scene: BoardScene,
+  words: BoardDrawableWord[],
+  time: number,
   cache: ImageCache,
+  renderScale: number,
   opacity = 1,
 ): void {
-  const image = cache.get(scene.photoUrl);
-  if (!image || image instanceof Promise) return;
-  const bitmap = image;
+  const image = scene.photoUrl ? cache.get(scene.photoUrl) : undefined;
+  const cutout = scene.cutoutUrl ? cache.get(scene.cutoutUrl) : undefined;
+  const behindWords = words.filter((w) => w.layerMode === 'behind');
+  const frontWords = words.filter((w) => w.layerMode !== 'behind');
+
   ctx.save();
-  ctx.translate(scene.x + scene.width / 2, scene.y + scene.height / 2);
-  ctx.rotate(scene.rotation * Math.PI / 180);
+  ctx.translate(scene.x, scene.y);
+  ctx.rotate((scene.rotation * Math.PI) / 180);
   ctx.scale(scene.scale, scene.scale);
   ctx.globalAlpha *= opacity;
-  ctx.drawImage(bitmap, -scene.width / 2, -scene.height / 2, scene.width, scene.height);
-  const cutout = scene.cutoutUrl ? cache.get(scene.cutoutUrl) : undefined;
+
+  if (image && !(image instanceof Promise)) {
+    ctx.drawImage(image, -scene.width / 2, -scene.height / 2, scene.width, scene.height);
+  } else {
+    ctx.fillStyle = '#1b1a22';
+    ctx.fillRect(-scene.width / 2, -scene.height / 2, scene.width, scene.height);
+  }
+
+  const renderWord = (word: BoardDrawableWord) => {
+    const wordClip: Clip = {
+      id: word.id,
+      type: 'text',
+      name: word.text,
+      start: word.start,
+      duration: Math.max(0.01, word.end - word.start),
+      visible: true,
+      locked: true,
+      transform: { x: word.x, y: word.y, scale: (word.scale || 1) * 100, rotation: word.rotation || 0, opacity: 1 },
+      keyframes: [],
+      transitionIn: { type: 'cut', duration: 0, easing: 'linear' },
+      motionPreset: 'none',
+      text: word.text,
+      lineId: word.lineId,
+      style: word.style,
+    };
+    ctx.save();
+    ctx.translate(-scene.width / 2, -scene.height / 2);
+    drawTextClip(ctx, wordClip, time, scene.width, scene.height, renderScale);
+    ctx.restore();
+  };
+
+  for (const w of behindWords) renderWord(w);
+
   if (cutout && !(cutout instanceof Promise)) {
     ctx.drawImage(cutout, -scene.width / 2, -scene.height / 2, scene.width, scene.height);
   }
+
+  for (const w of frontWords) renderWord(w);
+
   ctx.restore();
 }
 
@@ -470,79 +524,74 @@ function drawBoardFrame(
   const board = project.board;
   const baked = project.boardView === 'review' ? project.bakedBoard : null;
   const camera = getBoardCameraAt(baked?.cameraKeyframes ?? board.cameraKeyframes, time);
-  const worldScale = Math.max(0.05, Math.min(width / Math.max(1, board.width), height / Math.max(1, board.height))) * camera.scale;
+  const baseDim = ASPECT_DIMENSIONS[project.aspect] || ASPECT_DIMENSIONS['9:16'];
+  const worldScale = Math.max(0.05, Math.min(width / baseDim.width, height / baseDim.height)) * camera.scale;
+  const wordRenderScale = Math.max(0.2, (width / baseDim.width) * 0.65);
+
   ctx.save();
   ctx.clearRect(0, 0, width, height);
-  ctx.fillStyle = '#090a0d';
+  ctx.fillStyle = '#0c0b10';
   ctx.fillRect(0, 0, width, height);
   ctx.translate(width / 2, height / 2);
-  ctx.rotate(-camera.rotation * Math.PI / 180);
+  ctx.rotate((-camera.rotation * Math.PI) / 180);
   ctx.scale(worldScale, worldScale);
   ctx.translate(-camera.x, -camera.y);
 
-  const sceneClips = baked?.scenes ?? board.scenes.map((scene, index) => {
-    const start = board.cameraKeyframes[index]?.time ?? (index === 0 ? 0 : project.duration);
-    const next = board.cameraKeyframes[index + 1]?.time ?? project.duration;
-    return { id: scene.id, sceneId: scene.id, start, duration: Math.max(0, next - start), scene, transition: 'cut' as const, transitionDuration: 0 };
-  });
-  const activeScene = sceneClips.find((clip) => time >= clip.start && time < clip.start + clip.duration);
-  if (activeScene) {
-    const index = sceneClips.findIndex((clip) => clip.id === activeScene.id);
-    const next = sceneClips[index + 1];
-    const transitionDuration = Math.min(activeScene.duration, activeScene.transitionDuration);
-    const transitionStart = activeScene.start + activeScene.duration - transitionDuration;
-    if (next && transitionDuration > 0 && time >= transitionStart && activeScene.transition !== 'cut') {
-      const progress = Math.max(0, Math.min(1, (time - transitionStart) / transitionDuration));
-      drawBoardSceneImage(ctx, activeScene.scene, cache, 1 - progress);
-      let incoming = next.scene;
-      if (activeScene.transition === 'slide') incoming = { ...incoming, x: incoming.x + incoming.width * (1 - progress) };
-      if (activeScene.transition === 'zoom') incoming = { ...incoming, scale: incoming.scale * (0.85 + progress * 0.15) };
-      if (activeScene.transition === 'wipe') {
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(incoming.x, incoming.y, incoming.width * progress, incoming.height);
-        ctx.clip();
-        drawBoardSceneImage(ctx, incoming, cache, 1);
-        ctx.restore();
-      } else {
-        drawBoardSceneImage(ctx, incoming, cache, progress);
-      }
-    } else {
-      drawBoardSceneImage(ctx, activeScene.scene, cache);
-    }
-  }
-
+  // Collect active words per scene so behind/front layering respects cutouts.
+  const wordsByScene = new Map<string, BoardDrawableWord[]>();
   if (baked) {
     for (const word of baked.words) {
       if (time < word.start || time >= word.end) continue;
-      const scene = sceneClips.find((clip) => clip.sceneId === word.sceneId)?.scene;
-      if (!scene) continue;
-      const wordClip: Clip = {
-        id: word.id, type: 'text', name: word.text, start: word.start, duration: Math.max(0.01, word.end - word.start),
-        visible: true, locked: true,
-        transform: { x: word.x, y: word.y, scale: 100, rotation: 0, opacity: 1 },
-        keyframes: [], transitionIn: { type: 'cut', duration: 0, easing: 'linear' }, motionPreset: 'none',
-        text: word.text, lineId: word.lineId, style: word.style,
-      };
-      ctx.save();
-      ctx.translate(scene.x, scene.y);
-      drawTextClip(ctx, wordClip, time, scene.width, scene.height, width / Math.max(1, board.width));
-      ctx.restore();
+      const list = wordsByScene.get(word.sceneId) ?? [];
+      list.push({
+        id: word.id,
+        text: word.text,
+        lineId: word.lineId,
+        start: word.start,
+        end: word.end,
+        x: word.x,
+        y: word.y,
+        scale: word.scale ?? 1,
+        rotation: word.rotation ?? 0,
+        layerMode: word.layerMode ?? 'front',
+        style: word.style,
+      });
+      wordsByScene.set(word.sceneId, list);
     }
   } else {
     const wordClips = project.tracks.filter((track) => track.type === 'text').flatMap((track) => track.clips);
     for (const clip of wordClips) {
       const state = board.wordStates[clip.id];
       if (!state?.enabled || !state.sceneId || time < clip.start || time >= clip.start + clip.duration) continue;
-      const scene = board.scenes.find((item) => item.id === state.sceneId);
-      if (!scene) continue;
-      const boardClip: Clip = { ...clip, transform: { ...clip.transform, x: state.x, y: state.y }, style: state.style };
-      ctx.save();
-      ctx.translate(scene.x, scene.y);
-      drawTextClip(ctx, boardClip, time, scene.width, scene.height, width / Math.max(1, board.width));
-      ctx.restore();
+      const list = wordsByScene.get(state.sceneId) ?? [];
+      list.push({
+        id: clip.id,
+        text: clip.text ?? clip.name,
+        lineId: clip.lineId ?? '',
+        start: clip.start,
+        end: clip.start + clip.duration,
+        x: state.x,
+        y: state.y,
+        scale: state.scale ?? 1,
+        rotation: state.rotation ?? 0,
+        layerMode: state.layerMode ?? 'front',
+        style: state.style,
+      });
+      wordsByScene.set(state.sceneId, list);
     }
   }
+
+  // Frustum cull scenes outside the rotated camera viewport.
+  const halfDiag = Math.hypot(width / 2, height / 2) / worldScale;
+  const scenesToDraw = baked ? baked.scenes.map((c) => c.scene) : board.scenes;
+  for (const scene of scenesToDraw) {
+    const sceneRadius = Math.hypot(scene.width, scene.height) * 0.55 * scene.scale;
+    if (Math.abs(scene.x - camera.x) > halfDiag + sceneRadius || Math.abs(scene.y - camera.y) > halfDiag + sceneRadius) {
+      continue;
+    }
+    drawBoardSceneWithWords(ctx, scene, wordsByScene.get(scene.id) ?? [], time, cache, wordRenderScale, 1);
+  }
+
   ctx.restore();
 }
 

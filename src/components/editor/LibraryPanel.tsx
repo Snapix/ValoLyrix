@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import {
   Brush,
   Check,
+  ChevronDown,
+  ChevronUp,
   Diamond,
   FolderOpen,
   ImagePlus,
@@ -15,7 +17,7 @@ import {
   Video,
 } from 'lucide-react';
 import { useProjectStore } from '../../store/useProjectStore';
-import { DEFAULT_TEXT_STYLE, type TextMaterial } from '../../types/project';
+import { DEFAULT_TEXT_STYLE, type TextMaterial, type VzoomPreset } from '../../types/project';
 import { LAYOUT_PRESETS } from '../../constants/presets';
 import { NumericControl } from '../ui/NumericControl';
 import { ColorPicker } from '../ui/ColorPicker';
@@ -63,6 +65,7 @@ export function LibraryPanel() {
   const setCameraAtTime = useProjectStore((s) => s.setCameraAtTime);
   const resetCamera = useProjectStore((s) => s.resetCamera);
   const updateVzoomSettings = useProjectStore((s) => s.updateVzoomSettings);
+  const setVzoomPreset = useProjectStore((s) => s.setVzoomPreset);
   const applyVzoom = useProjectStore((s) => s.applyVzoom);
   const applyLayoutPreset = useProjectStore((s) => s.applyLayoutPreset);
   const setClipMotion = useProjectStore((s) => s.setClipMotion);
@@ -73,6 +76,7 @@ export function LibraryPanel() {
   const [textTab, setTextTab] = useState<TextSubTab>('templates');
   const [quickText, setQuickText] = useState('');
   const [confirmAllVzoom, setConfirmAllVzoom] = useState(false);
+  const [showVzoomFineTune, setShowVzoomFineTune] = useState(false);
 
   const selectedClip = project.tracks.flatMap((t) => t.clips).find((c) => c.id === selectedClipId) || null;
   const mediaClips = project.tracks.find((t) => t.type === 'media')?.clips || [];
@@ -499,69 +503,54 @@ export function LibraryPanel() {
               </button>
             </div>
 
-            <div className="flex flex-col gap-2.5 rounded-md border border-border bg-bg-base p-3">
-              <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-text-primary">
-                  <Sparkles className="h-3.5 w-3.5 text-accent" />
-                  Vzoom Generator
+            <div className="flex flex-col gap-3 rounded-[16px] border border-[var(--m3-outline-variant)] bg-[var(--m3-surface-container)] p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--m3-on-surface)]">
+                  <Sparkles className="h-3.5 w-3.5 text-[var(--m3-primary)]" />
+                  Auto Lyric Zoom
                 </span>
-                <span className="text-[10px] text-text-muted">Editable keyframes</span>
+                <span className="text-[10px] font-medium text-[var(--m3-on-surface-variant)]">
+                  Editable keyframes
+                </span>
               </div>
 
-              <NumericControl
-                label="Zoom Amount"
-                value={project.vzoom.zoom}
-                min={1.1}
-                max={3.5}
-                step={0.05}
-                defaultValue={1.85}
-                unit="x"
-                onChange={(v) => updateVzoomSettings({ zoom: v })}
-              />
+              {/* Simple Strength Presets */}
+              <div
+                role="radiogroup"
+                aria-label="Auto lyric zoom strength"
+                className="grid grid-cols-4 gap-1.5"
+              >
+                {([
+                  { id: 'off', label: 'Off' },
+                  { id: 'low', label: 'Low' },
+                  { id: 'medium', label: 'Medium' },
+                  { id: 'high', label: 'High' },
+                ] as { id: VzoomPreset; label: string }[]).map((p) => {
+                  const active = (project.vzoom.preset || 'medium') === p.id;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      data-testid={`vzoom-preset-${p.id}`}
+                      onClick={() => setVzoomPreset(p.id)}
+                      className={`m3-chip min-h-[40px] justify-center px-1 text-xs font-semibold ${
+                        active ? 'active' : ''
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  );
+                })}
+              </div>
 
-              <NumericControl
-                label="Lead Time"
-                value={project.vzoom.leadTime}
-                min={0.02}
-                max={0.6}
-                step={0.02}
-                defaultValue={0.14}
-                unit="s"
-                onChange={(v) => updateVzoomSettings({ leadTime: v })}
-              />
-
-              <NumericControl
-                label="Hold Duration"
-                value={project.vzoom.hold}
-                min={0}
-                max={1.0}
-                step={0.02}
-                defaultValue={0.12}
-                unit="s"
-                onChange={(v) => updateVzoomSettings({ hold: v })}
-              />
-
-              <EasingPicker
-                label="Move Easing"
-                value={project.vzoom.easing}
-                onChange={(easing) => updateVzoomSettings({ easing })}
-              />
-
-              <label className="flex items-center justify-between text-xs text-text-secondary">
-                <span>Keep neighbors visible</span>
-                <input
-                  type="checkbox"
-                  checked={project.vzoom.keepNeighborsVisible}
-                  onChange={(e) => updateVzoomSettings({ keepNeighborsVisible: e.target.checked })}
-                  className="accent-accent"
-                />
-              </label>
-
-              <div className="grid grid-cols-2 gap-1.5 pt-1">
+              {/* Quick Apply Controls */}
+              <div className="grid grid-cols-2 gap-1.5">
                 <button
                   type="button"
                   onClick={() => applyVzoom('selected')}
-                  className="rounded-sm border border-border-strong bg-bg-elevated py-1.5 text-xs font-medium text-text-primary hover:bg-bg-hover"
+                  className="m3-btn m3-btn-tonal min-h-[40px] px-2 text-xs font-semibold"
                 >
                   Apply Selected
                 </button>
@@ -569,20 +558,20 @@ export function LibraryPanel() {
                   type="button"
                   data-testid="vzoom-apply-all-btn"
                   onClick={() => setConfirmAllVzoom(true)}
-                  className="rounded-sm bg-accent py-1.5 text-xs font-bold text-accent-contrast hover:bg-accent-hover"
+                  className="m3-btn m3-btn-primary min-h-[40px] px-2 text-xs font-semibold"
                 >
-                  Apply All Lyrics
+                  Apply All
                 </button>
               </div>
 
               {confirmAllVzoom && (
-                <div className="flex flex-col gap-2 rounded-sm border border-warning bg-bg-surface p-2 text-xs">
-                  <p className="text-text-primary">Replace camera keyframes across all lyrics? (Undoable in 1 step)</p>
+                <div className="flex flex-col gap-2 rounded-[12px] border border-[var(--m3-outline-variant)] bg-[var(--m3-surface-container-high)] p-2.5 text-xs">
+                  <p className="text-[var(--m3-on-surface)]">Replace camera keyframes across all lyrics? (Undoable in 1 step)</p>
                   <div className="flex justify-end gap-1.5">
                     <button
                       type="button"
                       onClick={() => setConfirmAllVzoom(false)}
-                      className="rounded-sm border border-border bg-bg-base px-2 py-1 text-[11px]"
+                      className="m3-btn m3-btn-outlined min-h-[36px] px-3 text-[11px]"
                     >
                       Cancel
                     </button>
@@ -590,11 +579,76 @@ export function LibraryPanel() {
                       type="button"
                       data-testid="vzoom-confirm-all-btn"
                       onClick={() => { applyVzoom('all'); setConfirmAllVzoom(false); }}
-                      className="rounded-sm bg-accent px-2.5 py-1 text-[11px] font-bold text-accent-contrast"
+                      className="m3-btn m3-btn-primary min-h-[36px] px-3 text-[11px] font-semibold"
                     >
                       Confirm
                     </button>
                   </div>
+                </div>
+              )}
+
+              {/* Expandable Fine-Tuning Drawer */}
+              <button
+                type="button"
+                aria-expanded={showVzoomFineTune}
+                data-testid="vzoom-finetune-toggle"
+                onClick={() => setShowVzoomFineTune((open) => !open)}
+                className="flex min-h-[40px] w-full items-center justify-between rounded-[12px] bg-[var(--m3-surface-container-high)] px-3 text-xs font-medium text-[var(--m3-on-surface-variant)] transition-colors hover:text-[var(--m3-on-surface)]"
+              >
+                <span>Fine-tune zoom</span>
+                {showVzoomFineTune ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+              </button>
+
+              {showVzoomFineTune && (
+                <div className="flex flex-col gap-2.5 border-t border-[var(--m3-outline-variant)] pt-2.5">
+                  <NumericControl
+                    label="Zoom Amount"
+                    value={project.vzoom.zoom}
+                    min={1.0}
+                    max={3.5}
+                    step={0.05}
+                    defaultValue={1.85}
+                    unit="x"
+                    onChange={(v) => updateVzoomSettings({ zoom: v })}
+                  />
+
+                  <NumericControl
+                    label="Lead Time"
+                    value={project.vzoom.leadTime}
+                    min={0.02}
+                    max={0.6}
+                    step={0.02}
+                    defaultValue={0.14}
+                    unit="s"
+                    onChange={(v) => updateVzoomSettings({ leadTime: v })}
+                  />
+
+                  <NumericControl
+                    label="Hold Duration"
+                    value={project.vzoom.hold}
+                    min={0}
+                    max={1.0}
+                    step={0.02}
+                    defaultValue={0.12}
+                    unit="s"
+                    onChange={(v) => updateVzoomSettings({ hold: v })}
+                  />
+
+                  <EasingPicker
+                    label="Move Easing"
+                    value={project.vzoom.easing}
+                    onChange={(easing) => updateVzoomSettings({ easing })}
+                  />
+
+                  <label className="flex min-h-[36px] cursor-pointer items-center justify-between text-xs text-[var(--m3-on-surface-variant)]">
+                    <span>Keep neighbors visible</span>
+                    <input
+                      type="checkbox"
+                      checked={project.vzoom.keepNeighborsVisible}
+                      onChange={(e) => updateVzoomSettings({ keepNeighborsVisible: e.target.checked })}
+                      className="m3-switch"
+                    />
+                  </label>
                 </div>
               )}
             </div>

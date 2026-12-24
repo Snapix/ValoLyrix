@@ -16,8 +16,6 @@ import { RefineCutoutModal } from './RefineCutoutModal';
 export function EditorShell() {
   const selectedClipId = useProjectStore((s) => s.selectedClipId);
   const activeCategory = useProjectStore((s) => s.activeCategory);
-  const toastMessage = useProjectStore((s) => s.toastMessage);
-  const setToast = useProjectStore((s) => s.setToast);
   const undo = useProjectStore((s) => s.undo);
   const redo = useProjectStore((s) => s.redo);
   const splitClipAtPlayhead = useProjectStore((s) => s.splitClipAtPlayhead);
@@ -47,12 +45,6 @@ export function EditorShell() {
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
-
-  useEffect(() => {
-    if (!toastMessage) return;
-    const t = setTimeout(() => setToast(null), 4000);
-    return () => clearTimeout(t);
-  }, [toastMessage, setToast]);
 
   // Global keyboard shortcuts (Space, S, Delete, Ctrl+Z/Y, Ctrl+C/V, Arrow frame nudge)
   useEffect(() => {
@@ -179,34 +171,50 @@ export function EditorShell() {
             onSelectCategory={() => setMobileSheet('tool')}
           />
 
-          {/* Solid Half-Height Mobile Bottom Sheet */}
+          {/* Tonal Material 3 Expressive Mobile Bottom Sheet */}
           {mobileSheet !== 'none' && (
             <>
-            <button type="button" aria-label="Close editor panel" onClick={() => setMobileSheet('none')} className="absolute inset-0 z-30 bg-black" />
-            <div className="absolute inset-x-0 bottom-0 z-40 flex max-h-[38dvh] min-h-0 flex-col border-t border-border-strong bg-black" style={{ paddingBottom: 'var(--sab)' }}>
-              <div className="flex shrink-0 items-center justify-between border-b border-border px-4 py-3">
-                <div className="min-w-0"><div className="text-sm font-semibold capitalize text-text-primary">{mobileSheet === 'tool' ? MENU_ITEMS.find((item) => item.id === activeCategory)?.label || 'Tools' : 'Clip Properties'}</div><div className="text-[11px] text-text-muted">{mobileSheet === 'tool' ? 'Choose an action. Changes apply to the selected clip.' : 'Adjust the selected clip, then tap Done.'}</div></div>
-                <button
-                  type="button"
-                  onClick={() => setMobileSheet('none')}
-                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-contrast"
-                >
-                  <Check className="h-3.5 w-3.5" />
-                  Done
-                </button>
+              <button
+                type="button"
+                aria-label="Close editor panel"
+                onClick={() => setMobileSheet('none')}
+                className="absolute inset-0 z-30 bg-black/60 backdrop-blur-[1px]"
+              />
+              <div
+                className="absolute inset-x-0 bottom-0 z-40 flex max-h-[42dvh] min-h-0 flex-col rounded-t-[28px] border-t border-[var(--m3-outline-variant)] bg-[var(--m3-surface-container)]"
+                style={{ paddingBottom: 'var(--sab)' }}
+              >
+                <div className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-full bg-[var(--m3-outline)]/60" />
+                <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--m3-outline-variant)] px-4 py-2.5">
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold capitalize text-[var(--m3-on-surface)]">
+                      {mobileSheet === 'tool' ? MENU_ITEMS.find((item) => item.id === activeCategory)?.label || 'Tools' : 'Clip Properties'}
+                    </div>
+                    <div className="truncate text-[11px] text-[var(--m3-on-surface-variant)]">
+                      {mobileSheet === 'tool' ? 'Choose an action. Changes apply to the selected clip.' : 'Adjust the selected clip, then tap Done.'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setMobileSheet('none')}
+                    className="m3-btn m3-btn-primary min-h-[44px] shrink-0 px-4 text-sm font-semibold"
+                  >
+                    <Check className="h-4 w-4" />
+                    Done
+                  </button>
+                </div>
+                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] [touch-action:pan-y]">
+                  {mobileSheet === 'tool' ? (
+                    <ErrorBoundary panelName="Tool Drawer">
+                      <LibraryPanel />
+                    </ErrorBoundary>
+                  ) : (
+                    <ErrorBoundary panelName="Properties">
+                      <PropertiesPanel />
+                    </ErrorBoundary>
+                  )}
+                </div>
               </div>
-              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] [touch-action:pan-y]">
-                {mobileSheet === 'tool' ? (
-                  <ErrorBoundary panelName="Tool Drawer">
-                    <LibraryPanel />
-                  </ErrorBoundary>
-                ) : (
-                  <ErrorBoundary panelName="Properties">
-                    <PropertiesPanel />
-                  </ErrorBoundary>
-                )}
-              </div>
-            </div>
             </>
           )}
         </main>
@@ -272,16 +280,6 @@ export function EditorShell() {
             </ErrorBoundary>
           </div>
         </main>
-      )}
-
-      {/* Toast Notification */}
-      {toastMessage && (
-        <div
-          role="status"
-          className="fixed bottom-14 left-1/2 z-50 -translate-x-1/2 border border-border-strong bg-black px-3.5 py-2 text-xs font-medium text-text-primary"
-        >
-          {toastMessage}
-        </div>
       )}
 
       {/* Modals */}

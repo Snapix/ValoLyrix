@@ -26,6 +26,8 @@ import type {
   BoardView,
   BakedBoardSceneClip,
   BakedBoardWordClip,
+  ThemeMode,
+  VzoomPreset,
 } from '../types/project';
 import {
   ASPECT_DIMENSIONS,
@@ -36,10 +38,13 @@ import {
   createDefaultBoardSettings,
 } from '../types/project';
 import { nearestFreeStart, syncLinkedClips } from '../engine/timelineRules';
-import { generateVzoomKeyframes, getLyricClips } from '../engine/vzoom';
+import { applyVzoomPresetToSettings, generateVzoomKeyframes, getLyricClips } from '../engine/vzoom';
 import { createBakedBoard } from '../engine/boardBake';
+import { computeSpreadPhotoPosition, clampCameraZoom } from '../engine/boardCamera';
+import { sanitizeLyricText } from '../engine/lyricText';
 import { createPhotoThumbnail, normalizePhoto } from '../engine/photoNormalize';
 import {
+  deleteProjectFromDb,
   deleteStylePreset,
   loadAssetBlob,
   loadCutoutBlob,
@@ -54,6 +59,23 @@ import {
 import { getCameraAt, preloadProjectImages } from '../engine/drawFrame';
 import { playbackClock } from '../engine/playbackClock';
 import { loadGoogleFont } from '../constants/fonts';
+
+const THEME_STORAGE_KEY = 'valolyrix_theme';
+function readInitialTheme(): ThemeMode {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(THEME_STORAGE_KEY) : null;
+    if (raw === 'amoled' || raw === 'light' || raw === 'dark') return raw;
+  } catch { /* ignore */ }
+  return 'dark';
+}
+function applyThemeToDom(mode: ThemeMode) {
+  if (typeof document !== 'undefined') {
+    document.documentElement.setAttribute('data-theme', mode);
+  }
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(THEME_STORAGE_KEY, mode);
+  } catch { /* ignore */ }
+}
 
 const uid = (prefix: string) =>
   `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
@@ -152,11 +174,14 @@ interface ProjectStoreState {
   customFonts: string[];
   recentColors: string[];
   toastMessage: string | null;
+  themeMode: ThemeMode;
+  setThemeMode: (mode: ThemeMode) => void;
 
   hydrate: () => Promise<void>;
   refreshRecentProjects: () => Promise<void>;
   startNewProject: (aspect: AspectRatio) => Promise<void>;
   openProject: (id: string) => Promise<void>;
+  deleteProject: (id: string) => Promise<void>;
   returnToProjects: () => Promise<void>;
   chooseMode: (mode: ProjectMode) => Promise<void>;
   returnToModePicker: () => Promise<void>;
@@ -194,11 +219,14 @@ interface ProjectStoreState {
   pushRecentColor: (color: string) => void;
 
   applyImportedSong: (song: SongMeta, words: TimedWord[]) => void;
+  updateLyricWords: (words: TimedWord[], timingType?: SongMeta['timingType'], lyricsSource?: string) => void;
 
   importPhotoFiles: (files: File[], dropTime?: number) => Promise<void>;
   addBoardPhotos: (files: File[], placement?: { x: number; y: number }) => Promise<void>;
   updateBoardScene: (sceneId: string, patch: Partial<BoardScene>, recordHistory?: boolean) => void;
   removeBoardScene: (sceneId: string) => void;
+  runBoardSceneCutout: (sceneId: string) => Promise<void>;
+  removeBoardSceneCutout: (sceneId: string) => void;
   removeBoardCameraKeyframe: (keyId: string) => void;
   updateBoardCamera: (time: number, patch: Partial<BoardCameraKeyframe>, recordHistory?: boolean) => void;
   updateBoardWordState: (wordId: string, patch: Partial<BoardWordState>, recordHistory?: boolean) => void;
@@ -236,6 +264,7 @@ interface ProjectStoreState {
   setCameraAtTime: (time: number, patch: Partial<{ x: number; y: number; zoom: number; rotation: number }>, forceKeyframe?: boolean, recordHistory?: boolean) => void;
   resetCamera: () => void;
   updateVzoomSettings: (patch: Partial<VzoomSettings>) => void;
+  setVzoomPreset: (preset: VzoomPreset) => void;
   applyVzoom: (scope: 'selected' | 'all') => void;
   applyLayoutPreset: (preset: LayoutPreset) => void;
 
@@ -284,8 +313,14 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
     cutoutJobs: {},
     savedPresets: [],
     customFonts: [],
-    recentColors: ['#ffffff', '#7c5cff', '#f43f5e', '#38bdf8', '#facc15', '#090a0d'],
+    recentColors: ['#ffffff', '#D0BCFF', '#00d4c8', '#f43f5e', '#facc15', '#141218'],
     toastMessage: null,
+    themeMode: readInitialTheme(),
+
+    setThemeMode: (mode) => {
+      applyThemeToDom(mode);
+      set({ themeMode: mode });
+    },
 
     setToast: (msg) => set({ toastMessage: msg }),
 
@@ -295,6 +330,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
     },
 
     hydrate: async () => {
+      applyThemeToDom(get().themeMode);
       try {
         const [recentProjects, presets] = await Promise.all([loadProjectsFromDb(), loadStylePresets()]);
         set({ recentProjects, savedPresets: presets, isHydrated: true });
@@ -346,14 +382,37 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
           }
         }
       }
-      if (restored.song?.audioSrc?.startsWith('blob:')) {
-        const audioBlob = await loadAssetBlob(`audio-${restored.id}`);
+
+      // Hydrate Board scene photos, thumbnails, and cutouts from IndexedDB blobs.
+      if (restored.board?.scenes?.length) {
+        for (const scene of restored.board.scenes) {
+          if (scene.assetKey) {
+            const blob = await loadAssetBlob(scene.assetKey);
+            if (blob) scene.photoUrl = URL.createObjectURL(blob);
+          }
+          if (scene.thumbnailKey) {
+            const thumbBlob = await loadAssetBlob(scene.thumbnailKey);
+            if (thumbBlob) scene.thumbUrl = URL.createObjectURL(thumbBlob);
+          }
+          if (scene.cutoutAssetKey) {
+            const cutoutBlob = await loadCutoutBlob(scene.cutoutAssetKey);
+            if (cutoutBlob) scene.cutoutUrl = URL.createObjectURL(cutoutBlob);
+          }
+        }
+      }
+
+      // Restore audio using persisted audioAssetKey or legacy `audio-${id}` key.
+      if (restored.song) {
+        const audioKey = restored.song.audioAssetKey || `audio-${restored.id}`;
+        const audioBlob = await loadAssetBlob(audioKey);
         if (audioBlob) {
           restored.song.audioSrc = URL.createObjectURL(audioBlob);
+          restored.song.audioAssetKey = audioKey;
           const audioTrack = restored.tracks.find((t) => t.type === 'audio');
           if (audioTrack?.clips[0]) audioTrack.clips[0].src = restored.song.audioSrc;
         }
       }
+
       playbackClock.setFallbackDuration(restored.duration);
       set({
         project: restored,
@@ -368,6 +427,23 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       });
       void preloadProjectImages(restored);
       await get().refreshRecentProjects();
+    },
+
+    deleteProject: async (id) => {
+      await deleteProjectFromDb(id);
+      const current = get().project;
+      if (current.id === id) {
+        set({
+          project: createEmptyProject(),
+          isEditorOpen: false,
+          isModePickerOpen: false,
+          showImportModal: false,
+          selectedClipId: null,
+          selectedKeyframeId: null,
+        });
+      }
+      await get().refreshRecentProjects();
+      set({ toastMessage: 'Project deleted' });
     },
 
     returnToProjects: async () => {
@@ -474,11 +550,13 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
         const textLanes: Clip[][] = [[]];
         const sortedWords = [...words].sort((a, b) => a.start - b.start);
         for (const w of sortedWords) {
+          const cleanText = sanitizeLyricText(w.text);
+          if (!cleanText) continue;
           const clip: Clip = {
             id: uid('word'),
             type: 'text',
-            name: w.text,
-            text: w.text,
+            name: cleanText,
+            text: cleanText,
             lineId: w.lineId,
             start: Math.max(0, w.start),
             duration: Math.max(0.08, w.end - w.start),
@@ -540,12 +618,80 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
           ...prev,
           name: song.title || prev.name,
           duration,
-          song,
+          song: {
+            ...song,
+            audioAssetKey: song.audioAssetKey || (song.audioSrc || song.audioFileName ? `audio-${prev.id}` : undefined),
+          },
           tracks: [cameraTrack, personTrack, ...textTracks, mediaTrack, audioTrack],
         };
       });
       set({ showImportModal: false, isEditorOpen: false, isModePickerOpen: true });
       void preloadProjectImages(get().project);
+    },
+
+    updateLyricWords: (words, timingType, lyricsSource) => {
+      commitProject((prev) => {
+        const textLanes: Clip[][] = [[]];
+        const sortedWords = [...words].sort((a, b) => a.start - b.start);
+        for (const w of sortedWords) {
+          const cleanText = sanitizeLyricText(w.text);
+          if (!cleanText) continue;
+          const clip: Clip = {
+            id: uid('word'),
+            type: 'text',
+            name: cleanText,
+            text: cleanText,
+            lineId: w.lineId,
+            start: Math.max(0, w.start),
+            duration: Math.max(0.08, w.end - w.start),
+            visible: true,
+            locked: true,
+            layerMode: 'behind',
+            transform: { ...DEFAULT_TRANSFORM, x: 50, y: 52 },
+            keyframes: [],
+            transitionIn: { ...DEFAULT_TRANSITION },
+            motionPreset: 'none',
+            style: { ...DEFAULT_TEXT_STYLE },
+          };
+          let placed = false;
+          for (const lane of textLanes) {
+            const last = lane[lane.length - 1];
+            if (!last || last.start + last.duration <= clip.start + 0.002) {
+              lane.push(clip);
+              placed = true;
+              break;
+            }
+          }
+          if (!placed) textLanes.push([clip]);
+        }
+
+        const textTracks: Track[] = textLanes.map((clips, idx) => ({
+          id: idx === 0 ? 'track-text-1' : `track-text-${idx + 1}`,
+          type: 'text',
+          name: idx === 0 ? 'Text' : `Text ${idx + 1}`,
+          visible: true,
+          locked: false,
+          clips,
+        }));
+
+        const maxWordEnd = sortedWords.reduce((m, w) => Math.max(m, w.end), 0);
+        const cameraTrack = prev.tracks.find((t) => t.type === 'camera')!;
+        const personTrack = prev.tracks.find((t) => t.type === 'person')!;
+        const mediaTrack = prev.tracks.find((t) => t.type === 'media')!;
+        const audioTrack = prev.tracks.find((t) => t.type === 'audio')!;
+        return {
+          ...prev,
+          duration: Math.max(prev.duration, maxWordEnd + 1),
+          song: prev.song
+            ? {
+                ...prev.song,
+                timingType: timingType ?? prev.song.timingType,
+                lyricsSource: lyricsSource ?? prev.song.lyricsSource,
+              }
+            : null,
+          tracks: [cameraTrack, personTrack, ...textTracks, mediaTrack, audioTrack],
+        };
+      }, true);
     },
 
     addBoardPhotos: async (files, placement) => {
@@ -559,35 +705,50 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
         try {
           const normalized = await normalizePhoto(file);
           await saveAssetBlob(normalized.assetKey, normalized.blob);
-          URL.revokeObjectURL(normalized.url);
+          const livePhotoUrl = normalized.url;
           const current = get().project;
           const board = current.board ?? createDefaultBoardSettings();
           const index = board.scenes.length;
           const sourceRatio = normalized.width / Math.max(1, normalized.height);
           const sceneWidth = Math.min(920, Math.max(420, normalized.width));
           const sceneHeight = Math.max(1, sceneWidth / sourceRatio);
-          const x = placement ? placement.x + addedIndex * 180 : (index === 0 ? 0 : (index % 2 ? 1450 : -1450));
-          const y = placement ? placement.y + addedIndex * 140 : (index === 0 ? 0 : Math.floor(index / 2) * 1100);
+          const spreadPos = computeSpreadPhotoPosition(index, sceneWidth, sceneHeight);
+          const x = placement ? placement.x + addedIndex * 180 : spreadPos.x;
+          const y = placement ? placement.y + addedIndex * 140 : spreadPos.y;
           const sceneId = uid('scene');
           const scene: BoardScene = {
             id: sceneId,
-            photoUrl: '',
+            photoUrl: livePhotoUrl,
             assetKey: normalized.assetKey,
             name: file.name.replace(/\.[^.]+$/, '') || `Scene ${index + 1}`,
-            x, y, width: sceneWidth, height: sceneHeight,
-            scale: 1, rotation: 0, wordIds: [],
+            x,
+            y,
+            width: sceneWidth,
+            height: sceneHeight,
+            scale: 1,
+            rotation: 0,
+            wordIds: [],
           };
           const now = playbackClock.getTime();
-          const previous = [...board.cameraKeyframes].filter((key) => key.time <= now).sort((a,b) => b.time-a.time)[0]
-            ?? [...board.cameraKeyframes].sort((a,b) => a.time-b.time)[0]
-            ?? { x: 0, y: 0, scale: 1, rotation: 0 };
+          const previous = [...board.cameraKeyframes].filter((key) => key.time <= now).sort((a, b) => b.time - a.time)[0]
+            ?? [...board.cameraKeyframes].sort((a, b) => a.time - b.time)[0]
+            ?? { x: 0, y: 0, scale: 1, zoom: 1, rotation: 0 };
           const firstScene = board.scenes.length === 0;
+          const fitZoom = clampCameraZoom(
+            Math.min(
+              (ASPECT_DIMENSIONS[current.aspect].width * 0.72) / sceneWidth,
+              (ASPECT_DIMENSIONS[current.aspect].height * 0.72) / sceneHeight
+            )
+          );
+          const prevZoom = clampCameraZoom(Number.isFinite(previous.zoom) ? (previous.zoom as number) : previous.scale);
+          const nextZoom = firstScene ? fitZoom : prevZoom;
           const camera: BoardCameraKeyframe = {
             id: uid('board-camera'),
             time: now,
             x: firstScene ? scene.x : previous.x,
             y: firstScene ? scene.y : previous.y,
-            scale: firstScene ? Math.min((ASPECT_DIMENSIONS[current.aspect].width * 0.7) / sceneWidth, (ASPECT_DIMENSIONS[current.aspect].height * 0.7) / sceneHeight) : previous.scale,
+            scale: nextZoom,
+            zoom: nextZoom,
             rotation: firstScene ? 0 : previous.rotation,
             easing: 'ease-in-out',
           };
@@ -599,14 +760,16 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
               cameraKeyframes: [
                 ...prev.board.cameraKeyframes.filter((key) => Math.abs(key.time - now) > 0.001),
                 camera,
-              ].sort((a,b) => a.time-b.time),
+              ].sort((a, b) => a.time - b.time),
             },
           }));
+          void preloadProjectImages(get().project);
           void createPhotoThumbnail(normalized.blob, normalized.width, normalized.height, normalized.assetKey)
             .then(async (thumbnail) => {
               if (thumbnail.key !== normalized.assetKey) {
                 await saveAssetBlob(thumbnail.key, thumbnail.blob);
-                get().updateBoardScene(sceneId, { thumbnailKey: thumbnail.key }, false);
+                const thumbUrl = URL.createObjectURL(thumbnail.blob);
+                get().updateBoardScene(sceneId, { thumbnailKey: thumbnail.key, thumbUrl }, false);
               }
             })
             .catch(() => set({ toastMessage: 'Photo added. Its thumbnail could not be created, but the full photo is safe.' }));
@@ -629,11 +792,83 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
 
     removeBoardScene: (sceneId) => {
       commitProject((prev) => {
+        const target = prev.board.scenes.find((s) => s.id === sceneId);
+        if (target?.photoUrl?.startsWith('blob:')) URL.revokeObjectURL(target.photoUrl);
+        if (target?.thumbUrl?.startsWith('blob:')) URL.revokeObjectURL(target.thumbUrl);
+        if (target?.cutoutUrl?.startsWith('blob:')) URL.revokeObjectURL(target.cutoutUrl);
         const wordStates = { ...prev.board.wordStates };
         for (const [wordId, state] of Object.entries(wordStates)) {
           if (state.sceneId === sceneId) wordStates[wordId] = { ...state, enabled: false, sceneId: null };
         }
         return { ...prev, board: { ...prev.board, scenes: prev.board.scenes.filter((scene) => scene.id !== sceneId), wordStates } };
+      });
+    },
+
+    runBoardSceneCutout: async (sceneId) => {
+      const scene = get().project.board.scenes.find((s) => s.id === sceneId);
+      if (!scene || !scene.assetKey) return;
+      const assetKey = scene.assetKey;
+      const cached = await loadCutoutBlob(assetKey);
+      if (cached) {
+        const cutoutUrl = URL.createObjectURL(cached);
+        get().updateBoardScene(sceneId, { cutoutAssetKey: assetKey, cutoutUrl }, false);
+        set((state) => ({
+          cutoutJobs: { ...state.cutoutJobs, [sceneId]: { clipId: sceneId, stage: 'complete', progress: 100 } },
+        }));
+        void preloadProjectImages(get().project);
+        return;
+      }
+      const photoBlob = await loadAssetBlob(assetKey);
+      if (!photoBlob) {
+        set({ toastMessage: 'Could not load photo data for cutout.' });
+        return;
+      }
+      set((state) => ({
+        cutoutJobs: { ...state.cutoutJobs, [sceneId]: { clipId: sceneId, stage: 'downloading', progress: 0 } },
+      }));
+      const worker = getCutoutWorker();
+      const handleMsg = async (event: MessageEvent) => {
+        const data = event.data;
+        if (!data || data.id !== sceneId) return;
+        if (data.stage === 'downloading' || data.stage === 'processing') {
+          set((state) => ({
+            cutoutJobs: { ...state.cutoutJobs, [sceneId]: { clipId: sceneId, stage: data.stage, progress: data.progress ?? null } },
+          }));
+          return;
+        }
+        worker.removeEventListener('message', handleMsg);
+        if ((data.stage === 'complete' || data.stage === 'no-person') && data.person) {
+          await saveCutoutBlob(assetKey, data.person);
+          const cutoutUrl = URL.createObjectURL(data.person);
+          get().updateBoardScene(sceneId, { cutoutAssetKey: assetKey, cutoutUrl }, false);
+          set((state) => ({
+            cutoutJobs: { ...state.cutoutJobs, [sceneId]: { clipId: sceneId, stage: data.stage, progress: 100, message: data.message } },
+          }));
+          void preloadProjectImages(get().project);
+          if (data.stage === 'no-person') set({ toastMessage: data.message || 'No person clearly detected.' });
+        } else if (data.stage === 'cancelled') {
+          set((state) => ({
+            cutoutJobs: { ...state.cutoutJobs, [sceneId]: { clipId: sceneId, stage: 'cancelled', progress: null } },
+          }));
+        } else {
+          set((state) => ({
+            cutoutJobs: { ...state.cutoutJobs, [sceneId]: { clipId: sceneId, stage: 'error', progress: null, message: data.message } },
+          }));
+          set({ toastMessage: data.message || 'Cutout unavailable offline — continuing without cutout.' });
+        }
+      };
+      worker.addEventListener('message', handleMsg);
+      worker.postMessage({ type: 'extract', id: sceneId, blob: photoBlob });
+    },
+
+    removeBoardSceneCutout: (sceneId) => {
+      const scene = get().project.board.scenes.find((s) => s.id === sceneId);
+      if (scene?.cutoutUrl?.startsWith('blob:')) URL.revokeObjectURL(scene.cutoutUrl);
+      get().updateBoardScene(sceneId, { cutoutAssetKey: undefined, cutoutUrl: undefined }, true);
+      set((state) => {
+        const nextJobs = { ...state.cutoutJobs };
+        delete nextJobs[sceneId];
+        return { cutoutJobs: nextJobs };
       });
     },
 
@@ -648,9 +883,11 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       commitProject((prev) => {
         const existing = prev.board.cameraKeyframes.find((key) => Math.abs(key.time - time) < 0.001);
         const base: BoardCameraKeyframe = existing ?? {
-          id: uid('board-camera'), time, x: 0, y: 0, scale: 1, rotation: 0, easing: 'ease-in-out',
+          id: uid('board-camera'), time, x: 0, y: 0, scale: 1, zoom: 1, rotation: 0, easing: 'ease-in-out',
         };
-        const next = { ...base, ...patch, time };
+        const rawZoom = patch.zoom ?? patch.scale ?? base.zoom ?? base.scale;
+        const zoom = clampCameraZoom(rawZoom);
+        const next: BoardCameraKeyframe = { ...base, ...patch, time, scale: zoom, zoom };
         return {
           ...prev,
           board: {
@@ -658,7 +895,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
             cameraKeyframes: [
               ...prev.board.cameraKeyframes.filter((key) => Math.abs(key.time - time) >= 0.001),
               next,
-            ].sort((a,b) => a.time-b.time),
+            ].sort((a, b) => a.time - b.time),
           },
         };
       }, recordHistory);
@@ -667,16 +904,22 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
     updateBoardWordState: (wordId, patch, recordHistory = true) => {
       commitProject((prev) => {
         const board = prev.board ?? createDefaultBoardSettings();
-        const previous = board.wordStates[wordId] ?? {
+        const previous: BoardWordState = board.wordStates[wordId] ?? {
           enabled: false,
           sceneId: null,
           x: 50,
           y: 50,
+          scale: 1,
+          rotation: 0,
+          layerMode: 'front',
           style: { ...DEFAULT_TEXT_STYLE },
         };
         const next: BoardWordState = {
           ...previous,
           ...patch,
+          scale: patch.scale ?? previous.scale ?? 1,
+          rotation: patch.rotation ?? previous.rotation ?? 0,
+          layerMode: patch.layerMode ?? previous.layerMode ?? 'front',
           style: patch.style ? { ...previous.style, ...patch.style } : previous.style,
         };
         return {
@@ -1392,6 +1635,31 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
 
     updateVzoomSettings: (patch) => {
       commitProject((prev) => ({ ...prev, vzoom: { ...prev.vzoom, ...patch } }), false);
+    },
+
+    setVzoomPreset: (preset) => {
+      const current = get().project;
+      const nextSettings = applyVzoomPresetToSettings(current.vzoom, preset);
+      commitProject((prev) => ({
+        ...prev,
+        vzoom: nextSettings,
+        tracks: preset === 'off'
+          ? prev.tracks.map((t) =>
+              t.type === 'camera'
+                ? { ...t, clips: t.clips.map((c) => ({ ...c, keyframes: [] })) }
+                : t
+            )
+          : prev.tracks,
+      }), true);
+      if (preset === 'off') {
+        set({ toastMessage: 'Auto zoom turned off' });
+        return;
+      }
+      if (getLyricClips(get().project).length > 0) {
+        get().applyVzoom('all');
+      } else {
+        set({ toastMessage: `Auto zoom preset: ${preset}` });
+      }
     },
 
     applyVzoom: (scope) => {

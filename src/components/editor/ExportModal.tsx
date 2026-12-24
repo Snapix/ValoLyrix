@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { AlertCircle, CheckCircle2, Download, Film, XCircle } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Download, Film, Share2, XCircle } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { useProjectStore } from '../../store/useProjectStore';
 import { exportProjectVideo, supportsWebCodecsMp4, type ExportProgress } from '../../engine/exporter';
@@ -8,6 +8,7 @@ import type { ExportOptions } from '../../types/project';
 export function ExportModal() {
   const open = useProjectStore((s) => s.showExportModal);
   const setShowExportModal = useProjectStore((s) => s.setShowExportModal);
+  const setToast = useProjectStore((s) => s.setToast);
   const project = useProjectStore((s) => s.project);
 
   const defaultPreset: ExportOptions['preset'] =
@@ -19,7 +20,7 @@ export function ExportModal() {
   const [exporting, setExporting] = useState(false);
   const [progress, setProgress] = useState<ExportProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [doneFile, setDoneFile] = useState<string | null>(null);
+  const [doneResult, setDoneResult] = useState<{ filename: string; blob: Blob } | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const hasWebCodecs = supportsWebCodecsMp4();
@@ -32,24 +33,55 @@ export function ExportModal() {
     setShowExportModal(false);
   };
 
-  const handleStartExport = async () => {
+  const downloadResult = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  };
+
+  const handleShare = async () => {
+    if (!doneResult) return;
+    try {
+      const file = new File([doneResult.blob], doneResult.filename, {
+        type: doneResult.blob.type || 'video/mp4',
+      });
+      if (navigator.share && navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ title: project.name || 'ValoLyrix Video', files: [file] });
+        setToast('Shared video');
+      } else {
+        downloadResult(doneResult.blob, doneResult.filename);
+        setToast('Sharing unavailable on this browser — downloaded instead');
+      }
+    } catch (err: any) {
+      if (err?.name !== 'AbortError') {
+        setToast('Could not open share sheet');
+      }
+    }
+  };
+
+  const handleStartExport = async (overrideQuality?: ExportOptions['quality']) => {
+    const targetQuality = overrideQuality ?? quality;
+    if (overrideQuality) setQuality(overrideQuality);
     setError(null);
-    setDoneFile(null);
+    setDoneResult(null);
     setExporting(true);
     const controller = new AbortController();
     abortRef.current = controller;
 
     try {
-      const result = await exportProjectVideo(project, { preset, quality, fps }, (p) => setProgress(p), controller.signal);
-      const url = URL.createObjectURL(result.blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = result.filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 5000);
-      setDoneFile(result.filename);
+      const result = await exportProjectVideo(
+        project,
+        { preset, quality: targetQuality, fps },
+        (p) => setProgress(p),
+        controller.signal
+      );
+      downloadResult(result.blob, result.filename);
+      setDoneResult({ filename: result.filename, blob: result.blob });
     } catch (err: any) {
       setError(err?.message || 'Export failed.');
     } finally {
@@ -63,57 +95,60 @@ export function ExportModal() {
       open={open}
       onClose={handleClose}
       title="Export Video"
-      subtitle="Renders frame-by-frame using the exact same engine as the live preview"
+      subtitle="Renders straight from the preview engine onto this device"
       maxWidthClass="max-w-md"
       footer={
         <div className="flex w-full items-center justify-between gap-2">
           {exporting ? (
-            <button
-              type="button"
-              onClick={handleCancel}
-              className="inline-flex items-center gap-1.5 rounded-sm border border-danger bg-bg-elevated px-3 py-1.5 text-xs font-medium text-danger hover:bg-bg-hover"
-            >
-              <XCircle className="h-3.5 w-3.5" />
-              Cancel Export
+            <button type="button" onClick={handleCancel} className="m3-btn m3-btn-danger min-h-[44px] px-4 text-xs">
+              <XCircle className="h-4 w-4" /> Cancel
             </button>
           ) : (
-            <button
-              type="button"
-              onClick={handleClose}
-              className="rounded-sm border border-border bg-bg-elevated px-3 py-1.5 text-xs font-medium text-text-secondary hover:bg-bg-hover"
-            >
+            <button type="button" onClick={handleClose} className="m3-btn m3-btn-text min-h-[44px] px-4 text-xs">
               Close
             </button>
           )}
-          <button
-            type="button"
-            disabled={exporting}
-            data-testid="export-start-btn"
-            onClick={() => void handleStartExport()}
-            className="inline-flex items-center gap-1.5 rounded-sm bg-accent px-4 py-1.5 text-xs font-semibold text-accent-contrast hover:bg-accent-hover disabled:opacity-40"
-          >
-            <Download className="h-3.5 w-3.5" />
-            {exporting ? 'Exporting...' : hasWebCodecs ? 'Export MP4' : 'Export WebM'}
-          </button>
+          <div className="flex items-center gap-2">
+            {doneResult && !exporting && (
+              <button
+                type="button"
+                data-testid="export-share-btn"
+                onClick={() => void handleShare()}
+                className="m3-btn m3-btn-tonal min-h-[44px] px-4 text-xs"
+              >
+                <Share2 className="h-4 w-4" /> Share
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={exporting}
+              data-testid="export-start-btn"
+              onClick={() => void handleStartExport()}
+              className="m3-btn m3-btn-primary min-h-[44px] px-5 text-xs"
+            >
+              <Download className="h-4 w-4" />
+              {exporting ? 'Exporting...' : doneResult ? 'Download Again' : hasWebCodecs ? 'Export MP4' : 'Export WebM'}
+            </button>
+          </div>
         </div>
       }
     >
       <div className="flex flex-col gap-4">
         {!hasWebCodecs && (
-          <div className="flex items-start gap-2 rounded-sm border border-warning bg-bg-base p-2.5 text-xs text-warning">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-            <span>WebCodecs is unavailable in this browser. Export will fall back to real-time MediaRecorder (WebM).</span>
+          <div className="flex items-start gap-2 rounded-[14px] bg-[var(--m3-surface-container)] p-3 text-xs text-[var(--m3-on-surface-variant)] border border-[var(--m3-outline-variant)]">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--m3-tertiary)]" />
+            <span>Your browser will export in real-time WebM format.</span>
           </div>
         )}
 
-        <div className="flex flex-col gap-1.5">
-          <span className="text-xs font-medium text-text-secondary">Format Preset</span>
-          <div className="grid grid-cols-3 gap-1.5">
+        <div className="flex flex-col gap-2">
+          <span className="text-xs font-semibold text-[var(--m3-on-surface-variant)]">Format</span>
+          <div className="grid grid-cols-3 gap-2">
             {(
               [
-                { id: 'story', label: 'Story / Reel', dim: '1080×1920' },
-                { id: 'square', label: 'Square', dim: '1080×1080' },
-                { id: 'landscape', label: 'Landscape', dim: '1920×1080' },
+                { id: 'story', label: '9:16 Reel', dim: '1080×1920' },
+                { id: 'square', label: '1:1 Square', dim: '1080×1080' },
+                { id: 'landscape', label: '16:9 Wide', dim: '1920×1080' },
               ] as const
             ).map((opt) => (
               <button
@@ -121,30 +156,26 @@ export function ExportModal() {
                 type="button"
                 disabled={exporting}
                 onClick={() => setPreset(opt.id)}
-                className={`flex flex-col items-center rounded-sm border p-2 text-center ${
-                  preset === opt.id ? 'border-accent bg-bg-active text-text-primary' : 'border-border bg-bg-base text-text-secondary hover:bg-bg-hover'
-                }`}
+                className={`m3-chip flex h-auto flex-col py-2.5 px-2 text-center ${preset === opt.id ? 'is-active' : ''}`}
               >
-                <span className="text-xs font-medium">{opt.label}</span>
-                <span className="font-mono text-[10px] text-text-muted">{opt.dim}</span>
+                <span className="text-xs font-semibold">{opt.label}</span>
+                <span className="text-[10px] opacity-75">{opt.dim}</span>
               </button>
             ))}
           </div>
         </div>
 
         <div className="grid grid-cols-2 gap-3">
-          <div className="flex flex-col gap-1.5">
-            <span className="text-xs font-medium text-text-secondary">Quality</span>
-            <div className="grid grid-cols-2 gap-1">
+          <div className="flex flex-col gap-2">
+            <span className="text-xs font-semibold text-[var(--m3-on-surface-variant)]">Quality</span>
+            <div className="grid grid-cols-2 gap-1.5">
               {(['fast', 'high'] as const).map((q) => (
                 <button
                   key={q}
                   type="button"
                   disabled={exporting}
                   onClick={() => setQuality(q)}
-                  className={`rounded-sm border py-1.5 text-xs font-medium capitalize ${
-                    quality === q ? 'border-accent bg-bg-active text-text-primary' : 'border-border bg-bg-base text-text-secondary'
-                  }`}
+                  className={`m3-chip capitalize ${quality === q ? 'is-active' : ''}`}
                 >
                   {q}
                 </button>
@@ -152,18 +183,16 @@ export function ExportModal() {
             </div>
           </div>
 
-          <div className="flex flex-col gap-1.5">
-            <span className="text-xs font-medium text-text-secondary">Frame Rate</span>
-            <div className="grid grid-cols-2 gap-1">
+          <div className="flex flex-col gap-2">
+            <span className="text-xs font-semibold text-[var(--m3-on-surface-variant)]">Frame rate</span>
+            <div className="grid grid-cols-2 gap-1.5">
               {[30, 60].map((rate) => (
                 <button
                   key={rate}
                   type="button"
                   disabled={exporting}
                   onClick={() => setFps(rate)}
-                  className={`rounded-sm border py-1.5 font-mono text-xs ${
-                    fps === rate ? 'border-accent bg-bg-active text-text-primary' : 'border-border bg-bg-base text-text-secondary'
-                  }`}
+                  className={`m3-chip ${fps === rate ? 'is-active' : ''}`}
                 >
                   {rate} fps
                 </button>
@@ -173,35 +202,49 @@ export function ExportModal() {
         </div>
 
         {progress && (
-          <div className="flex flex-col gap-1.5 rounded-sm border border-border bg-bg-base p-3">
+          <div className="flex flex-col gap-2 rounded-[16px] bg-[var(--m3-surface-container)] p-3.5">
             <div className="flex items-center justify-between text-xs">
-              <span className="flex items-center gap-1.5 text-text-primary">
-                <Film className="h-3.5 w-3.5 text-accent" />
+              <span className="flex items-center gap-1.5 font-medium text-[var(--m3-on-surface)]">
+                <Film className="h-4 w-4 text-[var(--m3-primary)]" />
                 {progress.status}
               </span>
-              <span className="font-mono text-text-secondary">{progress.percent}%</span>
+              <span className="tabular-nums font-semibold text-[var(--m3-on-surface-variant)]">{progress.percent}%</span>
             </div>
-            <div className="h-2 w-full overflow-hidden rounded-sm bg-bg-elevated">
-              <div className="h-full bg-accent transition-all duration-150" style={{ width: `${progress.percent}%` }} />
+            <div className="h-2.5 w-full overflow-hidden rounded-full bg-[var(--m3-surface-container-highest)]">
+              <div
+                className="h-full rounded-full bg-[var(--m3-primary)] transition-all duration-150"
+                style={{ width: `${progress.percent}%` }}
+              />
             </div>
-            <div className="flex justify-between text-[11px] text-text-muted">
-              <span>Frame {progress.currentFrame} / {progress.totalFrames}</span>
-              {progress.etaSeconds != null && <span>ETA: ~{Math.ceil(progress.etaSeconds)}s</span>}
+            <div className="flex justify-between text-[11px] text-[var(--m3-outline)]">
+              <span className="tabular-nums">Frame {progress.currentFrame} / {progress.totalFrames}</span>
+              {progress.etaSeconds != null && <span className="tabular-nums">~{Math.ceil(progress.etaSeconds)}s left</span>}
             </div>
           </div>
         )}
 
-        {doneFile && (
-          <div className="flex items-center gap-2 rounded-sm border border-success bg-bg-base p-2.5 text-xs text-success">
+        {doneResult && (
+          <div className="flex items-center gap-2 rounded-[14px] bg-[var(--m3-secondary-container)] p-3 text-xs font-medium text-[var(--m3-on-secondary-container)]">
             <CheckCircle2 className="h-4 w-4 shrink-0" />
-            <span>Downloaded {doneFile}</span>
+            <span className="truncate">Ready: {doneResult.filename}</span>
           </div>
         )}
 
         {error && (
-          <div className="flex items-start gap-2 rounded-sm border border-danger bg-bg-base p-2.5 text-xs text-danger">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-            <span>{error}</span>
+          <div className="flex flex-col gap-2.5 rounded-[14px] border border-[var(--m3-error)] bg-[var(--m3-surface-container)] p-3 text-xs text-[var(--m3-error)]">
+            <div className="flex items-start gap-2">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{error}</span>
+            </div>
+            {quality === 'high' && (
+              <button
+                type="button"
+                onClick={() => void handleStartExport('fast')}
+                className="m3-btn m3-btn-tonal self-start min-h-[38px] px-4 text-xs"
+              >
+                Retry with Fast quality
+              </button>
+            )}
           </div>
         )}
       </div>

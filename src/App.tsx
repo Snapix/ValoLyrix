@@ -12,15 +12,43 @@ export function App() {
   const isHydrated = useProjectStore((s) => s.isHydrated);
   const mode = useProjectStore((s) => s.project.mode);
   const hydrate = useProjectStore((s) => s.hydrate);
-  React.useEffect(() => { void hydrate(); }, [hydrate]);
+  const toastMessage = useProjectStore((s) => s.toastMessage);
+  const setToast = useProjectStore((s) => s.setToast);
 
-  if (!isHydrated) return <div className="flex h-[100dvh] items-center justify-center bg-bg-base text-xs text-text-muted">Loading projects…</div>;
+  React.useEffect(() => {
+    void hydrate();
+  }, [hydrate]);
+
+  React.useEffect(() => {
+    if (!toastMessage) return;
+    const t = setTimeout(() => setToast(null), 3500);
+    return () => clearTimeout(t);
+  }, [toastMessage, setToast]);
+
+  if (!isHydrated) {
+    return (
+      <div className="flex h-[100dvh] items-center justify-center bg-[var(--m3-surface-dim)] text-xs font-medium text-[var(--m3-on-surface-variant)]">
+        Loading projects…
+      </div>
+    );
+  }
 
   return (
     <ErrorBoundary panelName="ValoLyrix Studio">
       {isModePickerOpen ? <BoardModePicker /> :
         isEditorOpen ? (mode === 'board' ? <BoardWorkspace /> : <EditorShell />) :
         <ProjectHome />}
+      {toastMessage && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="global-snackbar"
+          style={{ bottom: 'calc(16px + env(safe-area-inset-bottom, 0px))' }}
+          className="m3-snackbar fixed left-1/2 z-[100] -translate-x-1/2 whitespace-nowrap px-4 py-2.5 text-xs font-medium shadow-none"
+        >
+          {toastMessage}
+        </div>
+      )}
     </ErrorBoundary>
   );
 }

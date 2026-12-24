@@ -33,28 +33,28 @@ export function Modal({ open, title, subtitle, onClose, maxWidthClass = 'max-w-l
       role="dialog"
       aria-modal="true"
       aria-label={title}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#000000]/80 p-3 sm:p-5"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 backdrop-blur-[2px] sm:p-5"
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
-      <div className={`flex max-h-[90dvh] w-full ${maxWidthClass} flex-col rounded-md border border-border-strong bg-bg-surface text-text-primary`}>
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-3">
+      <div className={`flex max-h-[90dvh] w-full ${maxWidthClass} flex-col overflow-hidden rounded-[28px] border border-[var(--m3-outline-variant)] bg-[var(--m3-surface-container-high)] text-[var(--m3-on-surface)]`}>
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--m3-outline-variant)] px-5 py-3.5">
           <div className="min-w-0">
-            <h2 className="truncate text-sm font-semibold text-text-primary">{title}</h2>
-            {subtitle && <p className="truncate text-xs text-text-secondary">{subtitle}</p>}
+            <h2 className="truncate font-[var(--m3-font-display)] text-base font-semibold text-[var(--m3-on-surface)]">{title}</h2>
+            {subtitle && <p className="truncate text-xs text-[var(--m3-on-surface-variant)]">{subtitle}</p>}
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close modal"
             data-testid="modal-close-btn"
-            className="touch-target flex h-8 w-8 shrink-0 items-center justify-center rounded-sm border border-border bg-bg-elevated text-text-secondary hover:bg-bg-hover hover:text-text-primary"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--m3-surface-container-highest)] text-[var(--m3-on-surface-variant)] transition-colors hover:text-[var(--m3-on-surface)]"
           >
-            <X className="h-4 w-4" />
+            <X className="h-5 w-5" />
           </button>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto p-4">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-5">{children}</div>
         {footer && (
-          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border bg-bg-base px-4 py-3">
+          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--m3-outline-variant)] bg-[var(--m3-surface-container)] px-5 py-3">
             {footer}
           </div>
         )}

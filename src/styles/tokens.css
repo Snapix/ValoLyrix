@@ -2,64 +2,207 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
+/* =========================================================
+   Material 3 Expressive Design Tokens (Dark default)
+   Switch modes via data-theme="dark" | "amoled" | "light"
+   ========================================================= */
+:root,
+[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #303030;
-  --surface: #424242;
-  --surface-raised: #4a4a4a;
-  --surface-1: var(--surface);
-  --surface-2: var(--surface-raised);
-  --app-bar: #212121;
-  --divider: rgba(255,255,255,.12);
-  --text-high: rgba(255,255,255,.87);
-  --text-med: rgba(255,255,255,.60);
-  --text-disabled: rgba(255,255,255,.38);
-  --primary: #B39DDB;
-  --primary-base: #8b5cf6;
-  --on-primary: #211a2e;
-  --error: #CF6679;
-  --canvas: #2a2a2a;
-  --shadow-raised: 0 2px 4px rgba(0,0,0,.4);
-  --shadow-appbar: 0 2px 4px rgba(0,0,0,.5);
-  --shadow-overlay: 0 8px 16px rgba(0,0,0,.5);
-  --radius-control: 4px;
-  --radius-sheet: 16px;
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-4: 16px;
-  --space-6: 24px;
-  --font-family: Roboto, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-title: 500 20px/1.3 var(--font-family);
-  --font-body: 400 14px/1.4 var(--font-family);
-  --font-caption: 400 12px/1.35 var(--font-family);
-  --font-button: 500 14px/1.2 var(--font-family);
-  --bg-base: var(--bg);
-  --bg-surface: var(--surface-1);
-  --bg-elevated: var(--surface-2);
-  --bg-hover: #555;
-  --bg-active: #5b5268;
-  --border-default: var(--divider);
-  --border-strong: var(--divider);
-  --text-primary: var(--text-high);
-  --text-secondary: var(--text-med);
-  --text-muted: var(--text-disabled);
-  --accent: var(--primary-base);
-  --accent-hover: var(--primary);
-  --accent-contrast: #fff;
-  --danger: var(--error);
+
+  /* M3 Surfaces */
+  --m3-surface-dim: #0E0D11;
+  --m3-surface: #141218;
+  --m3-surface-container-lowest: #0F0D13;
+  --m3-surface-container-low: #1D1B20;
+  --m3-surface-container: #211F26;
+  --m3-surface-container-high: #2B2930;
+  --m3-surface-container-highest: #36343B;
+
+  /* M3 Brand & Accents */
+  --m3-primary: #D0BCFF;
+  --m3-on-primary: #381E72;
+  --m3-primary-container: #4F378B;
+  --m3-on-primary-container: #EADDFF;
+
+  --m3-secondary: #CCC2DC;
+  --m3-on-secondary: #332D41;
+  --m3-secondary-container: #4A4458;
+  --m3-on-secondary-container: #E8DEF8;
+
+  --m3-tertiary: #EFB8C8;
+  --m3-on-tertiary: #492532;
+  --m3-tertiary-container: #633B48;
+  --m3-on-tertiary-container: #FFD8E4;
+
+  /* M3 Text & Outlines */
+  --m3-on-surface: #E6E0E9;
+  --m3-on-surface-variant: #CAC4D0;
+  --m3-outline: #938F99;
+  --m3-outline-variant: #49454F;
+
+  /* M3 Semantic & Inverse */
+  --m3-error: #F2B8B5;
+  --m3-on-error: #601410;
+  --m3-inverse-surface: #E6E0E9;
+  --m3-inverse-on-surface: #322F35;
+
+  /* M3 Shapes */
+  --m3-shape-xs: 4px;
+  --m3-shape-sm: 8px;
+  --m3-shape-md: 12px;
+  --m3-shape-lg: 16px;
+  --m3-shape-xl: 28px;
+  --m3-shape-full: 9999px;
+
+  /* Expressive Motion */
+  --m3-spring-fast: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --m3-spring-default: cubic-bezier(0.22, 1.28, 0.36, 1);
+  --m3-spring-spatial: cubic-bezier(0.18, 1.15, 0.28, 1);
+  --m3-ease-effects: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Typography */
+  --m3-font-display: 'Plus Jakarta Sans', 'Noto Sans', 'Noto Sans Devanagari', system-ui, sans-serif;
+  --m3-font-body: 'Inter', 'Noto Sans', 'Noto Sans Devanagari', system-ui, sans-serif;
+  --m3-grid-line: rgba(255, 255, 255, 0.04);
+
+  /* Legacy alias bindings for existing components */
+  --bg: var(--m3-surface-dim);
+  --surface: var(--m3-surface-container);
+  --surface-raised: var(--m3-surface-container-high);
+  --surface-1: var(--m3-surface-container-low);
+  --surface-2: var(--m3-surface-container-high);
+  --app-bar: var(--m3-surface-container-low);
+  --divider: var(--m3-outline-variant);
+  --text-high: var(--m3-on-surface);
+  --text-med: var(--m3-on-surface-variant);
+  --text-disabled: var(--m3-outline);
+  --primary: var(--m3-primary);
+  --primary-base: var(--m3-primary);
+  --on-primary: var(--m3-on-primary);
+  --error: var(--m3-error);
+  --canvas: #0c0b10;
+  --radius-control: var(--m3-shape-md);
+  --radius-sheet: var(--m3-shape-xl);
+  --bg-base: var(--m3-surface-dim);
+  --bg-surface: var(--m3-surface-container);
+  --bg-elevated: var(--m3-surface-container-high);
+  --bg-hover: var(--m3-surface-container-highest);
+  --bg-active: var(--m3-secondary-container);
+  --border-default: var(--m3-outline-variant);
+  --border-strong: var(--m3-outline);
+  --text-primary: var(--m3-on-surface);
+  --text-secondary: var(--m3-on-surface-variant);
+  --text-muted: var(--m3-outline);
+  --accent: var(--m3-primary);
+  --accent-hover: var(--m3-on-primary-container);
+  --accent-contrast: var(--m3-on-primary);
+  --danger: var(--m3-error);
+  --font-family: var(--m3-font-body);
   --sat: env(safe-area-inset-top, 0px);
   --sab: env(safe-area-inset-bottom, 0px);
   --sal: env(safe-area-inset-left, 0px);
   --sar: env(safe-area-inset-right, 0px);
 }
 
-@layer base {
-  html, body, #root { min-height:100%; width:100%; margin:0; padding:0; background:var(--bg); color:var(--text-high); font-family:var(--font-family); font-size:14px; line-height:1.4; -webkit-tap-highlight-color:transparent; }
-  * { box-sizing:border-box; border-color:var(--divider); }
-  button,input,select,textarea { font:inherit; }
-  body { font-size:14px; }
-  h1,h2,h3 { font-family:var(--font-family); }
-  button { -webkit-tap-highlight-color:transparent; }
-  button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible { outline:2px solid var(--primary)!important; outline-offset:2px; }
+/* AMOLED Pure Black Override */
+[data-theme="amoled"] {
+  color-scheme: dark;
+  --m3-surface-dim: #000000;
+  --m3-surface: #050507;
+  --m3-surface-container-lowest: #000000;
+  --m3-surface-container-low: #0A090D;
+  --m3-surface-container: #111015;
+  --m3-surface-container-high: #19181F;
+  --m3-surface-container-highest: #23212A;
+  --m3-outline-variant: #322F38;
+  --m3-grid-line: rgba(255, 255, 255, 0.035);
+  --canvas: #000000;
 }
-.timecode,.time-value,.tabular-nums { font-variant-numeric:tabular-nums; }
+
+/* Light Mode Override */
+[data-theme="light"] {
+  color-scheme: light;
+  --m3-surface-dim: #DED8E1;
+  --m3-surface: #FEF7FF;
+  --m3-surface-container-lowest: #FFFFFF;
+  --m3-surface-container-low: #F7F2FA;
+  --m3-surface-container: #F3EDF7;
+  --m3-surface-container-high: #ECE6F0;
+  --m3-surface-container-highest: #E6E0E9;
+
+  --m3-primary: #6750A4;
+  --m3-on-primary: #FFFFFF;
+  --m3-primary-container: #EADDFF;
+  --m3-on-primary-container: #21005D;
+
+  --m3-secondary: #625B71;
+  --m3-on-secondary: #FFFFFF;
+  --m3-secondary-container: #E8DEF8;
+  --m3-on-secondary-container: #1D192B;
+
+  --m3-tertiary: #7D5260;
+  --m3-on-tertiary: #FFFFFF;
+  --m3-tertiary-container: #FFD8E4;
+  --m3-on-tertiary-container: #31111D;
+
+  --m3-on-surface: #1D1B20;
+  --m3-on-surface-variant: #49454F;
+  --m3-outline: #79747E;
+  --m3-outline-variant: #CAC4D0;
+
+  --m3-error: #B3261E;
+  --m3-on-error: #FFFFFF;
+  --m3-inverse-surface: #322F35;
+  --m3-inverse-on-surface: #F5EFF7;
+  --m3-grid-line: rgba(29, 27, 32, 0.06);
+  --canvas: #16141b;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100dvh;
+    width: 100%;
+    max-width: 100vw;
+    margin: 0;
+    padding: 0;
+    overflow-x: hidden;
+    background-color: var(--m3-surface-dim);
+    color: var(--m3-on-surface);
+    font-family: var(--m3-font-body);
+    font-size: 14px;
+    line-height: 1.45;
+    -webkit-tap-highlight-color: transparent;
+    transition: background-color 220ms var(--m3-ease-effects), color 220ms var(--m3-ease-effects);
+  }
+
+  * {
+    box-sizing: border-box;
+    border-color: var(--m3-outline-variant);
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--m3-font-display);
+    letter-spacing: -0.02em;
+  }
+
+  button, input, select, textarea {
+    font-family: var(--m3-font-body);
+  }
+
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid var(--m3-primary);
+    outline-offset: 2px;
+  }
+}
+
+.timecode,
+.time-value,
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}

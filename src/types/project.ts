@@ -25,6 +25,8 @@ export type TextMaterial = 'none' | 'glass' | 'blur' | 'translucent';
 export type LayoutPreset = 'stacked' | 'staggered' | 'scattered';
 export type EditScope = 'word' | 'line' | 'all';
 export type MenuCategory = 'audio' | 'media' | 'text' | 'camera' | 'motion' | 'transitions' | 'effects' | 'export';
+export type ThemeMode = 'dark' | 'amoled' | 'light';
+export type VzoomPreset = 'off' | 'low' | 'medium' | 'high';
 
 export type EasingName =
   | 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out'
@@ -128,6 +130,7 @@ export interface CameraState {
 }
 
 export interface VzoomSettings {
+  preset?: VzoomPreset;
   zoom: number;
   easing: EasingName;
   leadTime: number;
@@ -142,7 +145,9 @@ export interface SongMeta {
   duration: number;
   coverArtUrl?: string;
   audioSrc?: string;
+  audioAssetKey?: string;
   audioFileName?: string;
+  waveformPeaks?: number[];
   lyricsSource?: string;
   timingType?: 'word' | 'line' | 'plain';
   bpm?: number;
@@ -153,6 +158,7 @@ export interface SongMeta {
 export interface BoardScene {
   id: string;
   photoUrl: string;
+  thumbUrl?: string;
   assetKey?: string;
   thumbnailKey?: string;
   cutoutUrl?: string;
@@ -174,6 +180,7 @@ export interface BoardCameraKeyframe {
   x: number;
   y: number;
   scale: number;
+  zoom?: number;
   rotation: number;
   easing: EasingName;
 }
@@ -183,6 +190,9 @@ export interface BoardWordState {
   sceneId: string | null;
   x: number;
   y: number;
+  scale?: number;
+  rotation?: number;
+  layerMode?: TextLayerMode;
   style: TextStyle;
 }
 
@@ -215,6 +225,9 @@ export interface BakedBoardWordClip {
   sceneId: string;
   x: number;
   y: number;
+  scale?: number;
+  rotation?: number;
+  layerMode?: TextLayerMode;
   style: TextStyle;
 }
 
@@ -330,6 +343,7 @@ export const DEFAULT_TEXT_STYLE: TextStyle = {
 export const DEFAULT_TRANSFORM: Transform = { x: 50, y: 50, scale: 100, rotation: 0, opacity: 1 };
 export const DEFAULT_TRANSITION: TransitionSpec = { type: 'cut', duration: 0.4, easing: 'ease-in-out' };
 export const DEFAULT_VZOOM: VzoomSettings = {
+  preset: 'medium',
   zoom: 1.85,
   easing: 'cubic-in-out',
   leadTime: 0.14,
