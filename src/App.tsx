@@ -4,11 +4,14 @@ import { ErrorBoundary } from './components/ui/ErrorBoundary';
 import { ProjectHome } from './components/home/ProjectHome';
 import { BoardModePicker } from './components/modes/BoardModePicker';
 import { BoardWorkspace } from './components/modes/BoardWorkspace';
+import { ImportModal } from './components/import/ImportModal';
+import { SongTrimStep } from './components/wizard/SongTrimStep';
 import { useProjectStore } from './store/useProjectStore';
 
 export function App() {
   const isEditorOpen = useProjectStore((s) => s.isEditorOpen);
   const isModePickerOpen = useProjectStore((s) => s.isModePickerOpen);
+  const isTrimStepOpen = useProjectStore((s) => s.isTrimStepOpen);
   const isHydrated = useProjectStore((s) => s.isHydrated);
   const mode = useProjectStore((s) => s.project.mode);
   const hydrate = useProjectStore((s) => s.hydrate);
@@ -35,9 +38,11 @@ export function App() {
 
   return (
     <ErrorBoundary panelName="ValoLyrix Studio">
-      {isModePickerOpen ? <BoardModePicker /> :
+      {isTrimStepOpen ? <SongTrimStep /> :
+        isModePickerOpen ? <BoardModePicker /> :
         isEditorOpen ? (mode === 'board' ? <BoardWorkspace /> : <EditorShell />) :
         <ProjectHome />}
+      <ImportModal />
       {toastMessage && (
         <div
           role="status"

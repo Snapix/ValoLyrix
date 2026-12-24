@@ -1,0 +1,143 @@
+.tr-root {
+  width: 100%;
+  max-width: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tr-surface {
+  position: relative;
+  width: 100%;
+  height: 112px;
+  border-radius: 20px;
+  overflow: hidden;
+  border: 1px solid var(--m3-outline-variant);
+  background-color: var(--tr-bg, var(--m3-surface-container));
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+.tr-wave-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.tr-mask {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background-color: rgba(14, 13, 17, 0.62);
+  pointer-events: none;
+}
+
+.tr-selection {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-top: 3px solid var(--tr-accent, var(--m3-primary));
+  border-bottom: 3px solid var(--tr-accent, var(--m3-primary));
+  background-color: rgba(208, 188, 255, 0.14);
+  cursor: grab;
+  touch-action: none;
+}
+
+.tr-selection:active {
+  cursor: grabbing;
+}
+
+.tr-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 44px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: ew-resize;
+  touch-action: none;
+  z-index: 5;
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+
+.tr-handle-bar {
+  width: 14px;
+  height: 62%;
+  min-height: 44px;
+  border-radius: 999px;
+  background-color: var(--tr-accent, var(--m3-primary));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+
+.tr-handle-grip {
+  width: 2px;
+  height: 16px;
+  border-radius: 999px;
+  background-color: var(--tr-on-accent, var(--m3-on-primary));
+  opacity: 0.85;
+}
+
+.tr-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2.5px;
+  transform: translateX(-50%);
+  background-color: #facc15;
+  pointer-events: none;
+  z-index: 6;
+}
+
+.tr-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.tr-times {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--m3-on-surface-variant);
+}
+
+.tr-time-chip {
+  padding: 6px 12px;
+  border-radius: 999px;
+  background-color: var(--m3-surface-container-high);
+  color: var(--m3-on-surface);
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.tr-play-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 20px;
+  border-radius: 999px;
+  border: 0;
+  background-color: var(--tr-accent, var(--m3-primary));
+  color: var(--tr-on-accent, var(--m3-on-primary));
+  font-weight: 700;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.tr-play-btn:active {
+  border-radius: 14px;
+}

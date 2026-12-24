@@ -1,9 +1,7 @@
 import type { ExportOptions, Project } from '../types/project';
-import { createDefaultBoard3DSettings } from '../types/project';
+import { ASPECT_DIMENSIONS, createDefaultBoard3DSettings } from '../types/project';
 import type { ExportProgress } from './exporter';
-import { ensureFontFamiliesLoaded } from '../constants/fonts';
 import { Board3DRenderer } from './boardRenderer3d';
-import { drawBoard2DLyrics } from './boardLyrics2d';
 import { loadAssetBlob } from './storage';
 
 const PRESET_DIMS: Record<ExportOptions['preset'], { width: number; height: number }> = {
@@ -21,10 +19,9 @@ function sanitizeFileName(name: string): string {
 }
 
 /**
- * Export a 3D Board video frame-by-frame:
- * 1. Renders pure HD photos with the exact same Board3DRenderer & camera spots.
- * 2. Composites the 2D screen-layer lyrics with the exact same drawBoard2DLyrics.
- * 3. Muxes song audio into MP4 (WebCodecs) or WebM (MediaRecorder fallback).
+ * Export a 3D Board video frame-by-frame using the EXACT same Board3DRenderer
+ * (photos + 3D WebGL troika-three-text lyrics) used by live preview.
+ * Honors project.aspect (all 6 formats) and project.audioTrim.
  */
 export async function exportBoard3DVideo(
   project: Project,
@@ -56,24 +53,16 @@ export async function exportBoard3DVideo(
       }
     }
 
-    // Load all fonts used by 2D screen lyrics before rendering (Latin + Devanagari fallback)
-    const fontFamilies = Array.from(
-      new Set([
-        'Plus Jakarta Sans',
-        'Noto Sans',
-        'Noto Sans Devanagari',
-        board3d.lyricStyle?.font || 'Plus Jakarta Sans',
-        ...(board3d.lyricLines || []).map((l) => l.styleOverride?.font).filter((f): f is string => Boolean(f)),
-      ])
-    );
-    await ensureFontFamiliesLoaded(fontFamilies);
-
-    const dims = PRESET_DIMS[options.preset];
+    const aspectKey = options.aspect || project.aspect;
+    const dims = ASPECT_DIMENSIONS[aspectKey] || PRESET_DIMS[options.preset];
     const scale = options.quality === 'fast' ? 0.67 : 1;
     const width = Math.max(2, Math.floor((dims.width * scale) / 2) * 2);
     const height = Math.max(2, Math.floor((dims.height * scale) / 2) * 2);
     const fps = options.fps || project.fps || 30;
-    const duration = Math.max(1, project.duration);
+
+    const trimStart = Math.max(0, project.audioTrim?.start ?? project.song?.trimStart ?? 0);
+    const trimEnd = project.audioTrim?.end ?? project.song?.trimEnd ?? null;
+    const duration = Math.max(1, trimEnd != null && trimEnd > trimStart ? trimEnd - trimStart : project.duration);
     const totalFrames = Math.ceil(duration * fps);
     const songSlug = sanitizeFileName(project.song?.title || project.name);
 
@@ -83,39 +72,19 @@ export async function exportBoard3DVideo(
     const renderer3d = new Board3DRenderer({ canvas: glCanvas, preserveDrawingBuffer: true });
     renderer3d.setSize(width, height);
 
-    // Output 2D canvas composites 3D frame + fixed 2D screen-layer lyrics
-    const outCanvas = document.createElement('canvas');
-    outCanvas.width = width;
-    outCanvas.height = height;
-    const outCtx = outCanvas.getContext('2d');
-    if (!outCtx) {
-      renderer3d.dispose();
-      throw new Error('Could not initialize video export canvas.');
-    }
-
-    const lyricLayerCanvas = document.createElement('canvas');
-    lyricLayerCanvas.width = width;
-    lyricLayerCanvas.height = height;
-    const lyricCtx = lyricLayerCanvas.getContext('2d');
-
     try {
+      renderer3d.syncBoard(board3d);
       await renderer3d.waitForAllTextures(board3d.photos);
 
       const drawAt = (t: number) => {
         renderer3d.renderFrame(board3d, {
           view: 'fly',
-          aspect: project.aspect,
+          aspect: aspectKey,
           time: t,
           showHelpers: false,
           showGrid: false,
           themeBgHex: 0x0e0d11,
         });
-        outCtx.clearRect(0, 0, width, height);
-        outCtx.drawImage(glCanvas, 0, 0, width, height);
-        if (lyricCtx) {
-          drawBoard2DLyrics(lyricCtx, width, height, board3d, t, { drawSafeGuides: false });
-          outCtx.drawImage(lyricLayerCanvas, 0, 0, width, height);
-        }
       };
 
       if (supportsWebCodecsMp4()) {
@@ -124,7 +93,7 @@ export async function exportBoard3DVideo(
           const target = new BufferTarget();
           const output = new Output({ format: new Mp4OutputFormat(), target });
           const bitrate = options.quality === 'high' ? 10_000_000 : 4_000_000;
-          const videoSource = new CanvasSource(outCanvas, { codec: 'avc', bitrate });
+          const videoSource = new CanvasSource(glCanvas, { codec: 'avc', bitrate });
           output.addVideoTrack(videoSource, { frameRate: fps });
 
           let audioBuffer: AudioBuffer | null = null;
@@ -136,8 +105,8 @@ export async function exportBoard3DVideo(
             try {
               const decoded = await actx.decodeAudioData(buf);
               const sr = decoded.sampleRate;
-              const startSample = Math.max(0, Math.floor((project.song?.trimStart || 0) * sr));
-              const endSample = project.song?.trimEnd != null ? Math.min(decoded.length, Math.floor(project.song.trimEnd * sr)) : decoded.length;
+              const startSample = Math.max(0, Math.floor(trimStart * sr));
+              const endSample = trimEnd != null ? Math.min(decoded.length, Math.floor(trimEnd * sr)) : decoded.length;
               const frames = Math.max(1, Math.min(endSample - startSample, Math.ceil(duration * sr)));
               const trimmed = actx.createBuffer(decoded.numberOfChannels, frames, sr);
               for (let ch = 0; ch < decoded.numberOfChannels; ch++) {
@@ -200,7 +169,7 @@ export async function exportBoard3DVideo(
       if (typeof MediaRecorder === 'undefined') {
         throw new Error('This browser cannot export video.');
       }
-      const stream = outCanvas.captureStream(fps);
+      const stream = glCanvas.captureStream(fps);
       let audioEl: HTMLAudioElement | null = null;
       let audioCtx: AudioContext | null = null;
       if (audioSrc) {
@@ -227,7 +196,7 @@ export async function exportBoard3DVideo(
         };
         recorder.start(250);
         if (audioEl) {
-          audioEl.currentTime = Math.max(0, project.song?.trimStart || 0);
+          audioEl.currentTime = trimStart;
           void audioEl.play().catch(() => {});
         }
         const startPerf = performance.now();

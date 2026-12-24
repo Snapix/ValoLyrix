@@ -9,7 +9,6 @@ import { LibraryPanel } from './LibraryPanel';
 import { PreviewPanel } from './PreviewPanel';
 import { PropertiesPanel } from './PropertiesPanel';
 import { TimelinePanel } from './TimelinePanel';
-import { ImportModal } from '../import/ImportModal';
 import { ExportModal } from './ExportModal';
 import { RefineCutoutModal } from './RefineCutoutModal';
 
@@ -283,7 +282,6 @@ export function EditorShell() {
       )}
 
       {/* Modals */}
-      <ImportModal />
       <ExportModal />
       <RefineCutoutModal />
     </div>

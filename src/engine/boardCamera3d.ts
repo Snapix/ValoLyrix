@@ -26,8 +26,10 @@
  *   hold the last.
  *
  * Lyrics:
- *   Lyrics are a 2D screen layer driven by the time marker — they do NOT exist
- *   in 3D world space and never move with the camera.
+ *   Lyrics are true 3D WebGL text objects (troika-three-text) placed in world
+ *   space inside Board3DRenderer. By default each line sits directly in front
+ *   of the camera as it will be at that line's start time, and users can move,
+ *   rotate, and resize it with the Move handles.
  */
 import {
   ASPECT_DIMENSIONS,
@@ -185,6 +187,29 @@ export function sampleBoard3DCamera(stops: Board3DCameraStop[], time: number): B
     roll: Number.isFinite(roll) ? roll : p1.roll,
     tilt: Number.isFinite(tilt) ? tilt : p1.tilt,
     yaw: Number.isFinite(yaw) ? yaw : p1.yaw,
+  };
+}
+
+/**
+ * Compute a default 3D world pose for a lyric line directly in front of the
+ * camera at `distance` world units, facing straight back toward the viewer.
+ */
+export function compute3DLyricPoseInFrontOfCamera(
+  stops: Board3DCameraStop[],
+  time: number,
+  distance = 4.6,
+  verticalOffset = -0.35,
+): { x: number; y: number; z: number; rotX: number; rotY: number; rotZ: number; scale: number } {
+  const pose = sampleBoard3DCamera(stops, time);
+  const basis = getCameraBasis(pose);
+  return {
+    x: Number((pose.x + basis.forward.x * distance + basis.up.x * verticalOffset).toFixed(3)),
+    y: Number((pose.y + basis.forward.y * distance + basis.up.y * verticalOffset).toFixed(3)),
+    z: Number((pose.z + basis.forward.z * distance + basis.up.z * verticalOffset).toFixed(3)),
+    rotX: Number((pose.tilt || 0).toFixed(1)),
+    rotY: Number((pose.yaw || 0).toFixed(1)),
+    rotZ: Number((pose.roll || 0).toFixed(1)),
+    scale: 1,
   };
 }
 

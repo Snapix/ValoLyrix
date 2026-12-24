@@ -35,6 +35,8 @@ import type {
   Board3DAutoCameraConfig,
   Board3DSettings,
   BoardLayoutStyle,
+  AudioTrim,
+  WizardStep,
 } from '../types/project';
 import {
   ASPECT_DIMENSIONS,
@@ -55,7 +57,12 @@ import {
   computePhotoSlot,
   spreadBoard3DPhotoDepths,
 } from '../engine/boardCamera3d';
-import { buildLyricLinesFromTracks, splitLineIntoEstimatedWords } from '../engine/boardLyrics2d';
+import {
+  buildLyricLinesFromTracks,
+  buildLyricLinesFromTimedWords,
+  shiftTimedWordsByTrim,
+  splitLineIntoEstimatedWords,
+} from '../engine/boardLyricsMath';
 import { sanitizeLyricText } from '../engine/lyricText';
 import { createPhotoThumbnail, isImageFile, normalizePhoto, normalizePhotoOriginal } from '../engine/photoNormalize';
 import {
@@ -76,6 +83,9 @@ import { playbackClock } from '../engine/playbackClock';
 import { loadGoogleFont } from '../constants/fonts';
 
 const THEME_STORAGE_KEY = 'valolyrix_theme';
+const ACTIVE_PROJECT_KEY = 'valolyrix_active_project_id';
+const AUTO_SAVE_SPOT_KEY = 'valolyrix_auto_save_spot';
+
 function readInitialTheme(): ThemeMode {
   try {
     const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(THEME_STORAGE_KEY) : null;
@@ -90,6 +100,31 @@ function applyThemeToDom(mode: ThemeMode) {
   try {
     if (typeof localStorage !== 'undefined') localStorage.setItem(THEME_STORAGE_KEY, mode);
   } catch { /* ignore */ }
+}
+function readInitialAutoSaveSpot(): boolean {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(AUTO_SAVE_SPOT_KEY) : null;
+    if (raw === 'true') return true;
+    if (raw === 'false') return false;
+  } catch { /* ignore */ }
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    return window.matchMedia('(pointer: coarse)').matches;
+  }
+  return false;
+}
+function persistActiveProjectId(id: string | null) {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    if (id) localStorage.setItem(ACTIVE_PROJECT_KEY, id);
+    else localStorage.removeItem(ACTIVE_PROJECT_KEY);
+  } catch { /* ignore */ }
+}
+function readActiveProjectId(): string | null {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage.getItem(ACTIVE_PROJECT_KEY) : null;
+  } catch {
+    return null;
+  }
 }
 
 const uid = (prefix: string) =>
@@ -207,8 +242,13 @@ interface ProjectStoreState {
   chooseMode: (mode: ProjectMode) => Promise<void>;
   returnToModePicker: () => Promise<void>;
   backToSongStep: () => void;
+  setWizardStep: (step: WizardStep) => void;
+  setAudioTrim: (trim: AudioTrim, recordHistory?: boolean) => void;
+  autoSaveSpot: boolean;
+  setAutoSaveSpot: (enabled: boolean) => void;
   isEditorOpen: boolean;
   isModePickerOpen: boolean;
+  isTrimStepOpen: boolean;
   isHydrated: boolean;
   recentProjects: Project[];
   setToast: (msg: string | null) => void;
@@ -361,6 +401,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
     project: createEmptyProject(),
     isEditorOpen: false,
     isModePickerOpen: false,
+    isTrimStepOpen: false,
     isHydrated: false,
     recentProjects: [],
     past: [],
@@ -390,10 +431,20 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
     recentColors: ['#ffffff', '#D0BCFF', '#00d4c8', '#f43f5e', '#facc15', '#141218'],
     toastMessage: null,
     themeMode: readInitialTheme(),
+    autoSaveSpot: readInitialAutoSaveSpot(),
 
     setThemeMode: (mode) => {
       applyThemeToDom(mode);
       set({ themeMode: mode });
+    },
+
+    setAutoSaveSpot: (enabled) => {
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem(AUTO_SAVE_SPOT_KEY, enabled ? 'true' : 'false');
+        }
+      } catch { /* ignore */ }
+      set({ autoSaveSpot: enabled });
     },
 
     setToast: (msg) => set({ toastMessage: msg }),
@@ -408,6 +459,11 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       try {
         const [recentProjects, presets] = await Promise.all([loadProjectsFromDb(), loadStylePresets()]);
         set({ recentProjects, savedPresets: presets, isHydrated: true });
+        // Resume the last active project at its exact saved wizard step on reload
+        const lastId = readActiveProjectId();
+        if (lastId && recentProjects.some((p) => p.id === lastId)) {
+          await get().openProject(lastId);
+        }
       } catch {
         set({ isHydrated: true });
       }
@@ -417,18 +473,22 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       playbackClock.pause();
       playbackClock.seek(0);
       await saveProjectToDb(get().project).catch(() => {});
-      const project = createEmptyProject(aspect);
+      const project: Project = { ...createEmptyProject(aspect), wizardStep: 'import' };
       playbackClock.setFallbackDuration(project.duration);
+      persistActiveProjectId(project.id);
       set({
         project,
         past: [],
         future: [],
+        pastLabels: [],
+        futureLabels: [],
         gestureSnapshot: null,
         selectedClipId: null,
         selectedKeyframeId: null,
         showImportModal: true,
+        isTrimStepOpen: false,
         isModePickerOpen: false,
-        isEditorOpen: true,
+        isEditorOpen: false,
       });
       await saveProjectToDb(project).catch(() => {});
       await get().refreshRecentProjects();
@@ -502,16 +562,21 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       }
 
       playbackClock.setFallbackDuration(restored.duration);
+      persistActiveProjectId(restored.id);
+      const step: WizardStep = restored.wizardStep ?? (restored.song ? 'editor' : 'import');
       set({
         project: restored,
         past: [],
         future: [],
+        pastLabels: [],
+        futureLabels: [],
         gestureSnapshot: null,
         selectedClipId: null,
         selectedKeyframeId: null,
-        showImportModal: false,
-        isModePickerOpen: false,
-        isEditorOpen: true,
+        showImportModal: step === 'import',
+        isTrimStepOpen: step === 'trim',
+        isModePickerOpen: step === 'video-type',
+        isEditorOpen: step === 'editor',
       });
       void preloadProjectImages(restored);
       await get().refreshRecentProjects();
@@ -521,10 +586,12 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       await deleteProjectFromDb(id);
       const current = get().project;
       if (current.id === id) {
+        persistActiveProjectId(null);
         set({
           project: createEmptyProject(),
           isEditorOpen: false,
           isModePickerOpen: false,
+          isTrimStepOpen: false,
           showImportModal: false,
           selectedClipId: null,
           selectedKeyframeId: null,
@@ -540,25 +607,181 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       const current = get().project;
       await saveProjectToDb(current).catch(() => {});
       await get().refreshRecentProjects();
-      set({ isEditorOpen: false, isModePickerOpen: false, showImportModal: false, selectedClipId: null, selectedKeyframeId: null });
+      persistActiveProjectId(null);
+      set({
+        isEditorOpen: false,
+        isModePickerOpen: false,
+        isTrimStepOpen: false,
+        showImportModal: false,
+        selectedClipId: null,
+        selectedKeyframeId: null,
+      });
     },
 
     chooseMode: async (mode) => {
       const current = get().project;
-      const next = { ...current, mode, board: current.board ?? createDefaultBoardSettings() };
-      set({ project: next, isModePickerOpen: false, isEditorOpen: true, showImportModal: false });
+      const next: Project = {
+        ...current,
+        mode,
+        wizardStep: 'editor',
+        board: current.board ?? createDefaultBoardSettings(),
+        board3d: current.board3d ?? createDefaultBoard3DSettings(),
+      };
+      // Auto-populate 3D lyric lines from imported song tracks if board3d has none yet
+      if (mode === 'board' && next.board3d && (next.board3d.lyricLines?.length ?? 0) === 0) {
+        const textClips = next.tracks.filter((t) => t.type === 'text').flatMap((t) => t.clips);
+        if (textClips.length > 0) {
+          next.board3d = {
+            ...next.board3d,
+            lyricLines: buildLyricLinesFromTracks(textClips, [], next.song?.timingType).map((l) => ({
+              ...l,
+              hidden: false,
+            })),
+          };
+        }
+      }
+      persistActiveProjectId(next.id);
+      set({
+        project: next,
+        isModePickerOpen: false,
+        isTrimStepOpen: false,
+        isEditorOpen: true,
+        showImportModal: false,
+      });
       await saveProjectToDb(next).catch(() => {});
       await get().refreshRecentProjects();
     },
 
     returnToModePicker: async () => {
       playbackClock.pause();
-      await saveProjectToDb(get().project).catch(() => {});
-      set({ isEditorOpen: false, isModePickerOpen: true, showImportModal: false });
+      const next: Project = { ...get().project, wizardStep: 'video-type' };
+      set({
+        project: next,
+        isEditorOpen: false,
+        isTrimStepOpen: false,
+        isModePickerOpen: true,
+        showImportModal: false,
+      });
+      await saveProjectToDb(next).catch(() => {});
     },
 
     backToSongStep: () => {
-      set({ isModePickerOpen: false, isEditorOpen: true, showImportModal: true });
+      const next: Project = { ...get().project, wizardStep: 'import' };
+      set({
+        project: next,
+        isModePickerOpen: false,
+        isTrimStepOpen: false,
+        isEditorOpen: false,
+        showImportModal: true,
+      });
+      void saveProjectToDb(next).catch(() => {});
+    },
+
+    setWizardStep: (step) => {
+      const next: Project = { ...get().project, wizardStep: step };
+      persistActiveProjectId(next.id);
+      set({
+        project: next,
+        showImportModal: step === 'import',
+        isTrimStepOpen: step === 'trim',
+        isModePickerOpen: step === 'video-type',
+        isEditorOpen: step === 'editor',
+      });
+      void saveProjectToDb(next).catch(() => {});
+    },
+
+    setAudioTrim: (trim, recordHistory = true) => {
+      commitProject(
+        (prev) => {
+          const song = prev.song;
+          if (!song) return { ...prev, audioTrim: trim };
+          const maxDur = Math.max(5, song.duration || prev.duration);
+          const safeStart = Math.max(0, Math.min(maxDur - 1, Number(trim.start.toFixed(2))));
+          const safeEnd = Math.max(safeStart + 1, Math.min(maxDur, Number(trim.end.toFixed(2))));
+          const nextTrim: AudioTrim = { start: safeStart, end: safeEnd };
+          const trimmedDuration = Math.max(1, Number((safeEnd - safeStart).toFixed(2)));
+          const rawWords = song.rawWords && song.rawWords.length > 0 ? song.rawWords : [];
+          const shiftedWords = rawWords.length > 0 ? shiftTimedWordsByTrim(rawWords, nextTrim) : [];
+
+          const rebuildTextTracks = (): Track[] => {
+            if (!shiftedWords.length) return prev.tracks.filter((t) => t.type === 'text');
+            const textLanes: Clip[][] = [[]];
+            const sortedWords = [...shiftedWords].sort((a, b) => a.start - b.start);
+            for (const w of sortedWords) {
+              const cleanText = sanitizeLyricText(w.text);
+              if (!cleanText) continue;
+              const clip: Clip = {
+                id: uid('word'),
+                type: 'text',
+                name: cleanText,
+                text: cleanText,
+                lineId: w.lineId,
+                start: Math.max(0, w.start),
+                duration: Math.max(0.08, w.end - w.start),
+                visible: true,
+                locked: true,
+                layerMode: 'behind',
+                transform: { ...DEFAULT_TRANSFORM, x: 50, y: 52 },
+                keyframes: [],
+                transitionIn: { ...DEFAULT_TRANSITION },
+                motionPreset: 'none',
+                style: { ...DEFAULT_TEXT_STYLE },
+              };
+              let placed = false;
+              for (const lane of textLanes) {
+                const last = lane[lane.length - 1];
+                if (!last || last.start + last.duration <= clip.start + 0.002) {
+                  lane.push(clip);
+                  placed = true;
+                  break;
+                }
+              }
+              if (!placed) textLanes.push([clip]);
+            }
+            return textLanes.map((clips, idx) => ({
+              id: idx === 0 ? 'track-text-1' : `track-text-${idx + 1}`,
+              type: 'text' as const,
+              name: idx === 0 ? 'Text' : `Text ${idx + 1}`,
+              visible: true,
+              locked: false,
+              clips,
+            }));
+          };
+
+          const cameraTrack = prev.tracks.find((t) => t.type === 'camera')!;
+          const personTrack = prev.tracks.find((t) => t.type === 'person')!;
+          const mediaTrack = prev.tracks.find((t) => t.type === 'media')!;
+          const prevAudioTrack = prev.tracks.find((t) => t.type === 'audio')!;
+          const audioTrack: Track = {
+            ...prevAudioTrack,
+            clips: prevAudioTrack.clips.map((c) => ({ ...c, start: 0, duration: trimmedDuration })),
+          };
+          const textTracks = rebuildTextTracks();
+          const b3d = prev.board3d ?? createDefaultBoard3DSettings();
+          const nextBoard3DLines =
+            shiftedWords.length > 0
+              ? buildLyricLinesFromTimedWords(shiftedWords, song.timingType)
+              : b3d.lyricLines;
+
+          return {
+            ...prev,
+            duration: trimmedDuration,
+            audioTrim: nextTrim,
+            song: {
+              ...song,
+              trimStart: safeStart,
+              trimEnd: safeEnd,
+            },
+            tracks: [cameraTrack, personTrack, ...textTracks, mediaTrack, audioTrack],
+            board3d: {
+              ...b3d,
+              lyricLines: nextBoard3DLines,
+            },
+          };
+        },
+        recordHistory,
+        'Trim song'
+      );
     },
 
     beginGesture: () => {
@@ -724,19 +947,42 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
         const mediaTrack = prev.tracks.find((t) => t.type === 'media')!;
         const audioTrack: Track = { id: 'track-audio', type: 'audio', name: 'Audio', visible: true, locked: false, clips: audioClips };
 
+        const hasAudio = Boolean(song.audioSrc && song.duration > 5);
+        const nextStep: WizardStep = hasAudio ? 'trim' : 'video-type';
+        const defaultTrim: AudioTrim | undefined = hasAudio
+          ? { start: song.trimStart ?? 0, end: song.trimEnd ?? duration }
+          : undefined;
+        const b3d = prev.board3d ?? createDefaultBoard3DSettings();
+        const seededLines = buildLyricLinesFromTimedWords(sortedWords, song.timingType);
+
         return {
           ...prev,
           name: song.title || prev.name,
           duration,
+          wizardStep: nextStep,
+          audioTrim: defaultTrim,
           song: {
             ...song,
+            rawWords: sortedWords,
             audioAssetKey: song.audioAssetKey || (song.audioSrc || song.audioFileName ? `audio-${prev.id}` : undefined),
           },
           tracks: [cameraTrack, personTrack, ...textTracks, mediaTrack, audioTrack],
+          board3d: {
+            ...b3d,
+            lyricLines: seededLines,
+          },
         };
       });
-      set({ showImportModal: false, isEditorOpen: false, isModePickerOpen: true });
-      void preloadProjectImages(get().project);
+      const latest = get().project;
+      const nextStep: WizardStep = latest.wizardStep ?? 'video-type';
+      persistActiveProjectId(latest.id);
+      set({
+        showImportModal: false,
+        isEditorOpen: false,
+        isTrimStepOpen: nextStep === 'trim',
+        isModePickerOpen: nextStep === 'video-type',
+      });
+      void preloadProjectImages(latest);
     },
 
     updateLyricWords: (words, timingType, lyricsSource) => {
@@ -1285,7 +1531,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       commitProject(
         (prev) => {
           const b = prev.board3d ?? createDefaultBoard3DSettings();
-          const existingIdx = b.stops.findIndex((s) => s.id === id || Math.abs(s.time - time) < 0.08);
+          const existingIdx = b.stops.findIndex((s) => s.id === id || Math.abs(s.time - time) < 0.15);
           let nextStops: Board3DCameraStop[];
           if (existingIdx >= 0) {
             const prevStop = b.stops[existingIdx];

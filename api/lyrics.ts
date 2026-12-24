@@ -1,133 +1,269 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-
-interface TimedWord { text: string; start: number; end: number; lineId: string; }
+import {
+  ALLOWED_LYRICS_HOSTS,
+  HEDGE_DELAY_MS,
+  LYRICS_PROVIDERS,
+  MAX_RESPONSE_BYTES,
+  PROVIDER_TIMEOUT_MS,
+  wordTimedMatchesReference,
+  type LyricsProviderConfig,
+  type LyricsQuery,
+  type NormalizedLyricLine,
+  type NormalizedLyricsResult,
+} from './lyricsProviders.ts';
 
 function sendJson(res: VercelResponse, status: number, body: Record<string, unknown>) {
   return res.status(status).json(body);
 }
 
-function decodeEntities(value: string): string {
-  return String(value || '')
-    .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#39;/g, "'");
+function clampQueryStr(val: unknown, maxLen = 140): string {
+  return String(val ?? '')
+    .replace(/[\u0000-\u001F\u007F]/g, '')
+    .trim()
+    .slice(0, maxLen);
 }
 
-function toSeconds(value: unknown): number | null {
-  if (value == null) return null;
-  const s = String(value).trim();
-  if (/^\d+(?:\.\d+)?s$/.test(s)) return Number(s.slice(0, -1));
-  if (/^\d+(?:\.\d+)?ms$/.test(s)) return Number(s.slice(0, -2)) / 1000;
-  const parts = s.split(':').map(Number);
-  if (parts.length === 3 && parts.every(Number.isFinite)) return parts[0] * 3600 + parts[1] * 60 + parts[2];
-  if (parts.length === 2 && parts.every(Number.isFinite)) return parts[0] * 60 + parts[1];
-  const n = Number(s);
-  return Number.isFinite(n) ? (n > 1000 ? n / 1000 : n) : null;
-}
-
-function parseTtml(ttml: string): TimedWord[] {
-  const words: TimedWord[] = [];
-  const lineMatches = [...String(ttml || '').matchAll(/<p\b([^>]*)>([\s\S]*?)<\/p>/gi)];
-  lineMatches.forEach((line, index) => {
-    const attrs = line[1] || '';
-    const id = attrs.match(/(?:xml:id|id)=["']([^"']+)/i)?.[1] || `apple-${index}`;
-    const spans = [...line[2].matchAll(/<span\b([^>]*)>([\s\S]*?)<\/span>/gi)];
-    const start = toSeconds(attrs.match(/(?:begin|start)=["']([^"']+)/i)?.[1]);
-    const end = toSeconds(attrs.match(/end=["']([^"']+)/i)?.[1]);
-    if (!spans.length) {
-      const text = decodeEntities(line[2].replace(/<[^>]+>/g, ' ')).trim();
-      const tokens = text.split(/\s+/).filter(Boolean);
-      if (tokens.length && start != null && end != null && end > start) {
-        tokens.forEach((word, i) =>
-          words.push({
-            text: word,
-            start: start + ((end - start) * i) / tokens.length,
-            end: start + ((end - start) * (i + 1)) / tokens.length,
-            lineId: id,
-          })
-        );
-      }
-      return;
-    }
-    spans.forEach((span) => {
-      const text = decodeEntities(span[2].replace(/<[^>]+>/g, ' ')).trim();
-      const beginAttr = span[1].match(/begin=["']([^"']+)/i)?.[1];
-      const endAttr = span[1].match(/end=["']([^"']+)/i)?.[1];
-      const st = toSeconds(beginAttr) ?? start;
-      const en = toSeconds(endAttr) ?? (st == null ? null : st + 0.3);
-      if (text && st != null && en != null && en > st) words.push({ text, start: st, end: en, lineId: id });
-    });
-  });
-  return words;
-}
-
-function parseZarz(data: any): TimedWord[] {
-  const ttml = data?.ttmlContent || data?.ttml || data?.data?.ttmlContent;
-  if (ttml) {
-    const parsed = parseTtml(String(ttml));
-    if (parsed.length) return parsed;
+function assertAllowedHttpsUrl(rawUrl: string): string | null {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return null;
+    if (!ALLOWED_LYRICS_HOSTS.has(parsed.hostname)) return null;
+    return parsed.toString();
+  } catch {
+    return null;
   }
-  const content = data?.content || data?.data?.content || data?.lyrics?.content || [];
-  if (!Array.isArray(content)) return [];
-  const words: TimedWord[] = [];
-  content.forEach((line: any, lineIndex: number) => {
-    const lineId = String(line.id ?? line.lineId ?? `zarz-${lineIndex}`);
-    const parts = Array.isArray(line.text) ? line.text : Array.isArray(line.words) ? line.words : [line];
-    for (const part of parts) {
-      const text = String(part.text ?? part.word ?? '').trim();
-      const startRaw = Number(part.timestamp ?? part.start ?? part.startTime ?? line.timestamp ?? line.start ?? 0);
-      const endRaw = Number(part.endtime ?? part.end ?? part.endTime ?? startRaw + 300);
-      const start = startRaw / 1000;
-      const end = endRaw / 1000;
-      if (text && Number.isFinite(start) && Number.isFinite(end) && end > start) {
-        const tokens = text.split(/\s+/).filter(Boolean);
-        tokens.forEach((token, idx) =>
-          words.push({
-            text: token,
-            start: start + ((end - start) * idx) / tokens.length,
-            end: start + ((end - start) * (idx + 1)) / tokens.length,
-            lineId,
-          })
-        );
+}
+
+async function fetchJsonSafe(url: string, timeoutMs: number): Promise<{ status: number; data: unknown | null; error?: string }> {
+  const safeUrl = assertAllowedHttpsUrl(url);
+  if (!safeUrl) return { status: 400, data: null, error: 'blocked host' };
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const resp = await fetch(safeUrl, {
+      signal: controller.signal,
+      headers: {
+        Accept: 'application/json, text/plain',
+        'User-Agent': 'ValoLyrix/1.0',
+      },
+    });
+    if (resp.status === 401 || resp.status === 404) {
+      return { status: resp.status, data: null, error: 'no lyrics found' };
+    }
+    if (!resp.ok) {
+      return { status: resp.status, data: null, error: `HTTP ${resp.status}` };
+    }
+    const len = Number(resp.headers.get('content-length') || 0);
+    if (len > MAX_RESPONSE_BYTES) {
+      return { status: 413, data: null, error: 'response too large' };
+    }
+    const text = await resp.text();
+    if (text.length > MAX_RESPONSE_BYTES) {
+      return { status: 413, data: null, error: 'response too large' };
+    }
+    try {
+      return { status: 200, data: JSON.parse(text) };
+    } catch {
+      // Some providers return raw LRC text directly
+      return { status: 200, data: { syncedLyrics: text } };
+    }
+  } catch (err: any) {
+    if (err?.name === 'AbortError') {
+      return { status: 504, data: null, error: 'timeout' };
+    }
+    return { status: 502, data: null, error: 'network error' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+interface ProviderAttempt {
+  providerId: string;
+  providerName: string;
+  lines: NormalizedLyricLine[];
+  wordTimed: boolean;
+}
+
+const serverCache = new Map<string, { at: number; body: Record<string, unknown> }>();
+const CACHE_TTL_MS = 10 * 60 * 1000;
+
+async function queryProvider(
+  provider: LyricsProviderConfig,
+  query: LyricsQuery,
+): Promise<{ result: ProviderAttempt | null; status: number; error?: string }> {
+  const urls = provider.buildUrls(query);
+  const fallbackDur = query.duration || 180;
+  let lastStatus = 404;
+  let lastErr = 'no lyrics found';
+
+  for (const url of urls) {
+    const res = await fetchJsonSafe(url, PROVIDER_TIMEOUT_MS);
+    lastStatus = res.status;
+    if (res.error) lastErr = res.error;
+    if (res.status === 200 && res.data) {
+      const parsed = provider.parse(res.data, fallbackDur);
+      if (parsed && parsed.lines.length > 0) {
+        return {
+          result: {
+            providerId: provider.id,
+            providerName: provider.name,
+            lines: parsed.lines,
+            wordTimed: parsed.wordTimed,
+          },
+          status: 200,
+        };
       }
     }
-  });
-  return words;
+  }
+  return { result: null, status: lastStatus, error: lastErr };
+}
+
+function buildResponseBody(
+  best: ProviderAttempt,
+  matchScore: number,
+  tried: string[],
+): NormalizedLyricsResult & { tried: string[] } {
+  const words = best.lines.flatMap((l) => l.words);
+  return {
+    lines: best.lines,
+    words,
+    source: best.providerName,
+    wordTimed: best.wordTimed,
+    matchScore,
+    tried,
+  };
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Cache-Control', 'no-store');
-  const id = String(req.query.id || '').trim();
-  if (!/^\d+$/.test(id)) {
+
+  const title = clampQueryStr(req.query.title || req.query.track_name);
+  const artist = clampQueryStr(req.query.artist || req.query.artist_name);
+  const album = clampQueryStr(req.query.album || req.query.album_name);
+  const skipSources = new Set(
+    clampQueryStr(req.query.skip, 300)
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean),
+  );
+  const durationRaw = Number(req.query.duration);
+  const duration = Number.isFinite(durationRaw) && durationRaw > 0 && durationRaw < 7200 ? durationRaw : 0;
+
+  if (!title) {
     return sendJson(res, 400, {
-      error: 'A numeric Apple Music song ID is required. Enter the track ID or upload an LRC file.',
-      code: 'APPLE_MUSIC_ID_REQUIRED',
+      error: 'A song title is required.',
+      code: 'TITLE_REQUIRED',
+      reason: 'no lyrics found',
     });
   }
-  const upstreamUrl = `https://api.zarz.moe/apple-music/lyrics?id=${encodeURIComponent(id)}&variant=auto&format=json`;
-  try {
-    const upstream = await fetch(upstreamUrl, { headers: { Accept: 'application/json' } });
-    const contentType = upstream.headers.get('content-type') || '(missing)';
-    if (!upstream.ok) {
-      const messages: Record<number, string> = {
-        404: 'Zarz has no lyrics for this Apple Music track (HTTP 404). Upload an LRC file.',
-        429: 'Zarz rate limit reached (HTTP 429). Wait and retry, or upload an LRC file.',
-        503: 'Zarz is temporarily unavailable (HTTP 503). Upload an LRC file.',
-      };
-      return sendJson(res, upstream.status, {
-        error: messages[upstream.status] || `Zarz returned HTTP ${upstream.status}. Upload an LRC file.`,
-        code: 'ZARZ_HTTP_ERROR',
-      });
-    }
-    if (!contentType.toLowerCase().includes('json')) {
-      return sendJson(res, 502, { error: `Zarz returned ${contentType} instead of JSON. Upload an LRC file.` });
-    }
-    const data = await upstream.json();
-    const words = parseZarz(data);
-    if (!words.length) {
-      return sendJson(res, 404, { error: 'Zarz returned no usable timed lyrics for this track. Upload an LRC file.' });
-    }
-    return sendJson(res, 200, { source: 'zarz-apple-music', timing: 'word', words });
-  } catch (error: any) {
-    return sendJson(res, 502, { error: `Could not reach Zarz: ${error?.message || 'network error'}. Upload an LRC file.` });
+
+  const cacheKey = `${title.toLowerCase()}|${artist.toLowerCase()}|${Math.round(duration)}|${[...skipSources].sort().join(',')}`;
+  const cached = serverCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < CACHE_TTL_MS) {
+    return sendJson(res, 200, { ...cached.body, cached: true });
   }
+
+  const query: LyricsQuery = { title, artist, album: album || undefined, duration: duration || undefined };
+  const providers = LYRICS_PROVIDERS.filter((p) => !skipSources.has(p.id) && !skipSources.has(p.name.toLowerCase()));
+  if (!providers.length) {
+    return sendJson(res, 404, { error: 'No more lyrics sources to try.', reason: 'no lyrics found' });
+  }
+
+  const tried: string[] = [];
+  let lineBest: ProviderAttempt | null = null;
+  let wordBest: ProviderAttempt | null = null;
+  let sawNetworkError = false;
+  let sawApiError = false;
+
+  // Hedged waterfall: start next provider after 1.2s if current hasn't resolved word-timed yet.
+  await new Promise<void>((resolve) => {
+    let idx = 0;
+    let inFlight = 0;
+    let settled = false;
+    let hedgeTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      if (hedgeTimer) clearTimeout(hedgeTimer);
+      resolve();
+    };
+
+    const launchNext = () => {
+      if (settled) return;
+      if (idx >= providers.length) {
+        if (inFlight === 0) finish();
+        return;
+      }
+      const p = providers[idx++];
+      tried.push(p.name);
+      inFlight++;
+
+      hedgeTimer = setTimeout(() => {
+        if (!settled && !wordBest) launchNext();
+      }, HEDGE_DELAY_MS);
+
+      queryProvider(p, query)
+        .then(({ result, status }) => {
+          inFlight--;
+          if (settled) return;
+          if (status === 502 || status === 504) sawNetworkError = true;
+          else if (status >= 500 || status === 429) sawApiError = true;
+
+          if (result) {
+            if (result.wordTimed) {
+              if (!lineBest || wordTimedMatchesReference(result.lines, lineBest.lines).ok) {
+                wordBest = result;
+                finish();
+                return;
+              }
+            } else if (!lineBest) {
+              lineBest = result;
+            }
+          }
+
+          if (idx < providers.length) {
+            launchNext();
+          } else if (inFlight === 0) {
+            finish();
+          }
+        })
+        .catch(() => {
+          inFlight--;
+          sawNetworkError = true;
+          if (inFlight === 0 && idx >= providers.length) finish();
+        });
+    };
+
+    launchNext();
+  });
+
+  const bestWord = wordBest as ProviderAttempt | null;
+  const bestLine = lineBest as ProviderAttempt | null;
+
+  if (bestWord) {
+    const score = bestLine ? wordTimedMatchesReference(bestWord.lines, bestLine.lines).score : 0.95;
+    const body = buildResponseBody(bestWord, score, tried) as unknown as Record<string, unknown>;
+    serverCache.set(cacheKey, { at: Date.now(), body });
+    return sendJson(res, 200, body);
+  }
+
+  if (bestLine) {
+    const body = buildResponseBody(bestLine, 0.72, tried) as unknown as Record<string, unknown>;
+    serverCache.set(cacheKey, { at: Date.now(), body });
+    return sendJson(res, 200, body);
+  }
+
+  const reason = sawApiError ? 'API error' : sawNetworkError ? 'network error' : 'no lyrics found';
+  return sendJson(res, 404, {
+    error:
+      reason === 'network error'
+        ? 'Could not reach lyrics providers.'
+        : reason === 'API error'
+          ? 'Lyrics providers returned an error.'
+          : 'No lyrics found for this song.',
+    reason,
+    tried,
+  });
 }

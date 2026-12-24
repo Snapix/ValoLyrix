@@ -251,8 +251,8 @@ input[type="range"] {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  padding: 6px 8px 6px;
+  justify-content: flex-start;
+  padding: 6px 8px 4px;
   gap: 6px;
   overflow: hidden;
 }
@@ -357,18 +357,64 @@ input[type="range"] {
   border-radius: 12px;
 }
 
-/* Floating bottom-center camera action bar */
-.b3d-float-bc {
-  position: absolute;
-  bottom: 10px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 20;
+/* Reserved action dock directly below preview stage (zero overlap) */
+.b3d-action-dock {
+  flex: 0 0 auto;
+  width: 100%;
+  max-width: 820px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px 2px;
+}
+
+.b3d-hint-row {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+}
+
+.b3d-action-dock-row {
   display: flex;
   align-items: center;
+  justify-content: center;
+  flex-wrap: nowrap;
   gap: 8px;
-  max-width: calc(100% - 16px);
-  padding: 4px;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px 0;
+}
+
+.b3d-action-dock-row::-webkit-scrollbar {
+  display: none;
+}
+
+.b3d-autosave-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--m3-on-surface-variant);
+  cursor: pointer;
+  user-select: none;
+}
+
+.b3d-autosave-toggle input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--m3-primary);
+  cursor: pointer;
+}
+
+.b3d-help-btn {
+  width: 48px;
+  padding: 0;
+  justify-content: center;
 }
 
 .b3d-rec-btn {
@@ -810,9 +856,12 @@ input[type="range"] {
 
 .b3d-ruler {
   position: relative;
-  height: 22px;
-  flex: 0 0 22px;
+  height: 28px;
+  flex: 0 0 28px;
   border-bottom: 1px solid var(--m3-outline-variant);
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
 }
 
 .b3d-ruler-tick {
@@ -922,18 +971,34 @@ input[type="range"] {
   transform: translateX(-50%);
   background-color: var(--m3-primary);
   pointer-events: none;
-  z-index: 10;
+  z-index: 12;
 }
 
-.b3d-playhead-cap {
+.b3d-playhead-handle {
   position: absolute;
   top: 0;
   left: 50%;
   transform: translateX(-50%);
-  width: 10px;
-  height: 10px;
-  border-radius: 0 0 4px 4px;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  cursor: ew-resize;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.b3d-playhead-cap {
+  width: 14px;
+  height: 16px;
+  border-radius: 0 0 6px 6px;
   background-color: var(--m3-primary);
+  border: 2px solid var(--m3-on-primary);
+  border-top: 0;
 }
 
 /* Auto Camera sheet */
@@ -1021,16 +1086,7 @@ input[type="range"] {
   border-top: 1px solid var(--m3-outline-variant);
 }
 
-/* --- Board 3D v3: 2D screen lyrics overlay, thumbnail chips, plain-word controls --- */
-.b3d-lyric-overlay-canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  z-index: 6;
-}
-
+/* --- Board 3D v4: pure WebGL 3D lyrics, single timeline, >=56px Save spot CTA --- */
 .b3d-float-tr {
   position: absolute;
   top: 10px;
@@ -1059,31 +1115,14 @@ input[type="range"] {
   cursor: pointer;
 }
 
-.b3d-float-bc-wrap {
-  position: absolute;
-  left: 8px;
-  right: 8px;
-  bottom: 10px;
-  z-index: 20;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  pointer-events: none;
-}
-
-.b3d-float-bc-wrap > * {
-  pointer-events: auto;
-}
-
 .b3d-hint-line {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   max-width: 96%;
-  padding: 5px 10px;
+  padding: 4px 10px;
   border-radius: 999px;
-  background-color: rgba(29, 27, 32, 0.94);
+  background-color: var(--m3-surface-container-high);
   border: 1px solid var(--m3-outline-variant);
   color: var(--m3-on-surface);
   font-size: 11px;
@@ -1100,8 +1139,9 @@ input[type="range"] {
 }
 
 .b3d-primary-save-btn {
-  min-height: 48px;
-  padding: 0 16px;
+  flex: 0 0 auto;
+  min-height: 56px;
+  padding: 0 18px;
   border-radius: 999px;
   border: 0;
   background-color: var(--m3-primary);
@@ -1110,13 +1150,45 @@ input[type="range"] {
   font-weight: 700;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   white-space: nowrap;
   cursor: pointer;
+  transition: border-radius 180ms var(--m3-spring-fast), background-color 140ms ease;
 }
 
 .b3d-primary-save-btn:active {
-  border-radius: 14px;
+  border-radius: 16px;
+}
+
+.b3d-shortcuts-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.b3d-shortcut-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--m3-outline-variant);
+}
+
+.b3d-shortcut-row:last-child {
+  border-bottom: 0;
+}
+
+.b3d-kbd {
+  flex: 0 0 auto;
+  padding: 3px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--m3-outline);
+  background-color: var(--m3-surface-container);
+  color: var(--m3-on-surface);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-weight: 700;
 }
 
 .b3d-tour-card {
@@ -1169,67 +1241,7 @@ input[type="range"] {
   color: var(--m3-on-primary);
 }
 
-/* Camera spot thumbnail chips row above timeline */
-.b3d-spots-strip {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  border-bottom: 1px solid var(--m3-outline-variant);
-  background-color: var(--m3-surface-container-low);
-}
 
-.b3d-spots-strip::-webkit-scrollbar {
-  display: none;
-}
-
-.b3d-spot-chip {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 8px 3px 3px;
-  border-radius: 999px;
-  border: 1px solid var(--m3-outline-variant);
-  background-color: var(--m3-surface-container);
-  color: var(--m3-on-surface);
-  cursor: pointer;
-  min-height: 36px;
-}
-
-.b3d-spot-chip.is-active {
-  border-color: var(--m3-primary);
-  background-color: var(--m3-primary-container);
-  color: var(--m3-on-primary-container);
-  border-radius: 12px;
-}
-
-.b3d-spot-thumb {
-  width: 30px;
-  height: 30px;
-  border-radius: 999px;
-  object-fit: cover;
-  flex-shrink: 0;
-}
-
-.b3d-spot-thumb-empty {
-  display: grid;
-  place-items: center;
-  background-color: var(--m3-surface-container-highest);
-  color: var(--m3-on-surface-variant);
-}
-
-.b3d-spot-num {
-  font-size: 11px;
-  font-weight: 800;
-}
-
-.b3d-spot-time {
-  font-size: 11px;
-  opacity: 0.78;
-}
 
 .b3d-loop-pill {
   flex: 0 0 auto;

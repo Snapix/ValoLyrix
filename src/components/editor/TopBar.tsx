@@ -18,8 +18,11 @@ import type { AspectRatio, ThemeMode } from '../../types/project';
 
 const ASPECTS: { id: AspectRatio; label: string }[] = [
   { id: '9:16', label: '9:16' },
+  { id: '4:5', label: '4:5' },
   { id: '1:1', label: '1:1' },
+  { id: '4:3', label: '4:3' },
   { id: '16:9', label: '16:9' },
+  { id: '21:9', label: '21:9' },
 ];
 
 const THEMES: { id: ThemeMode; label: string; icon: React.ReactNode }[] = [

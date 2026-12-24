@@ -8,6 +8,7 @@ import {
   EyeOff,
   Grid,
   Move,
+  RotateCcw,
   RotateCw,
   Scaling,
   SlidersHorizontal,
@@ -56,6 +57,7 @@ interface BoardSelectionToolbarProps {
   onDuplicatePhoto: (id: string) => void;
   onDeletePhoto: (id: string) => void;
   onUpdateLyricLine: (id: string, patch: Partial<Board2DLyricLine>, label?: string) => void;
+  onResetLyricInFrontOfCamera?: (id: string) => void;
   onDeleteLyricLine: (id: string) => void;
   onUpdateLyricStyle: (
     patch: Partial<Board2DLyricStyle>,
@@ -80,6 +82,7 @@ export function BoardSelectionToolbar({
   onDuplicatePhoto,
   onDeletePhoto,
   onUpdateLyricLine,
+  onResetLyricInFrontOfCamera,
   onDeleteLyricLine,
   onUpdateLyricStyle,
   onClose,
@@ -251,10 +254,62 @@ export function BoardSelectionToolbar({
         </>
       )}
 
-      {/* 2D Screen-layer Lyric line controls */}
+      {/* 3D Lyric controls */}
       {selectedLyric && (
         <>
           <div className="b3d-sel-row b3d-sel-row-wrap">
+            <div className="b3d-sel-group" aria-label="Move handles">
+              <button
+                type="button"
+                onClick={() => onSetGizmoMode('translate')}
+                aria-label="Move lyric"
+                title="Move handles: Move"
+                className={`b3d-sel-btn ${gizmoMode === 'translate' ? 'is-active' : ''}`}
+              >
+                <Move className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onSetGizmoMode('rotate')}
+                aria-label="Turn lyric"
+                title="Move handles: Turn"
+                className={`b3d-sel-btn ${gizmoMode === 'rotate' ? 'is-active' : ''}`}
+              >
+                <RotateCw className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onSetGizmoMode('scale')}
+                aria-label="Resize lyric"
+                title="Move handles: Size"
+                className={`b3d-sel-btn ${gizmoMode === 'scale' ? 'is-active' : ''}`}
+              >
+                <Scaling className="h-4 w-4" />
+              </button>
+            </div>
+
+            {onResetLyricInFrontOfCamera && (
+              <button
+                type="button"
+                onClick={() => onResetLyricInFrontOfCamera(selectedLyric.lineId)}
+                className="b3d-sel-pill"
+                title="Place this lyric in front of the current camera view"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>In front of camera</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setShowAdvanced((v) => !v)}
+              aria-pressed={showAdvanced}
+              className={`b3d-sel-pill ${showAdvanced ? 'is-active' : ''}`}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <span>Advanced</span>
+            </button>
+
             <div className="b3d-sel-group">
               <button
                 type="button"
@@ -287,10 +342,6 @@ export function BoardSelectionToolbar({
               <span>{selectedLyric.hidden ? 'Show' : 'Hide'}</span>
             </button>
 
-            {selectedLyric.estimatedTiming && (
-              <span className="text-[11px] font-medium text-[var(--m3-outline)]">Estimated timing</span>
-            )}
-
             <button
               type="button"
               onClick={() => onDeleteLyricLine(selectedLyric.lineId)}
@@ -305,7 +356,7 @@ export function BoardSelectionToolbar({
             </button>
           </div>
 
-          <div className="b3d-sel-row">
+          <div className="b3d-sel-row b3d-sel-row-wrap">
             <input
               type="text"
               value={selectedLyric.text}
@@ -313,7 +364,64 @@ export function BoardSelectionToolbar({
               aria-label="Lyric text"
               className="b3d-type-input"
             />
+            <label className="b3d-inline-slider">
+              <span>Closer / Farther</span>
+              <input
+                type="range"
+                min={-28}
+                max={8}
+                step={0.2}
+                value={selectedLyric.z ?? 0}
+                onChange={(e) =>
+                  onUpdateLyricLine(selectedLyric.lineId, { placed3d: true, z: Number(e.target.value) }, 'Move lyric closer / farther')
+                }
+              />
+            </label>
+            <label className="b3d-inline-slider">
+              <span>Tilt sideways</span>
+              <input
+                type="range"
+                min={-35}
+                max={35}
+                step={1}
+                value={selectedLyric.rotZ ?? 0}
+                onChange={(e) =>
+                  onUpdateLyricLine(selectedLyric.lineId, { placed3d: true, rotZ: Number(e.target.value) }, 'Tilt lyric sideways')
+                }
+              />
+              <span className="w-8 text-right tabular-nums">{Math.round(selectedLyric.rotZ ?? 0)}°</span>
+            </label>
           </div>
+
+          {showAdvanced && (
+            <div className="b3d-numeric-grid">
+              {(
+                [
+                  { label: 'Left/Right', key: 'x', step: 0.2, fallback: 0 },
+                  { label: 'Up/Down', key: 'y', step: 0.2, fallback: 0 },
+                  { label: 'Closer/Farther', key: 'z', step: 0.2, fallback: 0 },
+                  { label: 'Size', key: 'scale', step: 0.05, fallback: 1 },
+                  { label: 'Tilt up/down', key: 'rotX', step: 1, fallback: 0 },
+                  { label: 'Turn', key: 'rotY', step: 1, fallback: 0 },
+                  { label: 'Tilt sideways', key: 'rotZ', step: 1, fallback: 0 },
+                ] as const
+              ).map((field) => (
+                <label key={field.key} className="b3d-num-field">
+                  <span>{field.label}</span>
+                  <input
+                    type="number"
+                    step={field.step}
+                    value={Number((((selectedLyric as any)[field.key] ?? field.fallback) as number).toFixed(2))}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      if (!Number.isFinite(val)) return;
+                      onUpdateLyricLine(selectedLyric.lineId, { placed3d: true, [field.key]: val }, 'Adjust 3D lyric');
+                    }}
+                  />
+                </label>
+              ))}
+            </div>
+          )}
 
           <div className="b3d-sel-row b3d-sel-row-wrap">
             <div className="b3d-sel-group" aria-label="Position">

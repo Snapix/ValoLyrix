@@ -17,7 +17,7 @@ import {
   buildLyricLinesFromTracks,
   getActiveBoard2DLyricLine,
   splitLineIntoEstimatedWords,
-} from '../boardLyrics2d';
+} from '../boardLyricsMath';
 import type { Board2DLyricLine, Board3DCameraStop, Board3DPhoto, Clip } from '../../types/project';
 import { DEFAULT_TRANSFORM, DEFAULT_TRANSITION } from '../../types/project';
 

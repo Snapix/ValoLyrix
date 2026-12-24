@@ -1,4 +1,9 @@
-export type AspectRatio = '9:16' | '1:1' | '16:9';
+export type AspectRatio = '9:16' | '4:5' | '1:1' | '4:3' | '16:9' | '21:9';
+export type WizardStep = 'import' | 'trim' | 'video-type' | 'editor';
+export interface AudioTrim {
+  start: number;
+  end: number;
+}
 export type TrackType = 'camera' | 'person' | 'text' | 'media' | 'audio';
 export type EasingName =
   | 'linear'
@@ -224,6 +229,7 @@ export interface VzoomSettings {
 export interface SongMeta {
   title: string;
   artist: string;
+  album?: string;
   duration: number;
   audioSrc?: string;       // ephemeral blob URL
   audioAssetKey?: string;  // persistent IndexedDB asset key
@@ -234,6 +240,8 @@ export interface SongMeta {
   lyricsSource?: string;
   trimStart?: number;
   trimEnd?: number;
+  /** Original untrimmed lyric words preserved so re-trimming never loses lines. */
+  rawWords?: TimedWord[];
 }
 
 export interface BoardScene {
@@ -434,6 +442,15 @@ export interface Board2DLyricLine {
   estimatedTiming?: boolean;
   custom?: boolean;
   styleOverride?: Partial<Board2DLyricStyle>;
+  // True 3D WebGL text placement fields (rendered via troika-three-text)
+  placed3d?: boolean;
+  x?: number;
+  y?: number;
+  z?: number;
+  rotX?: number;
+  rotY?: number;
+  rotZ?: number;
+  scale?: number;
 }
 
 export interface Board3DAutoCameraConfig {
@@ -516,6 +533,8 @@ export function createDefaultBoardSettings(): BoardSettings {
 export interface Project {
   mode: ProjectMode;
   boardView?: BoardView;
+  wizardStep?: WizardStep;
+  audioTrim?: AudioTrim;
   classicSettings: ClassicSettings;
   board: BoardSettings;
   board3d?: Board3DSettings;
@@ -556,14 +575,18 @@ export interface SavedStylePreset {
 
 export interface ExportOptions {
   preset: 'story' | 'square' | 'landscape';
+  aspect?: AspectRatio;
   quality: 'fast' | 'high';
   fps: number;
 }
 
 export const ASPECT_DIMENSIONS: Record<AspectRatio, { width: number; height: number; label: string }> = {
-  '9:16': { width: 1080, height: 1920, label: 'Story / Reel (9:16)' },
+  '9:16': { width: 1080, height: 1920, label: 'Reel / Story (9:16)' },
+  '4:5': { width: 1080, height: 1350, label: 'Portrait post (4:5)' },
   '1:1': { width: 1080, height: 1080, label: 'Square (1:1)' },
+  '4:3': { width: 1440, height: 1080, label: 'Classic (4:3)' },
   '16:9': { width: 1920, height: 1080, label: 'Landscape (16:9)' },
+  '21:9': { width: 2520, height: 1080, label: 'Cinema (21:9)' },
 };
 
 export const DEFAULT_TEXT_STYLE: TextStyle = {
