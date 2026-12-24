@@ -13,6 +13,12 @@ import {
 } from 'lucide-react';
 import type { Board2DLyricLine, Board3DCameraStop, BoardSmoothness } from '../../types/project';
 import { easingToSmoothness } from '../../engine/boardCamera3d';
+import {
+  countShownWords,
+  filterVisibleWordWindow,
+  flattenBoardWords,
+  type FlattenedBoardWord,
+} from '../../engine/boardLyricsMath';
 import { playbackClock } from '../../engine/playbackClock';
 
 interface Board3DTimelineProps {
@@ -21,7 +27,7 @@ interface Board3DTimelineProps {
   lyrics: Board2DLyricLine[];
   waveform: number[];
   selectedStopId: string | null;
-  selectedLyricId: string | null;
+  selectedWordId: string | null;
   loopRange: { start: number; end: number; stopId: string } | null;
   onSelectStop: (stopId: string | null) => void;
   onUpdateStopView: (stopId: string) => void;
@@ -31,7 +37,10 @@ interface Board3DTimelineProps {
   onDeleteStop: (stopId: string) => void;
   onPreviewPart: (stopId: string) => void;
   onClearLoop: () => void;
-  onSelectLyric: (lineId: string) => void;
+  onSelectWord: (wordId: string) => void;
+  onShowLineWords: (lineId: string) => void;
+  onShowAllWords: () => void;
+  onHideAllWords: () => void;
   onTypeLyricsRange: (start: number, end: number, text: string) => void;
   onSeek: (time: number) => void;
 }
@@ -54,7 +63,7 @@ export function Board3DTimeline({
   lyrics,
   waveform,
   selectedStopId,
-  selectedLyricId,
+  selectedWordId,
   loopRange,
   onSelectStop,
   onUpdateStopView,
@@ -64,17 +73,21 @@ export function Board3DTimeline({
   onDeleteStop,
   onPreviewPart,
   onClearLoop,
-  onSelectLyric,
+  onSelectWord,
+  onShowLineWords,
+  onShowAllWords,
+  onHideAllWords,
   onTypeLyricsRange,
   onSeek,
 }: Board3DTimelineProps) {
   const [playing, setPlaying] = useState(playbackClock.isPlaying());
   const [timeDisplay, setTimeDisplay] = useState(playbackClock.getTime());
-  const [pxPerSec, setPxPerSec] = useState(72);
+  const [pxPerSec, setPxPerSec] = useState(112);
   const [showSpotMenu, setShowSpotMenu] = useState(false);
   const [previewStops, setPreviewStops] = useState<Record<string, number>>({});
   const [rangeSel, setRangeSel] = useState<{ start: number; end: number } | null>(null);
   const [typedText, setTypedText] = useState('');
+  const [scrollWindow, setScrollWindow] = useState({ left: 0, width: 600 });
 
   const timelineRootRef = useRef<HTMLElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -104,7 +117,73 @@ export function Board3DTimeline({
     [sortedStops, selectedStopId],
   );
 
-  // Adaptive ruler ticks so labels never collide when zoomed out
+  const flatWords = useMemo<FlattenedBoardWord[]>(() => flattenBoardWords(lyrics), [lyrics]);
+  const wordCounts = useMemo(() => countShownWords(lyrics), [lyrics]);
+
+  // Virtualize the Words lane & compute collision-free chip positions
+  const visibleWordChips = useMemo(() => {
+    const pps = Math.max(12, pxPerSec);
+    const halfView = scrollWindow.width / 2;
+    const startSec = Math.max(0, (scrollWindow.left - halfView) / pps - 2.5);
+    const endSec = (scrollWindow.left + scrollWindow.width - halfView) / pps + 2.5;
+    const windowItems = filterVisibleWordWindow(flatWords, startSec, endSec);
+
+    let row0End = -Infinity;
+    let row1End = -Infinity;
+    const chips: Array<{
+      item: FlattenedBoardWord;
+      label: string;
+      left: number;
+      width: number;
+      row: 'full' | 'top' | 'bottom';
+    }> = [];
+
+    for (let i = 0; i < windowItems.length; i++) {
+      const item = windowItems[i];
+      const label = item.text.replace(/\s+/g, ' ').trim() || item.text;
+      const idealLeft = item.start * pps;
+      const rawWidth = Math.max(32, (item.end - item.start) * pps - 2);
+      const next = windowItems[i + 1];
+      const nextLeft = next ? next.start * pps : Infinity;
+
+      // Full-height chip whenever adjacent words don't crowd it
+      if (idealLeft >= Math.max(row0End, row1End) + 2 && idealLeft + rawWidth + 2 <= nextLeft) {
+        row0End = idealLeft + rawWidth;
+        row1End = idealLeft + rawWidth;
+        chips.push({ item, label, left: idealLeft, width: rawWidth, row: 'full' });
+      } else if (idealLeft >= row0End + 2) {
+        row0End = idealLeft + rawWidth;
+        chips.push({ item, label, left: idealLeft, width: rawWidth, row: 'top' });
+      } else if (idealLeft >= row1End + 2) {
+        row1End = idealLeft + rawWidth;
+        chips.push({ item, label, left: idealLeft, width: rawWidth, row: 'bottom' });
+      } else if (row0End <= row1End) {
+        const left = row0End + 2;
+        const w = Math.max(30, Math.min(rawWidth, 44));
+        row0End = left + w;
+        chips.push({ item, label, left, width: w, row: 'top' });
+      } else {
+        const left = row1End + 2;
+        const w = Math.max(30, Math.min(rawWidth, 44));
+        row1End = left + w;
+        chips.push({ item, label, left, width: w, row: 'bottom' });
+      }
+    }
+    return chips;
+  }, [flatWords, pxPerSec, scrollWindow.left, scrollWindow.width]);
+
+  // Active line id for "Show this line" button (prefer selected word's line, else line at marker)
+  const activeLineId = useMemo(() => {
+    if (selectedWordId) {
+      const match = flatWords.find((w) => w.id === selectedWordId);
+      if (match) return match.lineId;
+    }
+    const atTime = lyrics.find((l) => timeDisplay >= l.start - 0.1 && timeDisplay <= l.end + 0.15);
+    if (atTime) return atTime.lineId;
+    const upcoming = lyrics.find((l) => l.start >= timeDisplay);
+    return upcoming?.lineId ?? lyrics[0]?.lineId ?? null;
+  }, [selectedWordId, flatWords, lyrics, timeDisplay]);
+
   const ticks = useMemo(() => {
     const out: number[] = [];
     const minPxPerLabel = 56;
@@ -115,16 +194,39 @@ export function Board3DTimeline({
     return out;
   }, [safeDuration, pxPerSec]);
 
-  const scrollToTime = useCallback((t: number) => {
+  const updateScrollWindow = useCallback(() => {
     const scroller = scrollRef.current;
     if (!scroller) return;
-    const target = t * pxPerSecRef.current;
-    if (Math.abs(scroller.scrollLeft - target) > 0.75) {
-      scroller.scrollLeft = target;
-    }
+    setScrollWindow((prev) => {
+      const nextLeft = scroller.scrollLeft;
+      const nextW = scroller.clientWidth || 600;
+      if (Math.abs(prev.left - nextLeft) < 12 && Math.abs(prev.width - nextW) < 12) return prev;
+      return { left: nextLeft, width: nextW };
+    });
   }, []);
 
-  // Audio waveform drawing
+  const scrollToTime = useCallback(
+    (t: number) => {
+      const scroller = scrollRef.current;
+      if (!scroller) return;
+      const target = t * pxPerSecRef.current;
+      if (Math.abs(scroller.scrollLeft - target) > 0.75) {
+        scroller.scrollLeft = target;
+        updateScrollWindow();
+      }
+    },
+    [updateScrollWindow],
+  );
+
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    updateScrollWindow();
+    const ro = new ResizeObserver(updateScrollWindow);
+    ro.observe(scroller);
+    return () => ro.disconnect();
+  }, [updateScrollWindow]);
+
   useEffect(() => {
     const canvas = waveCanvasRef.current;
     if (!canvas) return;
@@ -152,7 +254,6 @@ export function Board3DTimeline({
     }
   }, [waveform, trackWidth]);
 
-  // Sync time marker smoothly from playbackClock (never fighting user swipe on lanes)
   useEffect(() => {
     let lastUiTick = 0;
     return playbackClock.subscribe((t, snap) => {
@@ -160,7 +261,13 @@ export function Board3DTimeline({
       if (scrubRef.current && document.activeElement !== scrubRef.current) {
         scrubRef.current.value = String(t);
       }
-      if (!isUserPanningLanesRef.current && !isScrubbingRulerRef.current && !isDraggingHandleRef.current && !dragStopRef.current && !dragRangeRef.current) {
+      if (
+        !isUserPanningLanesRef.current &&
+        !isScrubbingRulerRef.current &&
+        !isDraggingHandleRef.current &&
+        !dragStopRef.current &&
+        !dragRangeRef.current
+      ) {
         scrollToTime(t);
       }
       const now = performance.now();
@@ -171,9 +278,6 @@ export function Board3DTimeline({
     });
   }, [scrollToTime]);
 
-  // Non-passive wheel handler on the timeline:
-  // - Plain wheel moves the time marker (~0.1s per notch, Shift = 1s)
-  // - Ctrl/Cmd + wheel zooms the timeline (pixelsPerSecond)
   useEffect(() => {
     const el = timelineRootRef.current;
     if (!el) return;
@@ -181,10 +285,7 @@ export function Board3DTimeline({
       e.preventDefault();
       if (e.ctrlKey || e.metaKey) {
         const factor = e.deltaY < 0 ? 1.18 : 0.85;
-        setPxPerSec((prev) => {
-          const next = Math.max(MIN_PX_PER_SEC, Math.min(MAX_PX_PER_SEC, Math.round(prev * factor)));
-          return next;
-        });
+        setPxPerSec((prev) => Math.max(MIN_PX_PER_SEC, Math.min(MAX_PX_PER_SEC, Math.round(prev * factor))));
         return;
       }
       const dir = e.deltaY !== 0 ? Math.sign(e.deltaY) : Math.sign(e.deltaX);
@@ -199,7 +300,6 @@ export function Board3DTimeline({
     return () => el.removeEventListener('wheel', onWheel);
   }, [scrollToTime]);
 
-  // Re-center scroll at current marker after zoom change
   useEffect(() => {
     scrollToTime(playbackClock.getTime());
   }, [pxPerSec, scrollToTime]);
@@ -217,7 +317,6 @@ export function Board3DTimeline({
     }
   };
 
-  // Convert a pointer clientX into a timeline second relative to the scrollable inner track
   const clientXToTime = (clientX: number): number => {
     const scroller = scrollRef.current;
     if (!scroller) return playbackClock.getTime();
@@ -227,7 +326,6 @@ export function Board3DTimeline({
     return Math.max(0, Math.min(safeDurationRef.current, Number(raw.toFixed(2))));
   };
 
-  // Tapping or dragging anywhere on the time ruler jumps and scrubs the marker
   const handleRulerPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -256,7 +354,6 @@ export function Board3DTimeline({
     }
   };
 
-  // Dragging the >=44px centered time marker handle scrubs smoothly
   const handleMarkerHandleDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -330,9 +427,8 @@ export function Board3DTimeline({
     }
   };
 
-  // Drag on empty Lyrics lane (desktop mouse) to select a time range for "Type lyrics"
-  const handleLyricsLaneDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.pointerType === 'touch') return; // let touch swipe scroll the lanes sideways!
+  const handleWordsLaneDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'touch') return;
     if ((e.target as HTMLElement).closest('button')) return;
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -341,7 +437,7 @@ export function Board3DTimeline({
     setRangeSel({ start: startT, end: Math.min(safeDuration, Number((startT + 0.5).toFixed(2))) });
   };
 
-  const handleLyricsLaneMove = (e: React.PointerEvent<HTMLDivElement>) => {
+  const handleWordsLaneMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const drag = dragRangeRef.current;
     if (!drag) return;
     const t = clientXToTime(e.clientX);
@@ -350,7 +446,7 @@ export function Board3DTimeline({
     setRangeSel({ start, end: Math.max(start + 0.35, end) });
   };
 
-  const handleLyricsLaneUp = (e: React.PointerEvent<HTMLDivElement>) => {
+  const handleWordsLaneUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragRangeRef.current) return;
     dragRangeRef.current = null;
     try {
@@ -382,14 +478,9 @@ export function Board3DTimeline({
       aria-label="Timeline"
       data-testid="board3d-timeline"
     >
-      {/* Selected Camera Spot Quick Action Bar (only shown after tapping a marker on the Camera lane) */}
       {selectedStop && showSpotMenu && (
         <div className="b3d-spot-menu" role="toolbar" aria-label="Camera spot actions">
-          <button
-            type="button"
-            onClick={() => onUpdateStopView(selectedStop.id)}
-            className="b3d-spot-act"
-          >
+          <button type="button" onClick={() => onUpdateStopView(selectedStop.id)} className="b3d-spot-act">
             <RefreshCw className="h-3.5 w-3.5" />
             <span>Update view</span>
           </button>
@@ -407,11 +498,7 @@ export function Board3DTimeline({
             ))}
           </div>
 
-          <button
-            type="button"
-            onClick={() => onPreviewPart(selectedStop.id)}
-            className="b3d-spot-act"
-          >
+          <button type="button" onClick={() => onPreviewPart(selectedStop.id)} className="b3d-spot-act">
             <Repeat className="h-3.5 w-3.5" />
             <span>Preview this part</span>
           </button>
@@ -448,7 +535,6 @@ export function Board3DTimeline({
         </div>
       )}
 
-      {/* Dragged Lyric Range -> "Type lyrics" input bar */}
       {rangeSel && !dragRangeRef.current && (
         <form onSubmit={submitTypedLyrics} className="b3d-type-lyrics-bar">
           <Type className="h-4 w-4 shrink-0 text-[var(--m3-primary)]" />
@@ -460,7 +546,7 @@ export function Board3DTimeline({
             autoFocus
             value={typedText}
             onChange={(e) => setTypedText(e.target.value)}
-            placeholder="Type lyrics for this spot..."
+            placeholder="Type words for this spot..."
             className="b3d-type-input"
           />
           <button type="submit" disabled={!typedText.trim()} className="b3d-toast-btn is-primary">
@@ -479,7 +565,7 @@ export function Board3DTimeline({
         </form>
       )}
 
-      {/* Transport + time marker scrubber row */}
+      {/* Transport + time marker scrubber + word count & bulk Show/Hide bar */}
       <div className="b3d-transport">
         <button
           type="button"
@@ -515,12 +601,7 @@ export function Board3DTimeline({
         />
 
         {loopRange && (
-          <button
-            type="button"
-            onClick={onClearLoop}
-            className="b3d-loop-pill"
-            title="Stop looping"
-          >
+          <button type="button" onClick={onClearLoop} className="b3d-loop-pill" title="Stop looping">
             <Repeat className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">{loopRange.start.toFixed(1)}–{loopRange.end.toFixed(1)}s</span>
             <X className="h-3.5 w-3.5" />
@@ -528,12 +609,53 @@ export function Board3DTimeline({
         )}
       </div>
 
-      {/* Single timeline with three named lanes: Camera, Lyrics, Audio */}
+      {/* Words status & bulk actions row */}
+      {wordCounts.total > 0 && (
+        <div className="b3d-words-status-bar" data-testid="board3d-words-status">
+          <span className="b3d-words-count tabular-nums" data-testid="board3d-words-count">
+            {wordCounts.shown} of {wordCounts.total} words shown
+          </span>
+          <div className="b3d-words-bulk">
+            {activeLineId && (
+              <button
+                type="button"
+                onClick={() => onShowLineWords(activeLineId)}
+                className="b3d-spot-act"
+                data-testid="board3d-show-line"
+              >
+                <Eye className="h-3.5 w-3.5" />
+                <span>Show this line</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onShowAllWords}
+              className="b3d-spot-act"
+              data-testid="board3d-show-all-words"
+            >
+              <span>Show all</span>
+            </button>
+            {wordCounts.shown > 0 && (
+              <button
+                type="button"
+                onClick={onHideAllWords}
+                className="b3d-spot-act"
+                data-testid="board3d-hide-all-words"
+              >
+                <EyeOff className="h-3.5 w-3.5" />
+                <span>Hide all</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Single timeline with three named lanes: Camera, Words, Audio */}
       <div className="b3d-lanes-shell">
         <div className="b3d-lane-labels" style={{ width: LANE_LABEL_W }}>
           <div className="b3d-ruler-corner" />
           <div className="b3d-lane-label">Camera</div>
-          <div className="b3d-lane-label">Lyrics</div>
+          <div className="b3d-lane-label">Words</div>
           <div className="b3d-lane-label">Audio</div>
         </div>
 
@@ -541,6 +663,7 @@ export function Board3DTimeline({
           <div
             ref={scrollRef}
             className="b3d-lanes-scroll"
+            onScroll={updateScrollWindow}
             onPointerDown={() => {
               isUserPanningLanesRef.current = true;
             }}
@@ -570,7 +693,7 @@ export function Board3DTimeline({
                 paddingRight: '50%',
               }}
             >
-              {/* Ruler: tap or drag anywhere to jump and scrub the time marker */}
+              <div className="b3d-track-stage" style={{ position: 'relative', width: trackWidth, height: '100%', display: 'flex', flexDirection: 'column' }}>
               <div
                 className="b3d-ruler"
                 role="slider"
@@ -588,14 +711,14 @@ export function Board3DTimeline({
                   <div
                     key={t}
                     className="b3d-ruler-tick"
-                    style={{ left: `calc(50% + ${t * pxPerSec}px)` }}
+                    style={{ left: t * pxPerSec }}
                   >
                     <span>{t}s</span>
                   </div>
                 ))}
               </div>
 
-              {/* Lane 1: Camera spots (only place where camera spots are listed) */}
+              {/* Lane 1: Camera spots */}
               <div
                 className="b3d-lane b3d-lane-camera"
                 onClick={() => {
@@ -618,7 +741,7 @@ export function Board3DTimeline({
                       onPointerUp={(e) => handleStopPointerUp(e, stop)}
                       onPointerCancel={(e) => handleStopPointerUp(e, stop)}
                       className={`b3d-stop-hit ${active ? 'is-selected' : ''} ${stop.targetType === 'lyric' ? 'is-lyric' : ''}`}
-                      style={{ left: `calc(50% + ${t * pxPerSec}px)` }}
+                      style={{ left: t * pxPerSec }}
                     >
                       <span className="b3d-stop-diamond">
                         <span className="b3d-stop-diamond-num">{idx + 1}</span>
@@ -628,16 +751,16 @@ export function Board3DTimeline({
                 })}
               </div>
 
-              {/* Lane 2: Lyrics blocks */}
-              <div className="b3d-lane b3d-lane-lyrics">
+              {/* Lane 2: Virtualized Words chips (dimmed + dashed = hidden, solid = shown, active highlighted) */}
+              <div className="b3d-lane b3d-lane-words" data-testid="board3d-words-lane">
                 <div
                   className="b3d-lane-track-bg b3d-lyrics-drag-bg"
                   style={{ width: trackWidth }}
-                  onPointerDown={handleLyricsLaneDown}
-                  onPointerMove={handleLyricsLaneMove}
-                  onPointerUp={handleLyricsLaneUp}
-                  onPointerCancel={handleLyricsLaneUp}
-                  title="Drag across empty space to type lyrics"
+                  onPointerDown={handleWordsLaneDown}
+                  onPointerMove={handleWordsLaneMove}
+                  onPointerUp={handleWordsLaneUp}
+                  onPointerCancel={handleWordsLaneUp}
+                  title="Drag across empty space to type words"
                 >
                   {rangeSel && (
                     <div
@@ -649,29 +772,25 @@ export function Board3DTimeline({
                     />
                   )}
                 </div>
-                {lyrics.map((line) => {
-                  const left = line.start * pxPerSec;
-                  const width = Math.max(30, (line.end - line.start) * pxPerSec);
-                  const active = selectedLyricId === line.lineId;
+                {visibleWordChips.map(({ item, label, left, width, row }) => {
+                  const isSelected = selectedWordId === item.id;
+                  const isActiveAtTime = timeDisplay >= item.start && timeDisplay <= item.end;
+                  const rowCls = row === 'top' ? 'is-row-top' : row === 'bottom' ? 'is-row-bottom' : '';
                   return (
                     <button
-                      key={line.lineId}
+                      key={item.id}
                       type="button"
+                      data-testid="board3d-word-chip"
                       onClick={() => {
-                        onSelectLyric(line.lineId);
-                        onSeek(line.start);
-                        scrollToTime(line.start);
+                        onSelectWord(item.id);
+                        onSeek(item.start);
+                        scrollToTime(item.start);
                       }}
-                      className={`b3d-lyric-block ${active ? 'is-selected' : ''} ${line.hidden ? 'is-hidden' : ''}`}
-                      style={{ left: `calc(50% + ${left}px)`, width }}
-                      title={line.hidden ? `Hidden: ${line.text}` : line.text}
+                      className={`b3d-word-chip ${rowCls} ${item.shown ? 'is-shown' : 'is-hidden'} ${isSelected ? 'is-selected' : ''} ${isActiveAtTime ? 'is-active-time' : ''}`}
+                      style={{ left, width }}
+                      title={item.shown ? `${label} (shown)` : `${label} (hidden — tap to select)`}
                     >
-                      {line.hidden ? (
-                        <EyeOff className="h-3 w-3 shrink-0 opacity-70" />
-                      ) : (
-                        <Eye className="h-3 w-3 shrink-0 opacity-70" />
-                      )}
-                      <span className="truncate">{line.hidden ? 'Hidden' : line.text}</span>
+                      <span className="truncate">{label}</span>
                     </button>
                   );
                 })}
@@ -687,10 +806,10 @@ export function Board3DTimeline({
                   />
                 </div>
               </div>
+              </div>
             </div>
           </div>
 
-          {/* Centered time marker line + large >=44px interactive grab handle */}
           <div className="b3d-playhead" aria-hidden="true">
             <button
               type="button"

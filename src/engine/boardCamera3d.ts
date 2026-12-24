@@ -12,25 +12,24 @@
  *   with zero tilt, border, or shadow.
  *
  * Camera:
- *   Perspective camera with vertical FOV = BOARD3D_FOV (50°), positioned at
- *   {x, y, z} and oriented by Euler(tilt, yaw, roll) in degrees ('YXZ' order):
- *     - yaw  (Y): left/right turn (0 faces straight down -Z)
- *     - tilt (X): pitch up (+)/down (-)
- *     - roll (Z): tilt sideways / horizon bank
+ *   Perspective camera with vertical FOV = `fov` (26° Tight .. 82° Wide, default 50°),
+ *   positioned at {x, y, z} and oriented by Euler(tilt, yaw, roll) in degrees ('YXZ' order):
+ *     - yaw  (Y): Look left/right (0 faces straight down -Z)
+ *     - tilt (X): Look up (+)/down (-)
+ *     - roll (Z): Tilt sideways / horizon bank
  *
  * Camera spots & motion:
- *   Spots store {time, x, y, z, roll, tilt, yaw, smoothness, easing}.
+ *   Spots store {time, x, y, z, roll, tilt, yaw, fov, smoothness, easing}.
  *   Smoothness maps to: 'smooth' -> ease-in-out, 'quick' -> ease-out, 'even' -> linear.
- *   Between spots, positions follow a smooth Catmull-Rom spline; angles use
- *   shortest-arc blending. Before the first spot hold the first; after the last
- *   hold the last.
+ *   Between spots, positions follow a smooth Catmull-Rom spline; rotations blend
+ *   via Quaternion spherical linear interpolation (slerp) so tilted angles never
+ *   snap or gimbal-lock. Before the first spot hold the first; after the last hold the last.
  *
- * Lyrics:
- *   Lyrics are true 3D WebGL text objects (troika-three-text) placed in world
- *   space inside Board3DRenderer. By default each line sits directly in front
- *   of the camera as it will be at that line's start time, and users can move,
- *   rotate, and resize it with the Move handles.
+ * Words:
+ *   Lyric words exist from the start with `shown: false` (hidden in 3D space).
+ *   Users place/reveal individual words onto tilted photos or camera focus planes.
  */
+import * as THREE from 'three';
 import {
   ASPECT_DIMENSIONS,
   type AspectRatio,
@@ -46,6 +45,8 @@ import {
 import { evaluateEasing } from '../constants/easings';
 
 export const BOARD3D_FOV = 50;
+export const BOARD3D_MIN_FOV = 26;
+export const BOARD3D_MAX_FOV = 82;
 export const BOARD3D_NEAR = 0.1;
 export const BOARD3D_FAR = 200;
 export const BOARD3D_PHOTO_BASE_WIDTH = 3.2;
@@ -57,13 +58,54 @@ export const BOARD3D_DEFAULT_CAMERA: Board3DCameraPose = {
   roll: 0,
   tilt: 0,
   yaw: 0,
+  fov: BOARD3D_FOV,
 };
 
 export interface CameraSample3D extends Board3DCameraPose {
   time: number;
 }
 
+export type TiltPresetId = 'flat' | 'lean-left' | 'lean-right' | 'lean-back' | 'lean-forward';
+
+export const TILT_PRESETS: Array<{
+  id: TiltPresetId;
+  label: string;
+  rotX: number;
+  rotY: number;
+  rotZ: number;
+}> = [
+  { id: 'flat', label: 'Flat', rotX: 0, rotY: 0, rotZ: 0 },
+  { id: 'lean-left', label: 'Lean left', rotX: 0, rotY: -22, rotZ: -6 },
+  { id: 'lean-right', label: 'Lean right', rotX: 0, rotY: 22, rotZ: 6 },
+  { id: 'lean-back', label: 'Lean back', rotX: -20, rotY: 0, rotZ: 0 },
+  { id: 'lean-forward', label: 'Lean forward', rotX: 20, rotY: 0, rotZ: 0 },
+];
+
 const DEG2RAD = Math.PI / 180;
+const RAD2DEG = 180 / Math.PI;
+
+// Pre-allocated math objects to guarantee zero GC allocations inside render loops
+const _eulerA = new THREE.Euler(0, 0, 0, 'YXZ');
+const _eulerB = new THREE.Euler(0, 0, 0, 'YXZ');
+const _eulerOut = new THREE.Euler(0, 0, 0, 'YXZ');
+const _quatA = new THREE.Quaternion();
+const _quatB = new THREE.Quaternion();
+const _quatOut = new THREE.Quaternion();
+const _normalVec = new THREE.Vector3();
+
+export function clampCameraFov(fov?: number): number {
+  const val = Number.isFinite(fov) ? (fov as number) : BOARD3D_FOV;
+  return Math.max(BOARD3D_MIN_FOV, Math.min(BOARD3D_MAX_FOV, val));
+}
+
+export function levelCameraPose(pose: Board3DCameraPose): Board3DCameraPose {
+  return {
+    ...pose,
+    roll: 0,
+    tilt: 0,
+    yaw: 0,
+  };
+}
 
 export function smoothnessToEasing(smoothness?: BoardSmoothness): EasingName {
   if (smoothness === 'quick') return 'ease-out';
@@ -87,7 +129,7 @@ export function getPhotoWorldSize(photo: Pick<Board3DPhoto, 'width' | 'height' |
   return { width, height };
 }
 
-/** Normalize angle delta to [-180, 180] for shortest-arc rotation blending. */
+/** Normalize angle delta to [-180, 180] for shortest-arc rotation helpers. */
 export function shortestAngleDelta(fromDeg: number, toDeg: number): number {
   let delta = ((toDeg - fromDeg) % 360 + 540) % 360 - 180;
   if (delta < -180) delta += 360;
@@ -144,19 +186,40 @@ function catmullRom(p0: number, p1: number, p2: number, p3: number, t: number): 
 }
 
 /**
- * Sample the 3D camera pose at `time` along `stops`.
- * Holds first spot before range, last spot after range.
+ * Sample the 3D camera pose at `time` along `stops` using Quaternion slerp for
+ * orientation and Catmull-Rom for position. Holds first/last stops outside range.
  */
-export function sampleBoard3DCamera(stops: Board3DCameraStop[], time: number): Board3DCameraPose {
-  if (!stops.length) return { ...BOARD3D_DEFAULT_CAMERA };
+export function sampleBoard3DCamera(
+  stops: Board3DCameraStop[],
+  time: number,
+  defaultFov = BOARD3D_FOV,
+): Board3DCameraPose {
+  const safeDefaultFov = clampCameraFov(defaultFov);
+  if (!stops.length) return { ...BOARD3D_DEFAULT_CAMERA, fov: safeDefaultFov };
   const sorted = [...stops].sort((a, b) => a.time - b.time);
   const first = sorted[0];
   if (sorted.length === 1 || time <= first.time) {
-    return { x: first.x, y: first.y, z: first.z, roll: first.roll, tilt: first.tilt, yaw: first.yaw };
+    return {
+      x: first.x,
+      y: first.y,
+      z: first.z,
+      roll: first.roll,
+      tilt: first.tilt,
+      yaw: first.yaw,
+      fov: clampCameraFov(first.fov ?? safeDefaultFov),
+    };
   }
   const last = sorted[sorted.length - 1];
   if (time >= last.time) {
-    return { x: last.x, y: last.y, z: last.z, roll: last.roll, tilt: last.tilt, yaw: last.yaw };
+    return {
+      x: last.x,
+      y: last.y,
+      z: last.z,
+      roll: last.roll,
+      tilt: last.tilt,
+      yaw: last.yaw,
+      fov: clampCameraFov(last.fov ?? safeDefaultFov),
+    };
   }
 
   let i = 0;
@@ -176,9 +239,21 @@ export function sampleBoard3DCamera(stops: Board3DCameraStop[], time: number): B
   const y = catmullRom(p0.y, p1.y, p2.y, p3.y, t);
   const z = catmullRom(p0.z, p1.z, p2.z, p3.z, t);
 
-  const roll = p1.roll + shortestAngleDelta(p1.roll, p2.roll) * t;
-  const tilt = p1.tilt + shortestAngleDelta(p1.tilt, p2.tilt) * t;
-  const yaw = p1.yaw + shortestAngleDelta(p1.yaw, p2.yaw) * t;
+  // Quaternion slerp in YXZ Euler order prevents gimbal snap when combining tilt + yaw + roll
+  _eulerA.set((p1.tilt || 0) * DEG2RAD, (p1.yaw || 0) * DEG2RAD, (p1.roll || 0) * DEG2RAD, 'YXZ');
+  _eulerB.set((p2.tilt || 0) * DEG2RAD, (p2.yaw || 0) * DEG2RAD, (p2.roll || 0) * DEG2RAD, 'YXZ');
+  _quatA.setFromEuler(_eulerA);
+  _quatB.setFromEuler(_eulerB);
+  _quatOut.copy(_quatA).slerp(_quatB, t);
+  _eulerOut.setFromQuaternion(_quatOut, 'YXZ');
+
+  const tilt = _eulerOut.x * RAD2DEG;
+  const yaw = _eulerOut.y * RAD2DEG;
+  const roll = _eulerOut.z * RAD2DEG;
+
+  const fov1 = clampCameraFov(p1.fov ?? safeDefaultFov);
+  const fov2 = clampCameraFov(p2.fov ?? safeDefaultFov);
+  const fov = clampCameraFov(fov1 + (fov2 - fov1) * t);
 
   return {
     x: Number.isFinite(x) ? x : p1.x,
@@ -187,11 +262,12 @@ export function sampleBoard3DCamera(stops: Board3DCameraStop[], time: number): B
     roll: Number.isFinite(roll) ? roll : p1.roll,
     tilt: Number.isFinite(tilt) ? tilt : p1.tilt,
     yaw: Number.isFinite(yaw) ? yaw : p1.yaw,
+    fov,
   };
 }
 
 /**
- * Compute a default 3D world pose for a lyric line directly in front of the
+ * Compute a default 3D world pose for a word/lyric directly in front of the
  * camera at `distance` world units, facing straight back toward the viewer.
  */
 export function compute3DLyricPoseInFrontOfCamera(
@@ -199,8 +275,9 @@ export function compute3DLyricPoseInFrontOfCamera(
   time: number,
   distance = 4.6,
   verticalOffset = -0.35,
+  overrideCameraPose?: Board3DCameraPose,
 ): { x: number; y: number; z: number; rotX: number; rotY: number; rotZ: number; scale: number } {
-  const pose = sampleBoard3DCamera(stops, time);
+  const pose = overrideCameraPose ?? sampleBoard3DCamera(stops, time);
   const basis = getCameraBasis(pose);
   return {
     x: Number((pose.x + basis.forward.x * distance + basis.up.x * verticalOffset).toFixed(3)),
@@ -210,6 +287,67 @@ export function compute3DLyricPoseInFrontOfCamera(
     rotY: Number((pose.yaw || 0).toFixed(1)),
     rotZ: Number((pose.roll || 0).toFixed(1)),
     scale: 1,
+  };
+}
+
+/** Compute word placement directly onto a tilted photo's surface (offset along normal facing camera). */
+export function computeSurfacePlacement(
+  hitPoint: { x: number; y: number; z: number },
+  photo: Pick<Board3DPhoto, 'x' | 'y' | 'z' | 'rotX' | 'rotY' | 'rotZ'>,
+  camPos: { x: number; y: number; z: number },
+  offset = 0.045,
+): { x: number; y: number; z: number; rotX: number; rotY: number; rotZ: number } {
+  _eulerA.set((photo.rotX || 0) * DEG2RAD, (photo.rotY || 0) * DEG2RAD, (photo.rotZ || 0) * DEG2RAD, 'YXZ');
+  _quatA.setFromEuler(_eulerA);
+  _normalVec.set(0, 0, 1).applyQuaternion(_quatA).normalize();
+
+  const toCamX = camPos.x - hitPoint.x;
+  const toCamY = camPos.y - hitPoint.y;
+  const toCamZ = camPos.z - hitPoint.z;
+  const dot = _normalVec.x * toCamX + _normalVec.y * toCamY + _normalVec.z * toCamZ;
+  const sign = dot >= 0 ? 1 : -1;
+
+  return {
+    x: Number((hitPoint.x + _normalVec.x * sign * offset).toFixed(3)),
+    y: Number((hitPoint.y + _normalVec.y * sign * offset).toFixed(3)),
+    z: Number((hitPoint.z + _normalVec.z * sign * offset).toFixed(3)),
+    rotX: Number((photo.rotX || 0).toFixed(1)),
+    rotY: Number(((photo.rotY || 0) + (sign < 0 ? 180 : 0)).toFixed(1)),
+    rotZ: Number((photo.rotZ || 0).toFixed(1)),
+  };
+}
+
+/** Intersect a world ray with a camera-facing focus plane at `focusDistance` units ahead of `camPose`. */
+export function computeFocusPlanePlacement(
+  camPose: Board3DCameraPose,
+  rayOrigin: { x: number; y: number; z: number },
+  rayDir: { x: number; y: number; z: number },
+  focusDistance = 4.6,
+): { x: number; y: number; z: number; rotX: number; rotY: number; rotZ: number } {
+  const basis = getCameraBasis(camPose);
+  const planePx = camPose.x + basis.forward.x * focusDistance;
+  const planePy = camPose.y + basis.forward.y * focusDistance;
+  const planePz = camPose.z + basis.forward.z * focusDistance;
+
+  // Plane normal = forward
+  const denom = rayDir.x * basis.forward.x + rayDir.y * basis.forward.y + rayDir.z * basis.forward.z;
+  let distAlongRay = focusDistance;
+  if (Math.abs(denom) > 0.0005) {
+    const t =
+      ((planePx - rayOrigin.x) * basis.forward.x +
+        (planePy - rayOrigin.y) * basis.forward.y +
+        (planePz - rayOrigin.z) * basis.forward.z) /
+      denom;
+    if (t > 0.35 && t < 60) distAlongRay = t;
+  }
+
+  return {
+    x: Number((rayOrigin.x + rayDir.x * distAlongRay).toFixed(3)),
+    y: Number((rayOrigin.y + rayDir.y * distAlongRay).toFixed(3)),
+    z: Number((rayOrigin.z + rayDir.z * distAlongRay).toFixed(3)),
+    rotX: Number((camPose.tilt || 0).toFixed(1)),
+    rotY: Number((camPose.yaw || 0).toFixed(1)),
+    rotZ: Number((camPose.roll || 0).toFixed(1)),
   };
 }
 
@@ -268,6 +406,7 @@ export function simplifyRecordedPathRDP(
       roll: Number(s.roll.toFixed(2)),
       tilt: Number(s.tilt.toFixed(2)),
       yaw: Number(s.yaw.toFixed(2)),
+      fov: clampCameraFov(s.fov),
       easing: 'ease-in-out',
       smoothness: 'smooth',
       targetType: 'manual',
@@ -316,6 +455,7 @@ export function simplifyRecordedPathRDP(
         roll: Number(s.roll.toFixed(2)),
         tilt: Number(s.tilt.toFixed(2)),
         yaw: Number(s.yaw.toFixed(2)),
+        fov: clampCameraFov(s.fov),
         easing: 'ease-in-out' as EasingName,
         smoothness: 'smooth' as BoardSmoothness,
         targetType: 'manual' as const,
@@ -414,7 +554,7 @@ export function spreadBoard3DPhotoDepths(photos: Board3DPhoto[], step = 1.8): Bo
 /** Simple energy-onset beat detector returning beat timestamps in seconds. */
 export function detectBeatTimes(samples: Float32Array, sampleRate: number, duration: number): number[] {
   if (!samples.length || sampleRate <= 0) return [];
-  const win = Math.max(256, Math.floor(sampleRate * 0.04)); // 40ms energy window
+  const win = Math.max(256, Math.floor(sampleRate * 0.04));
   const energies: number[] = [];
   for (let i = 0; i + win < samples.length; i += win) {
     let sum = 0;
@@ -428,7 +568,7 @@ export function detectBeatTimes(samples: Float32Array, sampleRate: number, durat
   const mean = energies.reduce((a, b) => a + b, 0) / energies.length;
   const threshold = mean * 1.6;
   const beats: number[] = [];
-  const minGap = 0.65; // seconds between camera-friendly beats
+  const minGap = 0.65;
   let lastBeat = -minGap;
   for (let i = 2; i < energies.length - 1; i++) {
     const e = energies[i];
@@ -451,14 +591,13 @@ export function computeFramingDistance(
 ): number {
   const dims = ASPECT_DIMENSIONS[aspect] || ASPECT_DIMENSIONS['9:16'];
   const viewAspect = dims.width / dims.height;
-  const vFovRad = fovDeg * DEG2RAD;
+  const vFovRad = clampCameraFov(fovDeg) * DEG2RAD;
   const hFovRad = 2 * Math.atan(Math.tan(vFovRad / 2) * viewAspect);
 
   const distForH = boxH / (2 * Math.tan(vFovRad / 2));
   const distForW = boxW / (2 * Math.tan(hFovRad / 2));
   const tightDist = Math.max(distForH, distForW, 1.2);
 
-  // closeness 1.0 -> tight margin ~1.05x, closeness 0.0 -> wide margin ~2.2x
   const margin = 2.2 - Math.max(0, Math.min(1, closeness)) * 1.15;
   return Number(Math.max(1.5, tightDist * margin).toFixed(3));
 }
@@ -470,10 +609,10 @@ export interface AutoCameraResult {
 
 /**
  * Auto camera path generator (plain-word options):
- * Supports Photos / Lyrics / Both, Spread evenly / Use my timing / Follow the beat,
- * Closeness (Wide/Medium/Close), Style (Glide/Swoop/Punch-in), Speed (Slow/Normal/Fast),
- * photo subset selection, and variationSeed for "Try another".
- * Never mutates photos or lyrics.
+ * - Frames tilted photos along their true world surface normal.
+ * - Targets placed/shown words directly when available, visible lines if mixed,
+ *   or gracefully falls back to all lyric lines when all words start hidden.
+ * - Creates a gentle push-in second spot if only 1 photo is targeted so the camera still moves.
  */
 export function generateAutoCameraStops(params: {
   photos: Board3DPhoto[];
@@ -484,17 +623,17 @@ export function generateAutoCameraStops(params: {
   config: Board3DAutoCameraConfig;
   mode: 'replace' | 'add';
   beats?: number[];
+  defaultFov?: number;
 }): AutoCameraResult {
-  const { photos, lyrics, existingStops, duration, aspect, config, mode, beats = [] } = params;
+  const { photos, lyrics, existingStops, duration, aspect, config, mode, beats = [], defaultFov = BOARD3D_FOV } = params;
   const safeDuration = Math.max(2, duration);
+  const safeFov = clampCameraFov(defaultFov);
   const seed = config.variationSeed ?? 1;
   const speed = config.speed ?? 'normal';
   const smoothness: BoardSmoothness =
     config.style === 'punch-in' || speed === 'fast'
       ? 'quick'
-      : config.style === 'glide' && speed === 'slow'
-        ? 'smooth'
-        : 'smooth';
+      : 'smooth';
   const easing = smoothnessToEasing(smoothness);
 
   const skipped: string[] = [];
@@ -503,7 +642,6 @@ export function generateAutoCameraStops(params: {
   const wantPhotos = config.target === 'photos' || config.target === 'both';
   const wantLyrics = config.target === 'lyrics' || config.target === 'both';
 
-  // Filter photos if user selected a subset
   const allowedIds = config.selectedPhotoIds?.length ? new Set(config.selectedPhotoIds) : null;
   const candidatePhotos = photos.filter((p) => {
     if (allowedIds && !allowedIds.has(p.id)) return false;
@@ -514,10 +652,7 @@ export function generateAutoCameraStops(params: {
     return true;
   });
 
-  // Variation helper
   const jitter = (idx: number, salt: number, amp: number) => seededSigned(idx + seed * 17, salt) * amp;
-
-  // Build photo times honoring timing option & speed
   const speedFactor = speed === 'slow' ? 1.25 : speed === 'fast' ? 0.7 : 1;
   const usableSpan = Math.max(1, safeDuration * Math.min(0.95, 0.88 * (speed === 'fast' ? 0.85 : 1)));
 
@@ -540,13 +675,13 @@ export function generateAutoCameraStops(params: {
     }
     candidatePhotos.forEach((photo, idx) => {
       const size = getPhotoWorldSize(photo);
-      const dist = computeFramingDistance(size.width, size.height, aspect, config.closeness);
+      const dist = computeFramingDistance(size.width, size.height, aspect, config.closeness, safeFov);
       const time = pickPhotoTime(idx, candidatePhotos.length, photo);
 
-      const basis = getCameraBasis({ yaw: photo.rotY || 0, tilt: photo.rotX || 0, roll: 0 });
-      const normalX = -basis.forward.x;
-      const normalY = -basis.forward.y;
-      const normalZ = -basis.forward.z;
+      // Compute photo world normal via Quaternion in YXZ order so tilted photos are framed straight-on
+      _eulerA.set((photo.rotX || 0) * DEG2RAD, (photo.rotY || 0) * DEG2RAD, (photo.rotZ || 0) * DEG2RAD, 'YXZ');
+      _quatA.setFromEuler(_eulerA);
+      _normalVec.set(0, 0, 1).applyQuaternion(_quatA).normalize();
 
       const styleAmp = config.style === 'swoop' ? 0.65 : config.style === 'punch-in' ? 0.25 : 0.3;
       const zoomMult = config.style === 'punch-in' ? 0.82 : 1;
@@ -555,23 +690,77 @@ export function generateAutoCameraStops(params: {
       generated.push({
         id: `auto-p-${Date.now()}-${seed}-${idx}`,
         time: Number(time.toFixed(2)),
-        x: Number((photo.x + normalX * d + jitter(idx, 102, styleAmp)).toFixed(3)),
-        y: Number((photo.y + normalY * d + jitter(idx, 103, styleAmp * 0.6)).toFixed(3)),
-        z: Number((photo.z + normalZ * d).toFixed(3)),
+        x: Number((photo.x + _normalVec.x * d + jitter(idx, 102, styleAmp)).toFixed(3)),
+        y: Number((photo.y + _normalVec.y * d + jitter(idx, 103, styleAmp * 0.6)).toFixed(3)),
+        z: Number((photo.z + _normalVec.z * d).toFixed(3)),
         yaw: Number(((photo.rotY || 0) + jitter(idx, 104, config.style === 'swoop' ? 8 : 3)).toFixed(1)),
         tilt: Number(((photo.rotX || 0) + jitter(idx, 105, config.style === 'swoop' ? 4 : 2)).toFixed(1)),
-        roll: Number((config.style === 'swoop' ? jitter(idx, 106, 5) : 0).toFixed(1)),
+        roll: Number((config.style === 'swoop' ? jitter(idx, 106, 5) : (photo.rotZ || 0) * 0.35).toFixed(1)),
+        fov: safeFov,
         easing,
         smoothness,
         label: photo.name,
         targetType: 'photo',
         targetId: photo.id,
       });
+
+      // If only 1 photo & Photos-only target, add a gentle push-in ending stop so the camera moves smoothly
+      if (candidatePhotos.length === 1 && !wantLyrics) {
+        const endT = Number(Math.min(safeDuration, usableSpan).toFixed(2));
+        const closerD = Math.max(1.4, d * 0.78);
+        generated.push({
+          id: `auto-p-end-${Date.now()}-${seed}`,
+          time: Math.max(0.8, endT),
+          x: Number((photo.x + _normalVec.x * closerD).toFixed(3)),
+          y: Number((photo.y + _normalVec.y * closerD).toFixed(3)),
+          z: Number((photo.z + _normalVec.z * closerD).toFixed(3)),
+          yaw: Number(((photo.rotY || 0) + jitter(1, 104, 3)).toFixed(1)),
+          tilt: Number((photo.rotX || 0).toFixed(1)),
+          roll: Number((photo.rotZ || 0).toFixed(1)),
+          fov: safeFov,
+          easing,
+          smoothness,
+          label: `${photo.name} (close)`,
+          targetType: 'photo',
+          targetId: photo.id,
+        });
+      }
     });
   }
 
-  // Build subtle camera spots synced to visible 2D lyric lines (without moving or placing lyrics in 3D!)
   if (wantLyrics) {
+    // 1. Collect explicitly shown placed words if any exist
+    const shownPlacedWords: Array<{
+      id: string;
+      text: string;
+      start: number;
+      x?: number;
+      y?: number;
+      z?: number;
+      rotX?: number;
+      rotY?: number;
+      rotZ?: number;
+      placed3d?: boolean;
+    }> = [];
+    for (const line of lyrics) {
+      for (const w of line.words || []) {
+        if (w.shown === true) {
+          shownPlacedWords.push({
+            id: w.id || line.lineId,
+            text: w.text,
+            start: w.start,
+            x: w.x,
+            y: w.y,
+            z: w.z,
+            rotX: w.rotX,
+            rotY: w.rotY,
+            rotZ: w.rotZ,
+            placed3d: w.placed3d,
+          });
+        }
+      }
+    }
+
     const visibleLines = lyrics
       .filter((line) => {
         if (line.hidden) {
@@ -582,44 +771,87 @@ export function generateAutoCameraStops(params: {
       })
       .sort((a, b) => a.start - b.start);
 
-    if (!visibleLines.length && !lyrics.some((l) => l.hidden)) {
-      skipped.push('No visible lyrics yet');
-    }
-
+    // If ALL lines/words are hidden by default, fall back to all lyric lines so Auto camera path still generates stops!
+    const fallbackAllLines = visibleLines.length === 0 ? [...lyrics].sort((a, b) => a.start - b.start) : [];
     const anchorPool = candidatePhotos.length > 0 ? candidatePhotos : photos;
-    visibleLines.forEach((line, idx) => {
-      const leadIn = Math.max(0, config.lyricLeadIn ?? 0.4);
-      const time = Math.max(0, Math.min(safeDuration, line.start - leadIn));
-      const anchor = anchorPool.length ? anchorPool[idx % anchorPool.length] : null;
-      const basePos = anchor
-        ? {
-            x: anchor.x,
-            y: anchor.y,
-            z: anchor.z + computeFramingDistance(
-              getPhotoWorldSize(anchor).width,
-              getPhotoWorldSize(anchor).height,
-              aspect,
-              Math.min(0.95, config.closeness + 0.08)
-            ),
-          }
-        : { ...BOARD3D_DEFAULT_CAMERA };
+    const leadIn = Math.max(0, config.lyricLeadIn ?? 0.4);
 
-      generated.push({
-        id: `auto-l-${Date.now()}-${seed}-${idx}`,
-        time: Number(time.toFixed(2)),
-        x: Number((basePos.x + jitter(idx, 201, 0.45)).toFixed(3)),
-        y: Number((basePos.y + jitter(idx, 202, 0.25)).toFixed(3)),
-        z: Number((basePos.z + jitter(idx, 203, 0.35)).toFixed(3)),
-        yaw: Number(jitter(idx, 204, config.style === 'swoop' ? 6 : 2.5).toFixed(1)),
-        tilt: Number(jitter(idx, 205, 2.5).toFixed(1)),
-        roll: Number((config.style === 'swoop' ? jitter(idx, 206, 3.5) : 0).toFixed(1)),
-        easing,
-        smoothness,
-        label: line.text.slice(0, 18),
-        targetType: 'lyric',
-        targetId: line.lineId,
+    if (shownPlacedWords.length > 0 && shownPlacedWords.some((w) => w.placed3d)) {
+      shownPlacedWords.sort((a, b) => a.start - b.start);
+      shownPlacedWords.forEach((w, idx) => {
+        const time = Math.max(0, Math.min(safeDuration, w.start - leadIn));
+        if (w.placed3d && w.x !== undefined && w.y !== undefined && w.z !== undefined) {
+          _eulerA.set((w.rotX || 0) * DEG2RAD, (w.rotY || 0) * DEG2RAD, (w.rotZ || 0) * DEG2RAD, 'YXZ');
+          _quatA.setFromEuler(_eulerA);
+          _normalVec.set(0, 0, 1).applyQuaternion(_quatA).normalize();
+          const dist = 2.8 + (1 - config.closeness) * 2.6;
+          generated.push({
+            id: `auto-w-${Date.now()}-${seed}-${idx}`,
+            time: Number(time.toFixed(2)),
+            x: Number((w.x + _normalVec.x * dist + jitter(idx, 201, 0.2)).toFixed(3)),
+            y: Number((w.y + _normalVec.y * dist + jitter(idx, 202, 0.15)).toFixed(3)),
+            z: Number((w.z + _normalVec.z * dist).toFixed(3)),
+            yaw: Number(((w.rotY || 0) + jitter(idx, 204, 3)).toFixed(1)),
+            tilt: Number(((w.rotX || 0) + jitter(idx, 205, 2)).toFixed(1)),
+            roll: Number(((w.rotZ || 0) * 0.5).toFixed(1)),
+            fov: safeFov,
+            easing,
+            smoothness,
+            label: w.text.slice(0, 18),
+            targetType: 'lyric',
+            targetId: w.id,
+          });
+        }
       });
-    });
+    } else {
+      const targetLines = visibleLines.length > 0 ? visibleLines : fallbackAllLines;
+      if (!targetLines.length) {
+        skipped.push('No lyrics available yet');
+      }
+      targetLines.forEach((line, idx) => {
+        const time = Math.max(0, Math.min(safeDuration, line.start - leadIn));
+        const anchor = anchorPool.length ? anchorPool[idx % anchorPool.length] : null;
+        let basePos = { ...BOARD3D_DEFAULT_CAMERA, yaw: 0, tilt: 0, roll: 0 };
+        if (anchor) {
+          _eulerA.set((anchor.rotX || 0) * DEG2RAD, (anchor.rotY || 0) * DEG2RAD, (anchor.rotZ || 0) * DEG2RAD, 'YXZ');
+          _quatA.setFromEuler(_eulerA);
+          _normalVec.set(0, 0, 1).applyQuaternion(_quatA).normalize();
+          const dist = computeFramingDistance(
+            getPhotoWorldSize(anchor).width,
+            getPhotoWorldSize(anchor).height,
+            aspect,
+            Math.min(0.95, config.closeness + 0.08),
+            safeFov
+          );
+          basePos = {
+            x: anchor.x + _normalVec.x * dist,
+            y: anchor.y + _normalVec.y * dist,
+            z: anchor.z + _normalVec.z * dist,
+            yaw: anchor.rotY || 0,
+            tilt: anchor.rotX || 0,
+            roll: (anchor.rotZ || 0) * 0.35,
+            fov: safeFov,
+          };
+        }
+
+        generated.push({
+          id: `auto-l-${Date.now()}-${seed}-${idx}`,
+          time: Number(time.toFixed(2)),
+          x: Number((basePos.x + jitter(idx, 201, 0.45)).toFixed(3)),
+          y: Number((basePos.y + jitter(idx, 202, 0.25)).toFixed(3)),
+          z: Number((basePos.z + jitter(idx, 203, 0.35)).toFixed(3)),
+          yaw: Number((basePos.yaw + jitter(idx, 204, config.style === 'swoop' ? 6 : 2.5)).toFixed(1)),
+          tilt: Number((basePos.tilt + jitter(idx, 205, 2.5)).toFixed(1)),
+          roll: Number((basePos.roll + (config.style === 'swoop' ? jitter(idx, 206, 3.5) : 0)).toFixed(1)),
+          fov: safeFov,
+          easing,
+          smoothness,
+          label: line.text.slice(0, 18),
+          targetType: 'lyric',
+          targetId: line.lineId,
+        });
+      });
+    }
   }
 
   // Merge respecting minGap (prefer lyric stops when both are close)
@@ -655,3 +887,4 @@ export function generateAutoCameraStops(params: {
 
   return { stops: merged, skipped };
 }
+

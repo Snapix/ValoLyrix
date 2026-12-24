@@ -257,10 +257,23 @@ input[type="range"] {
   overflow: hidden;
 }
 
-.b3d-stage {
-  position: relative;
+.b3d-stage-col {
   flex: 1 1 auto;
   min-height: 0;
+  min-width: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.b3d-stage {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 185px;
   max-height: 100%;
   max-width: 100%;
   width: auto;
@@ -273,8 +286,23 @@ input[type="range"] {
 
 @media (max-width: 600px) {
   .b3d-stage {
-    width: 100%;
+    width: auto;
     max-width: 100%;
+    min-height: 150px;
+  }
+}
+
+@media (min-width: 960px) {
+  .b3d-main {
+    flex-direction: row;
+    align-items: stretch;
+    justify-content: center;
+    gap: 10px;
+    padding: 8px 12px 6px;
+  }
+  .b3d-stage-col {
+    flex: 1 1 auto;
+    height: 100%;
   }
 }
 
@@ -380,17 +408,11 @@ input[type="range"] {
   display: flex;
   align-items: center;
   justify-content: center;
-  flex-wrap: nowrap;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px;
   width: 100%;
   max-width: 100%;
-  overflow-x: auto;
-  scrollbar-width: none;
   padding: 2px 0;
-}
-
-.b3d-action-dock-row::-webkit-scrollbar {
-  display: none;
 }
 
 .b3d-autosave-toggle {
@@ -491,7 +513,7 @@ input[type="range"] {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
+  padding: 72px 18px 96px;
   pointer-events: none;
 }
 
@@ -574,10 +596,11 @@ input[type="range"] {
   background-color: var(--m3-surface-container-highest);
 }
 
-/* Floating selection toolbar */
+/* Selection toolbar (capped scrollable drawer on phones, side panel on desktop) */
 .b3d-selection-bar {
   width: 100%;
   max-width: 720px;
+  max-height: min(29dvh, 210px);
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -585,8 +608,21 @@ input[type="range"] {
   border-radius: 16px;
   border: 1px solid var(--m3-outline-variant);
   background-color: var(--m3-surface-container-low);
-  flex-shrink: 0;
-  overflow-x: auto;
+  flex: 0 1 auto;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+}
+
+@media (min-width: 960px) {
+  .b3d-selection-bar {
+    flex: 0 0 360px;
+    width: 360px;
+    max-width: 360px;
+    max-height: 100%;
+    height: auto;
+    align-self: stretch;
+  }
 }
 
 .b3d-sel-row {
@@ -603,9 +639,11 @@ input[type="range"] {
 .b3d-sel-group {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
+  max-width: 100%;
   gap: 3px;
   padding: 2px;
-  border-radius: 999px;
+  border-radius: 16px;
   background-color: var(--m3-surface-container-high);
 }
 
@@ -794,8 +832,20 @@ input[type="range"] {
 .b3d-lanes-shell {
   display: flex;
   width: 100%;
-  height: 158px;
+  height: 168px;
   overflow: hidden;
+}
+
+@media (max-width: 600px) {
+  .b3d-selection-bar {
+    max-height: min(24dvh, 168px);
+  }
+  .b3d-lanes-shell {
+    height: 146px;
+  }
+  .b3d-lane {
+    min-height: 38px;
+  }
 }
 
 .b3d-lane-labels {
@@ -808,7 +858,8 @@ input[type="range"] {
 }
 
 .b3d-ruler-corner {
-  height: 22px;
+  height: 28px;
+  flex: 0 0 28px;
   border-bottom: 1px solid var(--m3-outline-variant);
 }
 
@@ -1193,12 +1244,12 @@ input[type="range"] {
 
 .b3d-tour-card {
   position: absolute;
-  top: 56px;
-  left: 10px;
-  right: 10px;
-  max-width: 310px;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(310px, calc(100% - 20px));
   z-index: 24;
-  padding: 10px 12px;
+  padding: 9px 12px;
   border-radius: 16px;
   border: 1px solid var(--m3-primary);
   background-color: rgba(29, 27, 32, 0.96);
@@ -1219,9 +1270,10 @@ input[type="range"] {
 
 .b3d-auto-bar {
   position: absolute;
-  top: 56px;
-  left: 10px;
-  right: 10px;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(360px, calc(100% - 20px));
   z-index: 25;
   padding: 10px 12px;
   border-radius: 16px;
@@ -1395,3 +1447,199 @@ input[type="range"] {
   background-color: var(--m3-primary-container);
   color: var(--m3-on-primary-container);
 }
+
+/* --- Board 3D v5: Words lane, Ghost placement, Lens/Focus & 48px edit actions --- */
+.b3d-stage.is-place-armed {
+  cursor: crosshair;
+}
+
+.b3d-word-ghost {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 22;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1.5px dashed var(--m3-primary);
+  background-color: rgba(29, 27, 32, 0.72);
+  color: var(--m3-on-surface);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: crosshair;
+  pointer-events: auto;
+  will-change: transform;
+}
+
+.b3d-word-ghost-key {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background-color: var(--m3-primary);
+  color: var(--m3-on-primary);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.b3d-seg-btn-sm {
+  min-height: 36px;
+  min-width: 46px;
+  padding: 0 9px;
+  font-size: 11px;
+}
+
+.b3d-touch-nav-seg {
+  max-width: 100%;
+}
+
+.b3d-lens-drawer {
+  width: 100%;
+  max-width: 680px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--m3-outline-variant);
+  background-color: var(--m3-surface-container-low);
+}
+
+.b3d-lens-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  width: 100%;
+}
+
+.b3d-action-chip.is-active {
+  background-color: var(--m3-primary);
+  color: var(--m3-on-primary);
+  border-color: var(--m3-primary);
+  border-radius: 14px;
+}
+
+.b3d-sel-btn-48 {
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background-color: var(--m3-surface-container-high);
+  color: var(--m3-on-surface);
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-radius 180ms var(--m3-spring-fast), background-color 140ms ease;
+}
+
+.b3d-sel-btn-48.is-active {
+  background-color: var(--m3-primary);
+  color: var(--m3-on-primary);
+  border-radius: 14px;
+}
+
+.b3d-sel-btn-48.is-danger {
+  color: var(--m3-error);
+}
+
+.b3d-words-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--m3-outline-variant);
+  background-color: var(--m3-surface-container-low);
+}
+
+.b3d-words-count {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--m3-on-surface-variant);
+  white-space: nowrap;
+}
+
+.b3d-words-bulk {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.b3d-word-chip {
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  padding: 0 6px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  overflow: hidden;
+  user-select: none;
+  z-index: 3;
+}
+
+.b3d-word-chip.is-row-top {
+  top: 2px;
+  bottom: auto;
+  height: 19px;
+  border-radius: 6px;
+  font-size: 10px;
+}
+
+.b3d-word-chip.is-row-bottom {
+  top: auto;
+  bottom: 2px;
+  height: 19px;
+  border-radius: 6px;
+  font-size: 10px;
+}
+
+.b3d-word-chip.is-hidden {
+  border: 1.5px dashed var(--m3-outline);
+  background-color: var(--m3-surface-container-high);
+  color: var(--m3-on-surface-variant);
+  opacity: 0.56;
+}
+
+.b3d-word-chip.is-shown {
+  border: 1px solid rgba(208, 188, 255, 0.55);
+  background-color: var(--m3-secondary-container);
+  color: var(--m3-on-secondary-container);
+  opacity: 1;
+}
+
+.b3d-word-chip.is-active-time {
+  border-color: #facc15;
+  background-color: rgba(250, 204, 21, 0.24);
+  color: var(--m3-on-surface);
+  opacity: 1;
+}
+
+.b3d-word-chip.is-selected {
+  border: 2px solid var(--m3-primary);
+  background-color: var(--m3-primary-container);
+  color: var(--m3-on-primary-container);
+  opacity: 1;
+  z-index: 5;
+}
+

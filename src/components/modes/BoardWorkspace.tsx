@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Camera,
   Check,
-  Eye,
+  Compass,
   Grid,
   HelpCircle,
   ImagePlus,
@@ -13,6 +13,7 @@ import {
   RefreshCw,
   RotateCcw,
   Shield,
+  SlidersHorizontal,
   Sparkles,
   Square,
   Type,
@@ -22,14 +23,13 @@ import {
 import { TopBar } from '../editor/TopBar';
 import { Board3DTimeline } from './Board3DTimeline';
 import { BoardAutoCameraSheet } from './BoardAutoCameraSheet';
-import { BoardSelectionToolbar } from './BoardSelectionToolbar';
+import { BoardSelectionToolbar, type WordStyleScope } from './BoardSelectionToolbar';
 import { useProjectStore } from '../../store/useProjectStore';
 import {
   ASPECT_DIMENSIONS,
   DEFAULT_BOARD2D_LYRIC_STYLE,
   createDefaultBoard3DSettings,
   type AspectRatio,
-  type Board2DLyricLine,
   type Board3DAutoCameraConfig,
   type Board3DCameraPose,
   type Board3DCameraStop,
@@ -40,15 +40,25 @@ import {
 } from '../../types/project';
 import {
   BOARD3D_DEFAULT_CAMERA,
-  compute3DLyricPoseInFrontOfCamera,
+  BOARD3D_FOV,
+  BOARD3D_MAX_FOV,
+  BOARD3D_MIN_FOV,
+  clampCameraFov,
   detectBeatTimes,
   generateAutoCameraStops,
   getCameraBasis,
+  levelCameraPose,
   sampleBoard3DCamera,
   simplifyRecordedPathRDP,
   smoothnessToEasing,
   type CameraSample3D,
 } from '../../engine/boardCamera3d';
+import {
+  countShownWords,
+  flattenBoardWords,
+  getActiveHiddenWordAtTime,
+  type FlattenedBoardWord,
+} from '../../engine/boardLyricsMath';
 import {
   Board3DRenderer,
   type BoardRenderView,
@@ -76,8 +86,9 @@ function formatSpotTime(sec: number): string {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
-type SelectedEntity = { kind: 'photo' | 'lyric'; id: string } | null;
-type SceneEntityRef = { kind: 'photo' | 'lyric'; id: string };
+type SelectedEntity = { kind: 'photo' | 'word'; id: string } | null;
+type SceneEntityRef = { kind: 'photo' | 'word'; id: string };
+type TouchNavMode = 'move' | 'look' | 'zoom';
 
 type ActiveGesture =
   | {
@@ -107,6 +118,7 @@ type ActiveGesture =
     }
   | {
       kind: 'fly-drag';
+      mode: 'move' | 'look' | 'zoom';
       startX: number;
       startY: number;
       startTarget: Board3DCameraPose;
@@ -120,9 +132,9 @@ function getThemeBgHex(themeMode: string): number {
 
 const TOUR_STEPS = [
   { key: 'photos', title: '1. Add photos', desc: 'Tap + to bring in your photos at full quality.' },
-  { key: 'move', title: '2. Move camera', desc: 'Drag to look around, pinch to move closer / farther.' },
+  { key: 'move', title: '2. Move camera', desc: 'Drag to move, right-drag to look, pinch to move closer/farther.' },
   { key: 'spot', title: '3. Save a camera spot', desc: 'Tap "Save camera spot" to remember this view.' },
-  { key: 'play', title: '4. Press play', desc: 'Watch the camera glide smoothly between your spots.' },
+  { key: 'words', title: '4. Place words', desc: 'Point over the preview and press T (or tap T Text) to drop a word onto any photo.' },
 ];
 
 export function BoardWorkspace() {
@@ -148,12 +160,15 @@ export function BoardWorkspace() {
   const removeBoard3DCameraStop = useProjectStore((s) => s.removeBoard3DCameraStop);
   const replaceBoard3DCameraStops = useProjectStore((s) => s.replaceBoard3DCameraStops);
   const loadBoard3DLyricsFromTracks = useProjectStore((s) => s.loadBoard3DLyricsFromTracks);
-  const showBoard3DLyricHere = useProjectStore((s) => s.showBoard3DLyricHere);
-  const showAllBoard3DLyrics = useProjectStore((s) => s.showAllBoard3DLyrics);
   const addCustomBoard3DLyricRange = useProjectStore((s) => s.addCustomBoard3DLyricRange);
-  const updateBoard3DLyricLine = useProjectStore((s) => s.updateBoard3DLyricLine);
-  const deleteBoard3DLyricLine = useProjectStore((s) => s.deleteBoard3DLyricLine);
-  const updateBoard3DLyricStyle = useProjectStore((s) => s.updateBoard3DLyricStyle);
+  const updateBoard3DWord = useProjectStore((s) => s.updateBoard3DWord);
+  const toggleBoard3DWordShown = useProjectStore((s) => s.toggleBoard3DWordShown);
+  const showLineBoard3DWords = useProjectStore((s) => s.showLineBoard3DWords);
+  const showAllBoard3DWords = useProjectStore((s) => s.showAllBoard3DWords);
+  const hideAllBoard3DWords = useProjectStore((s) => s.hideAllBoard3DWords);
+  const updateBoard3DWordStyle = useProjectStore((s) => s.updateBoard3DWordStyle);
+  const setBoard3DCameraLens = useProjectStore((s) => s.setBoard3DCameraLens);
+  const setBoard3DSoftFocus = useProjectStore((s) => s.setBoard3DSoftFocus);
   const setBoard3DGizmoOptions = useProjectStore((s) => s.setBoard3DGizmoOptions);
   const setBoard3DViewFlags = useProjectStore((s) => s.setBoard3DViewFlags);
   const dismissBoard3DHint = useProjectStore((s) => s.dismissBoard3DHint);
@@ -162,26 +177,35 @@ export function BoardWorkspace() {
   const board3d = project.board3d ?? createDefaultBoard3DSettings();
   const lyricLines = board3d.lyricLines ?? [];
   const lyricStyle = board3d.lyricStyle ?? DEFAULT_BOARD2D_LYRIC_STYLE;
-  const hiddenLyricCount = useMemo(() => lyricLines.filter((l) => l.hidden).length, [lyricLines]);
+  const cameraLens = clampCameraFov(board3d.cameraLens ?? BOARD3D_FOV);
+  const softFocus = Boolean(board3d.softFocus);
+
+  const flatWords = useMemo(() => flattenBoardWords(lyricLines), [lyricLines]);
+  const wordCounts = useMemo(() => countShownWords(lyricLines), [lyricLines]);
   const textClipCount = useMemo(
     () => project.tracks.filter((t) => t.type === 'text').reduce((n, t) => n + t.clips.length, 0),
-    [project.tracks]
+    [project.tracks],
   );
 
   // Minimal UI state (never updated during pointer drags!)
   const [viewMode, setViewMode] = useState<'fly' | 'overview'>('fly');
   const [overviewSubView, setOverviewSubView] = useState<'top' | 'side'>('top');
+  const [touchNavMode, setTouchNavMode] = useState<TouchNavMode>('move');
   const [selected, setSelected] = useState<SelectedEntity>(null);
   const [selectedStopId, setSelectedStopId] = useState<string | null>(null);
   const [gizmoMode, setGizmoMode] = useState<BoardGizmoMode>('translate');
-  const [lyricScope, setLyricScope] = useState<'line' | 'all'>('all');
+  const [wordScope, setWordScope] = useState<WordStyleScope>('shown');
   const [isRecording, setIsRecording] = useState(false);
   const [showAutoCam, setShowAutoCam] = useState(false);
+  const [showLensPanel, setShowLensPanel] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [waveform, setWaveform] = useState<number[]>([]);
   const [beats, setBeats] = useState<number[]>([]);
   const [loopRange, setLoopRange] = useState<{ start: number; end: number; stopId: string } | null>(null);
+  const [touchPlaceArmed, setTouchPlaceArmed] = useState(false);
+  const [ghostWord, setGhostWord] = useState<FlattenedBoardWord | null>(null);
+  const [pointerInsideStage, setPointerInsideStage] = useState(false);
   const [autoPreview, setAutoPreview] = useState<{
     config: Board3DAutoCameraConfig;
     mode: 'replace' | 'add';
@@ -198,13 +222,22 @@ export function BoardWorkspace() {
     }
   });
 
-  // Refs for smooth 60fps Three.js loop
+  // Refs for smooth 60fps Three.js loop & zero-re-render pointer tracking
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasHostRef = useRef<HTMLDivElement>(null);
+  const ghostElRef = useRef<HTMLButtonElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const rendererRef = useRef<Board3DRenderer | null>(null);
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const ghostDismissedWordIdRef = useRef<string | null>(null);
+  const pointerPosRef = useRef<{ x: number; y: number; ndcX: number; ndcY: number; inside: boolean }>({
+    x: 0,
+    y: 0,
+    ndcX: 0,
+    ndcY: 0,
+    inside: false,
+  });
 
   const boardRef = useRef(board3d);
   boardRef.current = board3d;
@@ -216,6 +249,8 @@ export function BoardWorkspace() {
   viewModeRef.current = viewMode;
   const overviewSubRef = useRef(overviewSubView);
   overviewSubRef.current = overviewSubView;
+  const touchNavModeRef = useRef(touchNavMode);
+  touchNavModeRef.current = touchNavMode;
   const selectedRef = useRef<SelectedEntity>(selected);
   selectedRef.current = selected;
   const gizmoModeRef = useRef(gizmoMode);
@@ -226,10 +261,13 @@ export function BoardWorkspace() {
   autoSaveSpotRef.current = autoSaveSpot;
   const loopRangeRef = useRef(loopRange);
   loopRangeRef.current = loopRange;
+  const ghostWordRef = useRef(ghostWord);
+  ghostWordRef.current = ghostWord;
+  const touchPlaceArmedRef = useRef(touchPlaceArmed);
+  touchPlaceArmedRef.current = touchPlaceArmed;
 
-  // Live camera & gesture refs
-  const flyPoseRef = useRef<Board3DCameraPose>({ ...BOARD3D_DEFAULT_CAMERA });
-  const flyTargetRef = useRef<Board3DCameraPose>({ ...BOARD3D_DEFAULT_CAMERA });
+  const flyPoseRef = useRef<Board3DCameraPose>({ ...BOARD3D_DEFAULT_CAMERA, fov: cameraLens });
+  const flyTargetRef = useRef<Board3DCameraPose>({ ...BOARD3D_DEFAULT_CAMERA, fov: cameraLens });
   const flyOverrideActiveRef = useRef(false);
   const overviewRef = useRef<OverviewViewState>({ panX: 0, panY: 0, panZ: -1, zoom: 0.72 });
   const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
@@ -256,6 +294,13 @@ export function BoardWorkspace() {
         ? 'overview-side'
         : 'overview-top';
 
+  // Keep live target FOV synced when user drags Lens slider
+  useEffect(() => {
+    flyTargetRef.current.fov = cameraLens;
+    flyPoseRef.current.fov = cameraLens;
+    needsRenderRef.current = true;
+  }, [cameraLens]);
+
   // Preload lyric fonts (including Devanagari fallback) so 3D text refreshes cleanly
   useEffect(() => {
     const fonts = Array.from(
@@ -265,18 +310,43 @@ export function BoardWorkspace() {
         'Noto Sans Devanagari',
         lyricStyle.font,
         ...lyricLines.map((l) => l.styleOverride?.font).filter((f): f is string => Boolean(f)),
-      ])
+      ]),
     );
     void ensureFontFamiliesLoaded(fonts).then(() => {
       needsRenderRef.current = true;
     });
   }, [lyricStyle.font, lyricLines.length]);
 
-  useEffect(() => () => {
-    if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
-  }, []);
+  useEffect(
+    () => () => {
+      if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+    },
+    [],
+  );
 
-  // Decode song audio -> waveform + beat detection (respects project.audioTrim)
+  // Sync active hidden word at current time marker for ghost text preview
+  const syncGhostWordForTime = useCallback(
+    (t: number, fallbackNext = false) => {
+      const candidate = getActiveHiddenWordAtTime(boardRef.current.lyricLines ?? [], t, fallbackNext);
+      if (candidate && ghostDismissedWordIdRef.current === candidate.id && !fallbackNext) {
+        if (ghostWordRef.current !== null) setGhostWord(null);
+        return;
+      }
+      if (candidate && ghostDismissedWordIdRef.current !== candidate.id) {
+        ghostDismissedWordIdRef.current = null;
+      }
+      if (ghostWordRef.current?.id !== (candidate?.id ?? null)) {
+        setGhostWord(candidate);
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    syncGhostWordForTime(playbackClock.getTime(), touchPlaceArmed);
+  }, [lyricLines, touchPlaceArmed, syncGhostWordForTime]);
+
+  // Decode song audio -> waveform + beat detection
   useEffect(() => {
     const el = audioRef.current;
     if (!el) return;
@@ -332,7 +402,14 @@ export function BoardWorkspace() {
     return () => {
       cancelled = true;
     };
-  }, [project.song?.audioSrc, project.song?.trimStart, project.song?.trimEnd, project.audioTrim?.start, project.audioTrim?.end, project.duration]);
+  }, [
+    project.song?.audioSrc,
+    project.song?.trimStart,
+    project.song?.trimEnd,
+    project.audioTrim?.start,
+    project.audioTrim?.end,
+    project.duration,
+  ]);
 
   // Initialize Three.js pure HD renderer
   useEffect(() => {
@@ -346,7 +423,7 @@ export function BoardWorkspace() {
 
     const renderer = new Board3DRenderer({
       canvas,
-      preserveDrawingBuffer: true, // enables instant spot thumbnail capture
+      preserveDrawingBuffer: true,
       onAsyncLoad: () => {
         needsRenderRef.current = true;
       },
@@ -378,8 +455,8 @@ export function BoardWorkspace() {
       let t = playbackClock.getTime();
       const b = boardRef.current;
       const view = activeRenderView();
+      const defaultFov = clampCameraFov(b.cameraLens ?? BOARD3D_FOV);
 
-      // Preview-this-part loop playback
       const lr = loopRangeRef.current;
       if (playing && lr && t >= lr.end) {
         playbackClock.seek(lr.start);
@@ -387,7 +464,6 @@ export function BoardWorkspace() {
         needsRenderRef.current = true;
       }
 
-      // Desktop WASD / Q / E camera movement in Fly mode
       if (view === 'fly' && keysRef.current.size > 0) {
         const speed = 5.6 * dt;
         const rollSpeed = 52 * dt;
@@ -431,18 +507,20 @@ export function BoardWorkspace() {
         }
       }
 
-      // Smooth damping for game-style glide
       if (flyOverrideActiveRef.current) {
         const alpha = 1 - Math.exp(-12 * dt);
         const cur = flyPoseRef.current;
         const tgt = flyTargetRef.current;
+        const tgtFov = clampCameraFov(tgt.fov ?? defaultFov);
+        const curFov = clampCameraFov(cur.fov ?? defaultFov);
         const diff =
           Math.abs(tgt.x - cur.x) +
           Math.abs(tgt.y - cur.y) +
           Math.abs(tgt.z - cur.z) +
           Math.abs(tgt.roll - cur.roll) +
           Math.abs(tgt.tilt - cur.tilt) +
-          Math.abs(tgt.yaw - cur.yaw);
+          Math.abs(tgt.yaw - cur.yaw) +
+          Math.abs(tgtFov - curFov);
         if (diff > 0.002) {
           cur.x += (tgt.x - cur.x) * alpha;
           cur.y += (tgt.y - cur.y) * alpha;
@@ -450,15 +528,15 @@ export function BoardWorkspace() {
           cur.roll += (tgt.roll - cur.roll) * alpha;
           cur.tilt += (tgt.tilt - cur.tilt) * alpha;
           cur.yaw += (tgt.yaw - cur.yaw) * alpha;
+          cur.fov = curFov + (tgtFov - curFov) * alpha;
           needsRenderRef.current = true;
         }
       } else {
-        const sampled = sampleBoard3DCamera(b.stops, t);
+        const sampled = sampleBoard3DCamera(b.stops, t, defaultFov);
         flyPoseRef.current = { ...sampled };
         flyTargetRef.current = { ...sampled };
       }
 
-      // Record path samples while recording
       if (isRecordingRef.current && playing && now - lastRecordSampleAtRef.current >= 62) {
         lastRecordSampleAtRef.current = now;
         const p = flyPoseRef.current;
@@ -470,6 +548,7 @@ export function BoardWorkspace() {
           roll: p.roll,
           tilt: p.tilt,
           yaw: p.yaw,
+          fov: clampCameraFov(p.fov ?? defaultFov),
         });
       }
 
@@ -504,31 +583,35 @@ export function BoardWorkspace() {
     };
   }, []);
 
-  // Re-sync Three.js and 2D lyric overlay when data changes
   useEffect(() => {
     rendererRef.current?.syncBoard(board3d);
     needsRenderRef.current = true;
   }, [board3d, themeMode, project.aspect, viewMode, overviewSubView, selected, gizmoMode]);
 
-  // Trigger re-render when time marker moves while paused
   useEffect(() => {
-    return playbackClock.subscribe((_t, snap) => {
+    return playbackClock.subscribe((t, snap) => {
       if (snap.playing && !isRecordingRef.current) {
         flyOverrideActiveRef.current = false;
       }
+      syncGhostWordForTime(t, touchPlaceArmedRef.current);
       needsRenderRef.current = true;
     });
-  }, []);
+  }, [syncGhostWordForTime]);
 
-  const handleSeek = useCallback((t: number) => {
-    const clamped = Math.max(0, Math.min(Math.max(0, projectRef.current.duration), t));
-    flyOverrideActiveRef.current = false;
-    playbackClock.seek(clamped);
-    const sampled = sampleBoard3DCamera(boardRef.current.stops, clamped);
-    flyPoseRef.current = { ...sampled };
-    flyTargetRef.current = { ...sampled };
-    needsRenderRef.current = true;
-  }, []);
+  const handleSeek = useCallback(
+    (t: number) => {
+      const clamped = Math.max(0, Math.min(Math.max(0, projectRef.current.duration), t));
+      flyOverrideActiveRef.current = false;
+      playbackClock.seek(clamped);
+      const defaultFov = clampCameraFov(boardRef.current.cameraLens ?? BOARD3D_FOV);
+      const sampled = sampleBoard3DCamera(boardRef.current.stops, clamped, defaultFov);
+      flyPoseRef.current = { ...sampled };
+      flyTargetRef.current = { ...sampled };
+      syncGhostWordForTime(clamped, touchPlaceArmedRef.current);
+      needsRenderRef.current = true;
+    },
+    [syncGhostWordForTime],
+  );
 
   const captureFreshThumb = useCallback((): string | undefined => {
     const renderer = rendererRef.current;
@@ -540,6 +623,7 @@ export function BoardWorkspace() {
       overridePose: flyOverrideActiveRef.current ? flyPoseRef.current : undefined,
       showHelpers: false,
       showGrid: false,
+      disablePostFx: true,
       themeBgHex: getThemeBgHex(themeRef.current),
     });
     const dataUrl = renderer.captureSpotThumbnail(128, 72);
@@ -550,6 +634,7 @@ export function BoardWorkspace() {
   const handleSaveSpot = useCallback(() => {
     const t = playbackClock.getTime();
     const p = flyTargetRef.current;
+    const defaultFov = clampCameraFov(boardRef.current.cameraLens ?? BOARD3D_FOV);
     flyPoseRef.current = { ...p };
     const thumbDataUrl = captureFreshThumb();
     const stopId = upsertBoard3DCameraStop(
@@ -561,13 +646,14 @@ export function BoardWorkspace() {
         roll: Number(p.roll.toFixed(2)),
         tilt: Number(p.tilt.toFixed(2)),
         yaw: Number(p.yaw.toFixed(2)),
+        fov: clampCameraFov(p.fov ?? defaultFov),
         easing: 'ease-in-out',
         smoothness: 'smooth',
         thumbDataUrl,
         targetType: 'manual',
       },
       true,
-      'Save camera spot'
+      'Save camera spot',
     );
     setSelectedStopId(stopId);
     flyOverrideActiveRef.current = false;
@@ -586,6 +672,16 @@ export function BoardWorkspace() {
     }, 800);
   }, [handleSaveSpot]);
 
+  const handleLevelCamera = useCallback(() => {
+    const leveled = levelCameraPose(flyTargetRef.current);
+    flyTargetRef.current = leveled;
+    flyPoseRef.current = { ...leveled };
+    flyOverrideActiveRef.current = true;
+    needsRenderRef.current = true;
+    scheduleAutoSaveSpot();
+    setToast('Camera leveled');
+  }, [scheduleAutoSaveSpot, setToast]);
+
   const handleFitAll = useCallback(() => {
     const renderer = rendererRef.current;
     if (!renderer) return;
@@ -595,14 +691,77 @@ export function BoardWorkspace() {
     needsRenderRef.current = true;
   }, []);
 
-  // Keyboard shortcuts:
-  // Space play/pause | K save spot | Delete remove selected | Ctrl+Z/Y undo/redo
-  // Left/Right +/-0.1s (Shift +/-1s) | Home start | F fit all | ? Shortcuts dialog
+  // Place a word under pointer NDC (or center 0,0) onto a photo surface or camera focus plane
+  const placeWordAtNdc = useCallback(
+    (word: FlattenedBoardWord, ndcX: number, ndcY: number) => {
+      const renderer = rendererRef.current;
+      if (!renderer) return;
+      const view = activeRenderView();
+      const hit = renderer.raycastForPlacement(ndcX, ndcY, view, flyPoseRef.current);
+      updateBoard3DWord(
+        word.id,
+        {
+          shown: true,
+          placed3d: true,
+          x: hit.x,
+          y: hit.y,
+          z: hit.z,
+          rotX: hit.rotX,
+          rotY: hit.rotY,
+          rotZ: hit.rotZ,
+        },
+        true,
+        'Place word',
+      );
+      setSelected({ kind: 'word', id: word.id });
+      setTouchPlaceArmed(false);
+      setToast(hit.hitPhotoId ? `Placed "${word.text}" on photo` : `Placed "${word.text}"`);
+      needsRenderRef.current = true;
+
+      // Advance ghost immediately to the next hidden word so consecutive T presses place seamlessly
+      const t = playbackClock.getTime();
+      const latestLines = useProjectStore.getState().project.board3d?.lyricLines ?? [];
+      const nextHidden = getActiveHiddenWordAtTime(latestLines, t, true);
+      setGhostWord(nextHidden);
+    },
+    [updateBoard3DWord, setToast],
+  );
+
+  const handleShowWordHere = useCallback(
+    (wordId: string) => {
+      const word = flatWords.find((w) => w.id === wordId);
+      if (!word) return;
+      placeWordAtNdc(word, 0, 0);
+    },
+    [flatWords, placeWordAtNdc],
+  );
+
+  const handleTriggerPlaceText = useCallback(
+    (ndcX?: number, ndcY?: number) => {
+      const targetWord =
+        ghostWordRef.current ??
+        getActiveHiddenWordAtTime(boardRef.current.lyricLines ?? [], playbackClock.getTime(), true);
+      if (!targetWord) {
+        if ((boardRef.current.lyricLines ?? []).length === 0) {
+          setToast('Load lyrics first to place words.');
+        } else {
+          setToast('All words are already shown.');
+        }
+        return;
+      }
+      const xNdc = ndcX ?? (pointerPosRef.current.inside ? pointerPosRef.current.ndcX : 0);
+      const yNdc = ndcY ?? (pointerPosRef.current.inside ? pointerPosRef.current.ndcY : 0);
+      placeWordAtNdc(targetWord, xNdc, yNdc);
+    },
+    [placeWordAtNdc, setToast],
+  );
+
+  // Keyboard shortcuts
   useEffect(() => {
     const isEditable = (target: EventTarget | null) => {
       const el = target as HTMLElement | null;
       return Boolean(
-        el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)
+        el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable),
       );
     };
     const onKeyDown = (e: KeyboardEvent) => {
@@ -640,6 +799,21 @@ export function BoardWorkspace() {
         handleSaveSpot();
         return;
       }
+      if (key === 't' && !mod) {
+        e.preventDefault();
+        handleTriggerPlaceText();
+        return;
+      }
+      if (key === 'r' && !mod) {
+        e.preventDefault();
+        setGizmoMode('rotate');
+        return;
+      }
+      if (key === 'g' && !mod) {
+        e.preventDefault();
+        setGizmoMode('translate');
+        return;
+      }
       if (e.key === 'Home') {
         e.preventDefault();
         handleSeek(0);
@@ -647,14 +821,12 @@ export function BoardWorkspace() {
       }
       if (e.key === 'ArrowLeft') {
         e.preventDefault();
-        const step = e.shiftKey ? 1 : 0.1;
-        handleSeek(playbackClock.getTime() - step);
+        handleSeek(playbackClock.getTime() - (e.shiftKey ? 1 : 0.1));
         return;
       }
       if (e.key === 'ArrowRight') {
         e.preventDefault();
-        const step = e.shiftKey ? 1 : 0.1;
-        handleSeek(playbackClock.getTime() + step);
+        handleSeek(playbackClock.getTime() + (e.shiftKey ? 1 : 0.1));
         return;
       }
       if (key === 'f' && !mod && viewModeRef.current === 'overview') {
@@ -667,7 +839,7 @@ export function BoardWorkspace() {
         if (sel) {
           e.preventDefault();
           if (sel.kind === 'photo') removeBoard3DPhoto(sel.id);
-          else deleteBoard3DLyricLine(sel.id);
+          else toggleBoard3DWordShown(sel.id, false);
           setSelected(null);
           needsRenderRef.current = true;
           return;
@@ -675,6 +847,11 @@ export function BoardWorkspace() {
       }
       if (e.code === 'Escape') {
         setShowShortcuts(false);
+        setTouchPlaceArmed(false);
+        if (ghostWordRef.current) {
+          ghostDismissedWordIdRef.current = ghostWordRef.current.id;
+          setGhostWord(null);
+        }
         setSelected(null);
         setSelectedStopId(null);
         setLoopRange(null);
@@ -700,10 +877,11 @@ export function BoardWorkspace() {
     tourStep,
     setBoard3DViewFlags,
     handleSaveSpot,
+    handleTriggerPlaceText,
     handleSeek,
     handleFitAll,
     removeBoard3DPhoto,
-    deleteBoard3DLyricLine,
+    toggleBoard3DWordShown,
     scheduleAutoSaveSpot,
   ]);
 
@@ -725,10 +903,8 @@ export function BoardWorkspace() {
         if (fileInputRef.current) fileInputRef.current.value = '';
       }
     },
-    [addBoard3DPhotos, setToast, tourStep]
+    [addBoard3DPhotos, setToast, tourStep],
   );
-
-
 
   const handleUpdateSpotView = (stopId: string) => {
     const p = flyPoseRef.current;
@@ -742,10 +918,11 @@ export function BoardWorkspace() {
         roll: Number(p.roll.toFixed(2)),
         tilt: Number(p.tilt.toFixed(2)),
         yaw: Number(p.yaw.toFixed(2)),
+        fov: clampCameraFov(p.fov ?? cameraLens),
         thumbDataUrl,
       },
       true,
-      'Update camera spot'
+      'Update camera spot',
     );
     flyOverrideActiveRef.current = false;
     setToast('Updated camera spot to current view');
@@ -756,7 +933,7 @@ export function BoardWorkspace() {
       stopId,
       { smoothness, easing: smoothnessToEasing(smoothness) },
       true,
-      `Change smoothness (${smoothness})`
+      `Change smoothness (${smoothness})`,
     );
   };
 
@@ -816,6 +993,7 @@ export function BoardWorkspace() {
       config,
       mode,
       beats,
+      defaultFov: cameraLens,
     });
     replaceBoard3DCameraStops(result.stops, true, 'Auto camera path');
     setBoard3DLastAutoCamera(config);
@@ -847,8 +1025,6 @@ export function BoardWorkspace() {
     setToast('Restored previous camera spots');
   };
 
-
-
   const handleResetCamera = () => {
     const sorted = [...board3d.stops].sort((a, b) => a.time - b.time);
     const first = sorted[0] ?? BOARD3D_DEFAULT_CAMERA;
@@ -859,6 +1035,7 @@ export function BoardWorkspace() {
       roll: first.roll,
       tilt: first.tilt,
       yaw: first.yaw,
+      fov: clampCameraFov(first.fov ?? cameraLens),
     };
     flyTargetRef.current = { ...flyPoseRef.current };
     flyOverrideActiveRef.current = sorted.length === 0;
@@ -875,44 +1052,40 @@ export function BoardWorkspace() {
       return;
     }
     const count = loadBoard3DLyricsFromTracks();
-    setToast(`Loaded ${count} lyric lines (hidden until you show them)`);
+    setToast(`Loaded ${count} lines — words stay hidden until you place or show them`);
   };
 
-  const handleShowLyricHere = () => {
-    const t = playbackClock.getTime();
-    const revealed = showBoard3DLyricHere(t);
-    if (revealed) {
-      setSelected({ kind: 'lyric', id: revealed.lineId });
-      setToast(`Shown: "${revealed.text.slice(0, 26)}"`);
-    } else if (lyricLines.length === 0) {
-      setToast('Tap "Load lyrics" or drag on the Lyrics row to type lyrics.');
-    } else {
-      setToast('Every lyric line is already shown.');
-    }
-    needsRenderRef.current = true;
-  };
-
-  // --- Pointer & Multi-Touch Handlers (supports both Photos and 3D Lyrics) ---
+  // --- Pointer & Multi-Touch Handlers ---
   const getEntityPose = (entity: SceneEntityRef) => {
     if (entity.kind === 'photo') {
       const p = boardRef.current.photos.find((item) => item.id === entity.id);
       if (!p) return null;
       return { x: p.x, y: p.y, z: p.z, rotX: p.rotX, rotY: p.rotY, rotZ: p.rotZ, scale: p.scale };
     }
-    const l = (boardRef.current.lyricLines ?? []).find((item) => item.lineId === entity.id);
-    if (!l) return null;
-    if (l.placed3d) {
+    const fw = flatWords.find((item) => item.id === entity.id);
+    if (!fw) return null;
+    const w = fw.word;
+    if (w.placed3d && w.x !== undefined && w.y !== undefined && w.z !== undefined) {
       return {
-        x: l.x ?? 0,
-        y: l.y ?? 0,
-        z: l.z ?? 0,
-        rotX: l.rotX ?? 0,
-        rotY: l.rotY ?? 0,
-        rotZ: l.rotZ ?? 0,
-        scale: l.scale ?? 1,
+        x: w.x,
+        y: w.y,
+        z: w.z,
+        rotX: w.rotX ?? 0,
+        rotY: w.rotY ?? 0,
+        rotZ: w.rotZ ?? 0,
+        scale: w.scale ?? 1,
       };
     }
-    return compute3DLyricPoseInFrontOfCamera(boardRef.current.stops, l.start);
+    const pose = rendererRef.current?.raycastForPlacement(0, 0, activeRenderView(), flyPoseRef.current);
+    return {
+      x: pose?.x ?? 0,
+      y: pose?.y ?? 0,
+      z: pose?.z ?? 2,
+      rotX: pose?.rotX ?? 0,
+      rotY: pose?.rotY ?? 0,
+      rotZ: pose?.rotZ ?? 0,
+      scale: 1,
+    };
   };
 
   const applyLiveEntityPose = (
@@ -921,19 +1094,22 @@ export function BoardWorkspace() {
     pose: { x?: number; y?: number; z?: number; rotX?: number; rotY?: number; rotZ?: number; scale?: number },
   ) => {
     if (entity.kind === 'photo') renderer.applyLivePhotoPose(entity.id, pose);
-    else renderer.applyLiveLyricPose(entity.id, pose);
+    else renderer.applyLiveWordPose(entity.id, pose);
   };
 
-  const handleResetLyricInFrontOfCamera = (lineId: string) => {
-    const pose = compute3DLyricPoseInFrontOfCamera(
-      boardRef.current.stops,
-      playbackClock.getTime(),
-      4.6,
-      -0.35,
-    );
-    updateBoard3DLyricLine(lineId, { placed3d: true, ...pose }, 'Reset lyric in front of camera');
-    needsRenderRef.current = true;
-    setToast('Moved lyric in front of camera');
+  const updatePointerTracking = (e: React.PointerEvent<HTMLDivElement>) => {
+    const host = canvasHostRef.current;
+    if (!host) return;
+    const rect = host.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const ndcX = (x / rect.width) * 2 - 1;
+    const ndcY = -(y / rect.height) * 2 + 1;
+    pointerPosRef.current = { x, y, ndcX, ndcY, inside: true };
+    if (ghostElRef.current) {
+      ghostElRef.current.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0) translate(-50%, -120%)`;
+    }
   };
 
   const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -943,6 +1119,17 @@ export function BoardWorkspace() {
     const host = canvasHostRef.current;
     const renderer = rendererRef.current;
     if (!host || !renderer) return;
+
+    updatePointerTracking(e);
+    const rect = host.getBoundingClientRect();
+    const ndcX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    const ndcY = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+    // Touch placement mode: tapping anywhere places the active/next hidden word
+    if (touchPlaceArmedRef.current) {
+      handleTriggerPlaceText(ndcX, ndcY);
+      return;
+    }
 
     host.setPointerCapture(e.pointerId);
     pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -970,8 +1157,15 @@ export function BoardWorkspace() {
 
     if (viewModeRef.current === 'fly') {
       flyOverrideActiveRef.current = true;
+      const dragMode: 'move' | 'look' | 'zoom' =
+        e.button === 2
+          ? 'look'
+          : e.pointerType === 'touch'
+            ? touchNavModeRef.current
+            : 'move';
       activeGestureRef.current = {
         kind: 'fly-drag',
+        mode: dragMode,
         startX: e.clientX,
         startY: e.clientY,
         startTarget: { ...flyTargetRef.current },
@@ -979,10 +1173,6 @@ export function BoardWorkspace() {
       return;
     }
 
-    // Overview: pick Move handles first so they win over photo/lyric dragging
-    const rect = host.getBoundingClientRect();
-    const ndcX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-    const ndcY = -((e.clientY - rect.top) / rect.height) * 2 + 1;
     const view = activeRenderView();
     const hit = renderer.pick(ndcX, ndcY, view);
 
@@ -1005,7 +1195,7 @@ export function BoardWorkspace() {
       }
     }
 
-    if (hit?.kind === 'photo' || hit?.kind === 'lyric') {
+    if (hit?.kind === 'photo' || hit?.kind === 'word') {
       const entity: SceneEntityRef = { kind: hit.kind, id: hit.id };
       setSelected(entity);
       selectedRef.current = entity;
@@ -1038,6 +1228,9 @@ export function BoardWorkspace() {
   };
 
   const handleStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    updatePointerTracking(e);
+    if (!pointerInsideStage) setPointerInsideStage(true);
+
     if (!pointersRef.current.has(e.pointerId)) return;
     pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const host = canvasHostRef.current;
@@ -1092,13 +1285,30 @@ export function BoardWorkspace() {
 
     if (gesture.kind === 'fly-drag') {
       const basis = getCameraBasis(gesture.startTarget);
-      const speed = 0.018;
-      flyTargetRef.current = {
-        ...gesture.startTarget,
-        x: gesture.startTarget.x - basis.right.x * dxPx * speed + basis.up.x * dyPx * speed,
-        y: gesture.startTarget.y - basis.right.y * dxPx * speed + basis.up.y * dyPx * speed,
-        z: gesture.startTarget.z - basis.right.z * dxPx * speed + basis.up.z * dyPx * speed,
-      };
+      if (gesture.mode === 'look') {
+        const lookSens = 0.22;
+        flyTargetRef.current = {
+          ...gesture.startTarget,
+          yaw: Number((gesture.startTarget.yaw - dxPx * lookSens).toFixed(2)),
+          tilt: Number(Math.max(-80, Math.min(80, gesture.startTarget.tilt - dyPx * lookSens)).toFixed(2)),
+        };
+      } else if (gesture.mode === 'zoom') {
+        const dolly = -dyPx * 0.032;
+        flyTargetRef.current = {
+          ...gesture.startTarget,
+          x: gesture.startTarget.x + basis.forward.x * dolly,
+          y: gesture.startTarget.y + basis.forward.y * dolly,
+          z: gesture.startTarget.z + basis.forward.z * dolly,
+        };
+      } else {
+        const speed = 0.018;
+        flyTargetRef.current = {
+          ...gesture.startTarget,
+          x: gesture.startTarget.x - basis.right.x * dxPx * speed + basis.up.x * dyPx * speed,
+          y: gesture.startTarget.y - basis.right.y * dxPx * speed + basis.up.y * dyPx * speed,
+          z: gesture.startTarget.z - basis.right.z * dxPx * speed + basis.up.z * dyPx * speed,
+        };
+      }
       needsRenderRef.current = true;
       return;
     }
@@ -1172,8 +1382,13 @@ export function BoardWorkspace() {
           renderer?.resetLivePhotoScale(g.entity.id);
           updateBoard3DPhoto(g.entity.id, { scale: g.currentPose.scale, rotZ: g.currentPose.rotZ }, true, 'Resize photo');
         } else {
-          renderer?.resetLiveLyricScale(g.entity.id);
-          updateBoard3DLyricLine(g.entity.id, { placed3d: true, scale: g.currentPose.scale, rotZ: g.currentPose.rotZ }, 'Resize lyric');
+          renderer?.resetLiveWordScale(g.entity.id);
+          updateBoard3DWord(
+            g.entity.id,
+            { placed3d: true, scale: g.currentPose.scale, rotZ: g.currentPose.rotZ },
+            true,
+            'Resize word',
+          );
         }
       }
       pinchStartRef.current = null;
@@ -1188,14 +1403,15 @@ export function BoardWorkspace() {
           gesture.entity.id,
           { x: p.x, y: p.y, z: p.z, rotX: p.rotX, rotY: p.rotY, rotZ: p.rotZ, scale: p.scale },
           true,
-          gesture.kind === 'gizmo' ? 'Adjust photo' : 'Move photo'
+          gesture.kind === 'gizmo' ? 'Adjust photo' : 'Move photo',
         );
       } else {
-        renderer?.resetLiveLyricScale(gesture.entity.id);
-        updateBoard3DLyricLine(
+        renderer?.resetLiveWordScale(gesture.entity.id);
+        updateBoard3DWord(
           gesture.entity.id,
           { placed3d: true, x: p.x, y: p.y, z: p.z, rotX: p.rotX, rotY: p.rotY, rotZ: p.rotZ, scale: p.scale },
-          gesture.kind === 'gizmo' ? 'Adjust 3D lyric' : 'Move 3D lyric'
+          true,
+          gesture.kind === 'gizmo' ? 'Adjust word' : 'Move word',
         );
       }
     }
@@ -1205,9 +1421,7 @@ export function BoardWorkspace() {
     needsRenderRef.current = true;
   };
 
-  // Non-passive wheel handler on the preview stage:
-  // - Plain wheel dollies closer/farther (Fly) or zooms (Overview)
-  // - Alt + wheel tilts the camera sideways (roll)
+  // Non-passive wheel handler on the preview stage
   useEffect(() => {
     const el = stageRef.current;
     if (!el) return;
@@ -1248,11 +1462,12 @@ export function BoardWorkspace() {
   const aspectDims = ASPECT_DIMENSIONS[project.aspect] || ASPECT_DIMENSIONS['9:16'];
   const selectedPhoto: Board3DPhoto | null =
     selected?.kind === 'photo' ? board3d.photos.find((p) => p.id === selected.id) ?? null : null;
-  const selectedLyric: Board2DLyricLine | null =
-    selected?.kind === 'lyric' ? lyricLines.find((l) => l.lineId === selected.id) ?? null : null;
+  const selectedWord: FlattenedBoardWord | null =
+    selected?.kind === 'word' ? flatWords.find((w) => w.id === selected.id) ?? null : null;
 
   const showSaveHint = !board3d.hintsDismissed?.saveSpot && board3d.photos.length > 0 && board3d.stops.length === 0;
-  const showLyricsHint = !board3d.hintsDismissed?.lyrics && lyricLines.length > 0 && hiddenLyricCount === lyricLines.length;
+  const showLyricsHint =
+    !board3d.hintsDismissed?.lyrics && wordCounts.total > 0 && wordCounts.shown === 0;
 
   return (
     <div
@@ -1398,12 +1613,18 @@ export function BoardWorkspace() {
         )}
       />
 
-      {/* Main pure HD camera viewport */}
+      {/* Main pure HD camera viewport + action dock beside responsive inspector */}
       <main className="b3d-main">
+        <div className="b3d-stage-col">
         <div
           ref={stageRef}
-          className="b3d-stage"
+          className={`b3d-stage ${touchPlaceArmed ? 'is-place-armed' : ''}`}
           style={{ aspectRatio: `${aspectDims.width} / ${aspectDims.height}` }}
+          onContextMenu={(e) => e.preventDefault()}
+          onPointerLeave={() => {
+            pointerPosRef.current.inside = false;
+            setPointerInsideStage(false);
+          }}
         >
           <div
             ref={canvasHostRef}
@@ -1414,7 +1635,32 @@ export function BoardWorkspace() {
             onPointerCancel={handleStagePointerUp}
           />
 
-          {/* Floating top-left mode toggle: Fly | Overview (+ Top | Side, Fit all, Reset) */}
+          {/* Ghost word preview following pointer (zero React re-renders during mousemove) */}
+          {ghostWord && (pointerInsideStage || touchPlaceArmed) && (
+            <button
+              ref={ghostElRef}
+              type="button"
+              data-testid="board3d-word-ghost"
+              onClick={() =>
+                handleTriggerPlaceText(
+                  pointerPosRef.current.inside ? pointerPosRef.current.ndcX : 0,
+                  pointerPosRef.current.inside ? pointerPosRef.current.ndcY : 0,
+                )
+              }
+              className="b3d-word-ghost"
+              style={
+                touchPlaceArmed && !pointerInsideStage
+                  ? { left: '50%', top: '42%', transform: 'translate(-50%, -50%)' }
+                  : undefined
+              }
+              title="Click or press T to place word here"
+            >
+              <span className="b3d-word-ghost-key">T</span>
+              <span>{ghostWord.text}</span>
+            </button>
+          )}
+
+          {/* Floating top-left mode toggle: Fly | Overview (+ Front/Top, Fit all, Touch Move|Look|Zoom) */}
           <div className="b3d-float-tl">
             <div className="b3d-seg">
               <button
@@ -1442,7 +1688,26 @@ export function BoardWorkspace() {
               </button>
             </div>
 
-            {viewMode === 'overview' && (
+            {viewMode === 'fly' ? (
+              <div className="b3d-seg b3d-touch-nav-seg" aria-label="Touch drag mode">
+                {(
+                  [
+                    { id: 'move', label: 'Move' },
+                    { id: 'look', label: 'Look' },
+                    { id: 'zoom', label: 'Zoom' },
+                  ] as const
+                ).map((mode) => (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    onClick={() => setTouchNavMode(mode.id)}
+                    className={`b3d-seg-btn b3d-seg-btn-sm ${touchNavMode === mode.id ? 'is-active' : ''}`}
+                  >
+                    {mode.label}
+                  </button>
+                ))}
+              </div>
+            ) : (
               <>
                 <div className="b3d-seg">
                   <button
@@ -1481,7 +1746,7 @@ export function BoardWorkspace() {
 
           {/* Floating top-right lyrics quick buttons */}
           <div className="b3d-float-tr">
-            {lyricLines.length === 0 ? (
+            {wordCounts.total === 0 && (
               <button
                 type="button"
                 onClick={handleLoadLyrics}
@@ -1491,30 +1756,6 @@ export function BoardWorkspace() {
                 <Type className="h-3.5 w-3.5" />
                 <span>Load lyrics</span>
               </button>
-            ) : (
-              <>
-                {hiddenLyricCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleShowLyricHere}
-                    className="b3d-mini-btn"
-                    data-testid="board3d-show-lyric-here"
-                  >
-                    <Eye className="h-3.5 w-3.5" />
-                    <span>Show lyric here</span>
-                  </button>
-                )}
-                {hiddenLyricCount > 1 && (
-                  <button
-                    type="button"
-                    onClick={showAllBoard3DLyrics}
-                    className="b3d-mini-btn"
-                    data-testid="board3d-show-all-lyrics"
-                  >
-                    <span>Show all</span>
-                  </button>
-                )}
-              </>
             )}
           </div>
 
@@ -1620,14 +1861,24 @@ export function BoardWorkspace() {
               <span className="text-sm font-bold">Drop photos here</span>
             </div>
           )}
-
         </div>
 
-        {/* Reserved action dock BELOW the preview (zero overlap with video/lyrics) */}
+        {/* Reserved action dock BELOW the preview (zero overlap with video/words) */}
         <div className="b3d-action-dock" role="region" aria-label="Camera controls">
-          {(showSaveHint || showLyricsHint || altWheelHintVisible) && (
+          {(touchPlaceArmed || showSaveHint || showLyricsHint || altWheelHintVisible) && (
             <div className="b3d-hint-row">
-              {showSaveHint ? (
+              {touchPlaceArmed ? (
+                <div className="b3d-hint-line">
+                  <span>
+                    {ghostWord
+                      ? `Tap anywhere on the preview to place "${ghostWord.text}"`
+                      : 'All words are shown — select one on the timeline to adjust.'}
+                  </span>
+                  <button type="button" onClick={() => setTouchPlaceArmed(false)} aria-label="Cancel place text">
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              ) : showSaveHint ? (
                 <div className="b3d-hint-line">
                   <span>Move the camera, then tap Save camera spot (K).</span>
                   <button type="button" onClick={() => dismissBoard3DHint('saveSpot')} aria-label="Dismiss hint">
@@ -1636,14 +1887,14 @@ export function BoardWorkspace() {
                 </div>
               ) : showLyricsHint ? (
                 <div className="b3d-hint-line">
-                  <span>Tap "Show lyric here" to place lines at the time marker.</span>
+                  <span>Point at a photo and press T (or tap T Text) to place each word.</span>
                   <button type="button" onClick={() => dismissBoard3DHint('lyrics')} aria-label="Dismiss hint">
                     <X className="h-3 w-3" />
                   </button>
                 </div>
               ) : (
                 <div className="b3d-hint-line">
-                  <span>Scroll to move closer/farther · Alt + scroll to tilt sideways.</span>
+                  <span>Right-drag to look · Wheel closer/farther · Alt+Wheel tilt sideways.</span>
                   <button
                     type="button"
                     aria-label="Dismiss hint"
@@ -1661,6 +1912,50 @@ export function BoardWorkspace() {
             </div>
           )}
 
+          {showLensPanel && (
+            <div className="b3d-lens-drawer" data-testid="board3d-lens-panel">
+              <div className="b3d-lens-row">
+                <label className="b3d-inline-slider">
+                  <span>Lens</span>
+                  <input
+                    type="range"
+                    min={BOARD3D_MIN_FOV}
+                    max={BOARD3D_MAX_FOV}
+                    step={1}
+                    value={cameraLens}
+                    aria-label="Lens"
+                    data-testid="board3d-lens-slider"
+                    onChange={(e) => setBoard3DCameraLens(Number(e.target.value))}
+                  />
+                  <span className="w-8 text-right tabular-nums">{Math.round(cameraLens)}°</span>
+                </label>
+
+                <button
+                  type="button"
+                  onClick={handleLevelCamera}
+                  className="b3d-sel-pill"
+                  data-testid="board3d-level-camera"
+                >
+                  <Compass className="h-3.5 w-3.5" />
+                  <span>Level camera</span>
+                </button>
+
+                <label className="b3d-autosave-toggle">
+                  <input
+                    type="checkbox"
+                    checked={softFocus}
+                    onChange={(e) => setBoard3DSoftFocus(e.target.checked)}
+                    data-testid="board3d-soft-focus-toggle"
+                  />
+                  <span>Soft focus</span>
+                </label>
+              </div>
+              <div className="text-[10px] text-[var(--m3-on-surface-variant)]">
+                Wide lens exaggerates perspective
+              </div>
+            </div>
+          )}
+
           <div className="b3d-action-dock-row">
             <button
               type="button"
@@ -1671,6 +1966,36 @@ export function BoardWorkspace() {
             >
               <Camera className="h-5 w-5" />
               <span>Save camera spot</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (wordCounts.total === 0) {
+                  handleLoadLyrics();
+                } else {
+                  setTouchPlaceArmed((prev) => !prev);
+                }
+              }}
+              aria-pressed={touchPlaceArmed}
+              data-testid="board3d-place-text-btn"
+              title="Place word under pointer (T)"
+              className={`b3d-action-chip ${touchPlaceArmed ? 'is-active' : ''}`}
+            >
+              <Type className="h-4 w-4" />
+              <span>T Text</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowLensPanel((v) => !v)}
+              aria-pressed={showLensPanel}
+              data-testid="board3d-lens-btn"
+              title="Camera lens, level camera, soft focus"
+              className={`b3d-action-chip ${showLensPanel ? 'is-active' : ''}`}
+            >
+              <SlidersHorizontal className="h-4 w-4" />
+              <span>Lens {Math.round(cameraLens)}°</span>
             </button>
 
             <button
@@ -1730,47 +2055,45 @@ export function BoardWorkspace() {
             <span>Auto-save spot when I stop moving</span>
           </label>
         </div>
+        </div>
 
-        {/* Selection toolbar for selected photo OR selected 3D lyric line */}
-        {(selectedPhoto || selectedLyric) && (
+        {/* Selection toolbar for selected photo OR selected word */}
+        {(selectedPhoto || selectedWord) && (
           <BoardSelectionToolbar
             selectedPhoto={selectedPhoto}
-            selectedLyric={selectedLyric}
+            selectedWord={selectedWord}
             baseLyricStyle={lyricStyle}
             gizmoMode={gizmoMode}
             gizmoSnap={board3d.gizmoSnap}
-            lyricScope={lyricScope}
+            wordScope={wordScope}
             onSetGizmoMode={setGizmoMode}
             onToggleSnap={() => setBoard3DGizmoOptions({ gizmoSnap: !board3d.gizmoSnap })}
-            onSetLyricScope={setLyricScope}
+            onSetWordScope={setWordScope}
             onUpdatePhoto={(id, patch, rec, label) => updateBoard3DPhoto(id, patch, rec, label)}
             onDuplicatePhoto={duplicateBoard3DPhoto}
             onDeletePhoto={(id) => {
               removeBoard3DPhoto(id);
               setSelected(null);
             }}
-            onUpdateLyricLine={(id, patch, label) => updateBoard3DLyricLine(id, patch, label)}
-            onResetLyricInFrontOfCamera={handleResetLyricInFrontOfCamera}
-            onDeleteLyricLine={(id) => {
-              deleteBoard3DLyricLine(id);
-              setSelected(null);
-            }}
-            onUpdateLyricStyle={(patch, scope, lineId, rec) =>
-              updateBoard3DLyricStyle(patch, scope, lineId, rec)
+            onUpdateWord={(id, patch, rec, label) => updateBoard3DWord(id, patch, rec, label)}
+            onToggleWordShown={(id, shown) => toggleBoard3DWordShown(id, shown)}
+            onShowWordHere={handleShowWordHere}
+            onUpdateWordStyle={(patch, scope, wordId, rec) =>
+              updateBoard3DWordStyle(patch, scope, wordId, rec)
             }
             onClose={() => setSelected(null)}
           />
         )}
       </main>
 
-      {/* Bottom timeline with numbered spot thumbnail chips + Lyrics drag-to-type + Audio waveform */}
+      {/* Bottom single timeline with Camera, virtualized Words, and Audio waveform */}
       <Board3DTimeline
         duration={project.duration}
         stops={board3d.stops}
         lyrics={lyricLines}
         waveform={waveform}
         selectedStopId={selectedStopId}
-        selectedLyricId={selected?.kind === 'lyric' ? selected.id : null}
+        selectedWordId={selected?.kind === 'word' ? selected.id : null}
         loopRange={loopRange}
         onSelectStop={setSelectedStopId}
         onUpdateStopView={handleUpdateSpotView}
@@ -1784,10 +2107,26 @@ export function BoardWorkspace() {
         }}
         onPreviewPart={handlePreviewPart}
         onClearLoop={() => setLoopRange(null)}
-        onSelectLyric={(lineId) => setSelected({ kind: 'lyric', id: lineId })}
+        onSelectWord={(wordId) => setSelected({ kind: 'word', id: wordId })}
+        onShowLineWords={(lineId) =>
+          showLineBoard3DWords(lineId, (idx, total) => {
+            const hit = rendererRef.current?.raycastForPlacement(
+              ((idx - (total - 1) / 2) * 0.14),
+              0,
+              activeRenderView(),
+              flyPoseRef.current,
+            );
+            return hit ? { placed3d: true, ...hit } : { placed3d: false };
+          })
+        }
+        onShowAllWords={() => showAllBoard3DWords()}
+        onHideAllWords={() => hideAllBoard3DWords()}
         onTypeLyricsRange={(start, end, text) => {
           const id = addCustomBoard3DLyricRange(start, end, text);
-          if (id) setSelected({ kind: 'lyric', id });
+          if (id) {
+            const firstWordId = `${id}:w:0`;
+            setSelected({ kind: 'word', id: firstWordId });
+          }
         }}
         onSeek={handleSeek}
       />
@@ -1828,9 +2167,11 @@ export function BoardWorkspace() {
             <div className="b3d-sheet-body">
               <div className="b3d-shortcuts-grid">
                 {[
-                  ['Space', 'Play or pause'],
+                  ['T', 'Place hidden word at pointer'],
+                  ['G / R', 'Move or Tilt handles'],
                   ['K', 'Save camera spot'],
-                  ['Delete', 'Remove selected photo or lyric'],
+                  ['Space', 'Play or pause'],
+                  ['Delete', 'Remove photo or hide word'],
                   ['Ctrl + Z', 'Undo'],
                   ['Ctrl + Shift + Z', 'Redo'],
                   ['← / →', 'Move time marker 0.1s'],
@@ -1839,6 +2180,7 @@ export function BoardWorkspace() {
                   ['F', 'Fit all photos (Overview)'],
                   ['W A S D', 'Move camera'],
                   ['Q / E', 'Tilt sideways'],
+                  ['Right-drag', 'Look up/down & left/right'],
                   ['Wheel', 'Closer / farther (preview) or move marker (timeline)'],
                   ['Alt + Wheel', 'Tilt sideways over preview'],
                   ['Ctrl + Wheel', 'Zoom timeline'],

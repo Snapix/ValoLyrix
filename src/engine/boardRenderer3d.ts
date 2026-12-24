@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { Text as TroikaText, preloadFont } from 'troika-three-text';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { BokehPass } from 'three/examples/jsm/postprocessing/BokehPass.js';
 import type {
   AspectRatio,
   Board2DLyricLine,
@@ -9,6 +12,8 @@ import type {
   Board3DCameraStop,
   Board3DPhoto,
   Board3DSettings,
+  Board3DTextFacing,
+  Board3DTextPreset,
   BoardFrameStyle,
   BoardGizmoMode,
 } from '../types/project';
@@ -18,7 +23,11 @@ import {
   BOARD3D_FOV,
   BOARD3D_NEAR,
   buildCameraPathPoints,
+  clampCameraFov,
   compute3DLyricPoseInFrontOfCamera,
+  computeFocusPlanePlacement,
+  computeSurfacePlacement,
+  getCameraBasis,
   getPhotoWorldSize,
   sampleBoard3DCamera,
 } from './boardCamera3d';
@@ -29,6 +38,15 @@ const DEVANAGARI_FONT_URL =
   'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/notosansdevanagari/NotoSansDevanagari%5Bwdth%2Cwght%5D.ttf';
 const LATIN_FALLBACK_URL =
   'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/plusjakartasans/PlusJakartaSans%5Bwght%5D.ttf';
+
+const FONT_URLS: Record<string, string> = {
+  'Plus Jakarta Sans': LATIN_FALLBACK_URL,
+  Montserrat: 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/montserrat/Montserrat%5Bwght%5D.ttf',
+  'Playfair Display': 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/playfairdisplay/PlayfairDisplay%5Bwght%5D.ttf',
+  'Space Grotesk': 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/spacegrotesk/SpaceGrotesk%5Bwght%5D.ttf',
+  'Noto Sans': 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/notosans/NotoSans%5Bwdth%2Cwght%5D.ttf',
+  'Noto Sans Devanagari': DEVANAGARI_FONT_URL,
+};
 
 export type BoardRenderView = 'fly' | 'overview-top' | 'overview-side';
 export type GizmoAxis = 'x' | 'y' | 'z' | 'xy' | 'uniform';
@@ -53,6 +71,17 @@ export interface Board3DRenderOptions {
   showHelpers?: boolean; // camera path + move handles + selection border (false during export)
   showGrid?: boolean;
   themeBgHex?: number;
+  disablePostFx?: boolean;
+}
+
+export interface WordPlacementHit {
+  x: number;
+  y: number;
+  z: number;
+  rotX: number;
+  rotY: number;
+  rotZ: number;
+  hitPhotoId: string | null;
 }
 
 interface PhotoEntry {
@@ -65,33 +94,45 @@ interface PhotoEntry {
   frameStyle: BoardFrameStyle;
   width: number;
   height: number;
+  pose: { x: number; y: number; z: number; rotX: number; rotY: number; rotZ: number };
 }
 
-interface LyricWordEntry {
-  mesh: TroikaText;
-  word: Board2DLyricWord;
-  baseX: number;
-  baseY: number;
-  fullText: string;
-  lastText: string;
-}
-
-interface LyricEntry {
+interface WordEntry {
+  id: string;
+  lineId: string;
+  wordIndex: number;
   group: THREE.Group;
-  words: LyricWordEntry[];
+  mainMesh: TroikaText;
+  extrudeMeshes: TroikaText[];
+  glassCardMesh: THREE.Mesh | null;
+  glassBorderMesh: THREE.LineLoop | null;
   pickPlane: THREE.Mesh;
   outlineMesh: THREE.LineLoop;
+  word: Board2DLyricWord;
   line: Board2DLyricLine;
+  style: Board2DLyricStyle;
+  facing: Board3DTextFacing;
   styleKey: string;
   textKey: string;
+  fullText: string;
+  lastText: string;
   baseScale: number;
   baseFontSize: number;
+  baseX: number;
+  baseY: number;
+  baseZ: number;
+  baseRotX: number;
+  baseRotY: number;
+  baseRotZ: number;
+  liveOverride: boolean;
 }
 
 const _vec2 = new THREE.Vector2();
 const _vec3A = new THREE.Vector3();
+const _vec3B = new THREE.Vector3();
 const _euler = new THREE.Euler();
 const _quat = new THREE.Quaternion();
+const _colorTmp = new THREE.Color();
 
 function detectSoftwareWebGL(): boolean {
   if (typeof document === 'undefined') return true;
@@ -145,11 +186,20 @@ function createPlaceholderTexture(label: string): THREE.CanvasTexture {
   return tex;
 }
 
+function darkenHex(hex: string, factor = 0.38): string {
+  try {
+    _colorTmp.set(hex || '#FFFFFF');
+    _colorTmp.multiplyScalar(factor);
+    return `#${_colorTmp.getHexString()}`;
+  } catch {
+    return '#1E1B24';
+  }
+}
+
 /**
  * Pure HD Three.js WebGL renderer shared by BOTH live preview and video export.
- * Photos render at original resolution (up to WebGL MAX_TEXTURE_SIZE) with
- * trilinear mipmaps, max anisotropy, sRGB color space, and zero tone mapping,
- * shadow, fog, or frame distortion. No lyric objects exist in the 3D scene.
+ * Renders full-resolution photos, per-word 3D Troika typography (Clean, Bold outline,
+ * Neon glow, Gradient, Glass, 3D thick), optional Bokeh soft focus, and Overview helpers.
  */
 export class Board3DRenderer {
   public readonly renderer: THREE.WebGLRenderer;
@@ -172,7 +222,7 @@ export class Board3DRenderer {
   private readonly raycaster = new THREE.Raycaster();
 
   private photoEntries = new Map<string, PhotoEntry>();
-  private lyricEntries = new Map<string, LyricEntry>();
+  private wordEntries = new Map<string, WordEntry>();
   private pendingLoads = new Set<string>();
   private disposed = false;
 
@@ -181,6 +231,13 @@ export class Board3DRenderer {
   private gizmoScaleGroup = new THREE.Group();
   private gizmoHitTargets: THREE.Object3D[] = [];
   private gizmoVisualMats = new Map<GizmoAxis, THREE.MeshBasicMaterial[]>();
+
+  private composer: EffectComposer | null = null;
+  private renderPass: RenderPass | null = null;
+  private bokehPass: BokehPass | null = null;
+  private postFxFailed = false;
+  private viewportW = 360;
+  private viewportH = 640;
 
   private currentAspect: AspectRatio = '9:16';
   private onAsyncLoad?: () => void;
@@ -197,7 +254,6 @@ export class Board3DRenderer {
       alpha: false,
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    // No tone mapping so photos display with exact imported colors & contrast
     this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     this.maxAnisotropy = Math.max(1, this.renderer.capabilities.getMaxAnisotropy());
@@ -207,7 +263,6 @@ export class Board3DRenderer {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x0e0d11);
 
-    // Cameras
     this.flyCamera = new THREE.PerspectiveCamera(BOARD3D_FOV, 9 / 16, BOARD3D_NEAR, BOARD3D_FAR);
     this.flyCamera.rotation.order = 'YXZ';
     this.overviewCamera = new THREE.OrthographicCamera(-9, 9, 9, -9, -120, 120);
@@ -216,32 +271,41 @@ export class Board3DRenderer {
     this.scene.add(this.lyricsGroup);
     this.scene.add(this.helpersGroup);
 
-    // Preload Latin font safely in browser (fails gracefully offline)
+    // Preload Latin & Devanagari fonts safely in browser (fails gracefully offline)
     if (typeof window !== 'undefined') {
       try {
-        preloadFont({ font: LATIN_FALLBACK_URL, characters: 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,!?\'-:; ' });
+        preloadFont(
+          {
+            font: LATIN_FALLBACK_URL,
+            characters: 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,!?\'-:; ',
+          },
+          () => {},
+        );
+        preloadFont(
+          {
+            font: DEVANAGARI_FONT_URL,
+            characters: 'अआइईउऊएऐओऔकखगघचछजझटठडढणतथदधनपफबभमयरलवशषसहक्षत्रज्ञािीुूेैोौंः्।',
+          },
+          () => {},
+        );
       } catch {
         /* ignore offline preload failure */
       }
     }
 
-    // Toggleable grid helper (shown in Overview when grid is on)
     this.gridHelper = new THREE.GridHelper(64, 32, 0x49454f, 0x26232d);
     this.gridHelper.position.y = -4.2;
     this.helpersGroup.add(this.gridHelper);
 
-    // Camera flight spline line
     const pathGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
     const pathMat = new THREE.LineBasicMaterial({ color: 0xd0bcff, transparent: true, opacity: 0.9 });
     this.pathLine = new THREE.Line(pathGeo, pathMat);
     this.helpersGroup.add(this.pathLine);
     this.helpersGroup.add(this.stopMarkersGroup);
 
-    // Camera position indicator in Overview
     this.cameraIndicator = this.buildCameraIndicator();
     this.helpersGroup.add(this.cameraIndicator);
 
-    // 3D Move/Rotate/Scale handles ("Move handles")
     this.gizmoRoot = new THREE.Group();
     this.gizmoRoot.visible = false;
     this.gizmoRoot.renderOrder = 999;
@@ -257,14 +321,14 @@ export class Board3DRenderer {
     const group = new THREE.Group();
     const cone = new THREE.Mesh(
       new THREE.ConeGeometry(0.32, 0.72, 4),
-      new THREE.MeshBasicMaterial({ color: 0xd0bcff, wireframe: true })
+      new THREE.MeshBasicMaterial({ color: 0xd0bcff, wireframe: true }),
     );
     cone.rotation.x = Math.PI / 2;
     cone.rotation.y = Math.PI / 4;
     cone.position.z = -0.36;
     const core = new THREE.Mesh(
       new THREE.SphereGeometry(0.16, 10, 10),
-      new THREE.MeshBasicMaterial({ color: 0xffffff })
+      new THREE.MeshBasicMaterial({ color: 0xffffff }),
     );
     group.add(cone, core);
     return group;
@@ -367,12 +431,45 @@ export class Board3DRenderer {
     this.gizmoRoot.add(this.gizmoTranslateGroup, this.gizmoRotateGroup, this.gizmoScaleGroup);
   }
 
+  private ensureBokehComposer(): boolean {
+    if (this.isSoftwareGl || this.postFxFailed) return false;
+    if (this.composer && this.bokehPass && this.renderPass) return true;
+    try {
+      const composer = new EffectComposer(this.renderer);
+      const renderPass = new RenderPass(this.scene, this.flyCamera);
+      const bokehPass = new BokehPass(this.scene, this.flyCamera, {
+        focus: 4.6,
+        aperture: 0.00018,
+        maxblur: 0.0065,
+      });
+      composer.addPass(renderPass);
+      composer.addPass(bokehPass);
+      composer.setSize(this.viewportW, this.viewportH);
+      this.composer = composer;
+      this.renderPass = renderPass;
+      this.bokehPass = bokehPass;
+      return true;
+    } catch {
+      this.postFxFailed = true;
+      this.composer?.dispose();
+      this.composer = null;
+      this.renderPass = null;
+      this.bokehPass = null;
+      return false;
+    }
+  }
+
   public setSize(width: number, height: number) {
     const w = Math.max(2, Math.floor(width));
     const h = Math.max(2, Math.floor(height));
+    this.viewportW = w;
+    this.viewportH = h;
     this.renderer.setSize(w, h, false);
     this.flyCamera.aspect = w / h;
     this.flyCamera.updateProjectionMatrix();
+    if (this.composer) {
+      this.composer.setSize(w, h);
+    }
   }
 
   public setThemeBackground(hex: number) {
@@ -408,12 +505,20 @@ export class Board3DRenderer {
         this.rebuildPhotoGeometry(entry, size.width, size.height, frameStyle);
       }
 
+      entry.pose = {
+        x: photo.x,
+        y: photo.y,
+        z: photo.z,
+        rotX: photo.rotX || 0,
+        rotY: photo.rotY || 0,
+        rotZ: photo.rotZ || 0,
+      };
       entry.group.position.set(photo.x, photo.y, photo.z);
       entry.group.rotation.order = 'YXZ';
       entry.group.rotation.set(
         THREE.MathUtils.degToRad(photo.rotX || 0),
         THREE.MathUtils.degToRad(photo.rotY || 0),
-        THREE.MathUtils.degToRad(photo.rotZ || 0)
+        THREE.MathUtils.degToRad(photo.rotZ || 0),
       );
 
       if (photo.photoUrl && entry.urlKey !== photo.photoUrl && !this.pendingLoads.has(`${photo.id}:${photo.photoUrl}`)) {
@@ -427,7 +532,6 @@ export class Board3DRenderer {
     group.userData = { entityType: 'photo', entityId: photo.id };
 
     const placeholder = createPlaceholderTexture(photo.name);
-    // MeshBasicMaterial with toneMapped: false renders the imported photo EXACTLY as-is!
     const photoMat = new THREE.MeshBasicMaterial({
       map: placeholder,
       side: THREE.DoubleSide,
@@ -469,6 +573,7 @@ export class Board3DRenderer {
       frameStyle,
       width,
       height,
+      pose: { x: photo.x, y: photo.y, z: photo.z, rotX: photo.rotX || 0, rotY: photo.rotY || 0, rotZ: photo.rotZ || 0 },
     };
     this.rebuildPhotoGeometry(entry, width, height, frameStyle);
     return entry;
@@ -483,7 +588,6 @@ export class Board3DRenderer {
     entry.photoMesh.geometry = new THREE.PlaneGeometry(width, height);
 
     if (style === 'none') {
-      // Pure photo: zero frame, zero border, zero margin, zero shadow
       entry.frameMesh.visible = false;
       entry.photoMesh.position.set(0, 0, 0);
       entry.outlineMesh.scale.set(width + 0.06, height + 0.06, 1);
@@ -552,7 +656,7 @@ export class Board3DRenderer {
       undefined,
       () => {
         this.pendingLoads.delete(loadId);
-      }
+      },
     );
   }
 
@@ -560,7 +664,7 @@ export class Board3DRenderer {
     const pts = buildCameraPathPoints(stops, 16).map((p) => new THREE.Vector3(p.x, p.y, p.z));
     this.pathLine.geometry.dispose();
     this.pathLine.geometry = new THREE.BufferGeometry().setFromPoints(
-      pts.length >= 2 ? pts : [new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, 0)]
+      pts.length >= 2 ? pts : [new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, 0)],
     );
     this.pathLine.visible = pts.length >= 2;
 
@@ -577,7 +681,7 @@ export class Board3DRenderer {
         new THREE.OctahedronGeometry(0.24, 0),
         new THREE.MeshBasicMaterial({
           color: stop.targetType === 'lyric' ? 0xefb8c8 : 0xd0bcff,
-        })
+        }),
       );
       marker.position.set(stop.x, stop.y, stop.z);
       marker.userData = { stopId: stop.id, stopTime: stop.time };
@@ -585,166 +689,291 @@ export class Board3DRenderer {
     });
   }
 
-  private resolveLyricStyle(base: Board2DLyricStyle | undefined, line: Board2DLyricLine): Board2DLyricStyle {
+  private resolveWordStyle(
+    base: Board2DLyricStyle | undefined,
+    line: Board2DLyricLine,
+    word: Board2DLyricWord,
+  ): Board2DLyricStyle {
     return {
       ...DEFAULT_BOARD2D_LYRIC_STYLE,
       ...(base || {}),
       ...(line.styleOverride || {}),
+      ...(word.styleOverride || {}),
     };
   }
 
-  /** Synchronize true 3D WebGL troika-three-text lyric lines in world space. */
-  public syncLyrics(lines: Board2DLyricLine[], stops: Board3DCameraStop[], baseStyle?: Board2DLyricStyle) {
-    const activeIds = new Set(lines.map((l) => l.lineId));
+  private pickFontUrl(fontName: string, text: string): string {
+    if (hasDevanagari(text)) return DEVANAGARI_FONT_URL;
+    return FONT_URLS[fontName] ?? LATIN_FALLBACK_URL;
+  }
 
-    for (const [id, entry] of this.lyricEntries.entries()) {
-      if (!activeIds.has(id)) {
-        this.disposeLyricEntry(entry);
-        this.lyricsGroup.remove(entry.group);
-        this.lyricEntries.delete(id);
-      }
-    }
+  /** Synchronize per-word 3D WebGL troika-three-text meshes with rich presets & 3D tilt. */
+  public syncLyrics(lines: Board2DLyricLine[], stops: Board3DCameraStop[], baseStyle?: Board2DLyricStyle, defaultFov = BOARD3D_FOV) {
+    const activeIds = new Set<string>();
 
     for (const line of lines) {
-      const style = this.resolveLyricStyle(baseStyle, line);
-      const words = line.words?.length ? line.words : splitLineIntoEstimatedWords(line.text, line.start, line.end);
-      const textKey = `${line.text}|${words.map((w) => `${w.text}:${w.start}:${w.end}`).join(',')}`;
-      const styleKey = `${style.font}|${style.fontSize}|${style.color}|${style.outline}|${style.align}|${style.revealStyle}`;
+      const words = line.words?.length
+        ? line.words
+        : splitLineIntoEstimatedWords(line.text, line.start, line.end, line.lineId);
 
-      let entry = this.lyricEntries.get(line.lineId);
-      if (!entry || entry.textKey !== textKey || entry.styleKey !== styleKey) {
-        if (entry) {
-          this.disposeLyricEntry(entry);
-          this.lyricsGroup.remove(entry.group);
+      words.forEach((w, idx) => {
+        const wordId = w.id || `${line.lineId}:w:${idx}`;
+        activeIds.add(wordId);
+
+        const clean = sanitizeLyricText(w.text) || w.text;
+        const style = this.resolveWordStyle(baseStyle, line, w);
+        const preset: Board3DTextPreset = style.preset ?? 'clean';
+        const facing: Board3DTextFacing = w.facing ?? style.facing ?? 'fixed';
+        const opacity = style.opacity ?? 1;
+        const glow = style.glow ?? (preset === 'neon-glow' ? 55 : 0);
+        const thickness = style.thickness ?? (preset === '3d-thick' ? 50 : 0);
+        const outlineColor = style.outlineColor ?? '#000000';
+
+        const textKey = `${clean}|${w.start}|${w.end}`;
+        const styleKey = [
+          style.font,
+          style.fontSize,
+          style.color,
+          style.outline ? 1 : 0,
+          outlineColor,
+          style.shadow ? 1 : 0,
+          preset,
+          opacity,
+          glow,
+          thickness,
+          facing,
+          style.revealStyle,
+        ].join('|');
+
+        let entry = this.wordEntries.get(wordId);
+        if (!entry || entry.textKey !== textKey || entry.styleKey !== styleKey) {
+          if (entry) {
+            this.disposeWordEntry(entry);
+            this.lyricsGroup.remove(entry.group);
+          }
+          entry = this.createWordEntry(wordId, line, idx, w, clean, style, facing, textKey, styleKey);
+          this.wordEntries.set(wordId, entry);
+          this.lyricsGroup.add(entry.group);
+        } else {
+          entry.word = w;
+          entry.line = line;
+          entry.style = style;
+          entry.facing = facing;
         }
-        entry = this.createLyricEntry(line, words, style, textKey, styleKey);
-        this.lyricEntries.set(line.lineId, entry);
-        this.lyricsGroup.add(entry.group);
-      } else {
-        entry.line = line;
-      }
 
-      const pose = line.placed3d
-        ? {
-            x: line.x ?? 0,
-            y: line.y ?? 0,
-            z: line.z ?? 2,
+        // Compute world pose: placed words keep their exact surface/focus coordinates;
+        // unplaced fallback words fan nicely in front of camera at word.start
+        let pose: { x: number; y: number; z: number; rotX: number; rotY: number; rotZ: number; scale: number };
+        if (w.placed3d && w.x !== undefined && w.y !== undefined && w.z !== undefined) {
+          pose = {
+            x: w.x,
+            y: w.y,
+            z: w.z,
+            rotX: w.rotX ?? 0,
+            rotY: w.rotY ?? 0,
+            rotZ: w.rotZ ?? 0,
+            scale: w.scale ?? 1,
+          };
+        } else if (line.placed3d && line.x !== undefined && line.y !== undefined && line.z !== undefined) {
+          const offsetX = (idx - (words.length - 1) / 2) * 0.9;
+          pose = {
+            x: line.x + offsetX,
+            y: line.y,
+            z: line.z,
             rotX: line.rotX ?? 0,
             rotY: line.rotY ?? 0,
             rotZ: line.rotZ ?? 0,
             scale: line.scale ?? 1,
-          }
-        : compute3DLyricPoseInFrontOfCamera(stops, line.start, 4.6, style.position === 'top' ? 0.9 : style.position === 'center' ? 0 : -0.6);
+          };
+        } else {
+          const camPose = sampleBoard3DCamera(stops, w.start, defaultFov);
+          const basis = getCameraBasis(camPose);
+          const horiz = (idx - (words.length - 1) / 2) * 0.72;
+          const vert = style.position === 'top' ? 0.9 : style.position === 'center' ? 0 : -0.55;
+          const raw = compute3DLyricPoseInFrontOfCamera(stops, w.start, 4.6, vert, camPose);
+          pose = {
+            ...raw,
+            x: raw.x + basis.right.x * horiz,
+            y: raw.y + basis.right.y * horiz,
+            z: raw.z + basis.right.z * horiz,
+          };
+        }
 
-      entry.baseScale = Math.max(0.25, Math.min(4, pose.scale));
-      entry.group.position.set(pose.x, pose.y, pose.z);
-      entry.group.rotation.order = 'YXZ';
-      entry.group.rotation.set(
-        THREE.MathUtils.degToRad(pose.rotX),
-        THREE.MathUtils.degToRad(pose.rotY),
-        THREE.MathUtils.degToRad(pose.rotZ),
-      );
-      entry.group.scale.setScalar(entry.baseScale);
+        entry.baseScale = Math.max(0.2, Math.min(4.5, pose.scale));
+        entry.baseX = pose.x;
+        entry.baseY = pose.y;
+        entry.baseZ = pose.z;
+        entry.baseRotX = pose.rotX;
+        entry.baseRotY = pose.rotY;
+        entry.baseRotZ = pose.rotZ;
+        entry.liveOverride = false;
+
+        entry.group.position.set(pose.x, pose.y, pose.z);
+        entry.group.rotation.order = 'YXZ';
+        entry.group.rotation.set(
+          THREE.MathUtils.degToRad(pose.rotX),
+          THREE.MathUtils.degToRad(pose.rotY),
+          THREE.MathUtils.degToRad(pose.rotZ),
+        );
+        entry.group.scale.setScalar(entry.baseScale);
+      });
+    }
+
+    for (const [id, entry] of this.wordEntries.entries()) {
+      if (!activeIds.has(id)) {
+        this.disposeWordEntry(entry);
+        this.lyricsGroup.remove(entry.group);
+        this.wordEntries.delete(id);
+      }
     }
   }
 
-  private createLyricEntry(
+  private createWordEntry(
+    wordId: string,
     line: Board2DLyricLine,
-    words: Board2DLyricWord[],
+    wordIndex: number,
+    word: Board2DLyricWord,
+    cleanText: string,
     style: Board2DLyricStyle,
+    facing: Board3DTextFacing,
     textKey: string,
     styleKey: string,
-  ): LyricEntry {
+  ): WordEntry {
     const group = new THREE.Group();
-    group.userData = { entityType: 'lyric', entityId: line.lineId };
-    group.renderOrder = 10;
+    group.userData = { entityType: 'word', entityId: wordId };
+    group.renderOrder = 14;
 
-    const worldFontSize = Math.max(0.22, Math.min(0.95, (style.fontSize || 52) / 115));
-    const useDevanagari = hasDevanagari(line.text);
-    const fontUrl = useDevanagari ? DEVANAGARI_FONT_URL : LATIN_FALLBACK_URL;
+    const worldFontSize = Math.max(0.22, Math.min(1.05, (style.fontSize || 52) / 110));
+    const fontUrl = this.pickFontUrl(style.font, cleanText);
+    const preset: Board3DTextPreset = style.preset ?? 'clean';
+    const glowNorm = Math.max(0, Math.min(1, (style.glow ?? (preset === 'neon-glow' ? 55 : 0)) / 100));
+    const thickNorm = Math.max(0, Math.min(1, (style.thickness ?? (preset === '3d-thick' ? 50 : 0)) / 100));
+    const outlineCol = style.outlineColor || '#000000';
 
-    // Simple character-width wrapping layout into up to 3 lines in world space
-    const maxLineChars = 24;
-    const rows: Board2DLyricWord[][] = [];
-    let currentRow: Board2DLyricWord[] = [];
-    let currentLen = 0;
-    for (const w of words) {
-      const wLen = Math.max(1, sanitizeLyricText(w.text).length);
-      if (currentRow.length > 0 && currentLen + 1 + wLen > maxLineChars) {
-        rows.push(currentRow);
-        currentRow = [w];
-        currentLen = wLen;
-      } else {
-        currentRow.push(w);
-        currentLen += (currentRow.length > 1 ? 1 : 0) + wLen;
-      }
+    const mainMesh = new TroikaText();
+    mainMesh.text = cleanText;
+    mainMesh.font = fontUrl;
+    mainMesh.fontSize = worldFontSize;
+    mainMesh.anchorX = 'center';
+    mainMesh.anchorY = 'middle';
+    mainMesh.textAlign = 'center';
+    mainMesh.color = style.color || '#FFFFFF';
+    mainMesh.depthOffset = -1;
+    mainMesh.renderOrder = 16;
+    mainMesh.userData = { entityType: 'word', entityId: wordId };
+
+    if (preset === 'bold-outline') {
+      mainMesh.outlineWidth = worldFontSize * 0.115;
+      mainMesh.outlineColor = outlineCol;
+      mainMesh.outlineBlur = glowNorm * worldFontSize * 0.18;
+      mainMesh.outlineOpacity = 0.96;
+    } else if (preset === 'neon-glow') {
+      const neonGlow = Math.max(0.35, glowNorm);
+      mainMesh.outlineWidth = worldFontSize * (0.04 + neonGlow * 0.05);
+      mainMesh.outlineColor = outlineCol !== '#000000' ? outlineCol : style.color || '#D0BCFF';
+      mainMesh.outlineBlur = worldFontSize * (0.14 + neonGlow * 0.36);
+      mainMesh.outlineOpacity = 0.95;
+    } else if (preset === 'gradient') {
+      mainMesh.outlineWidth = worldFontSize * 0.05;
+      mainMesh.outlineColor = outlineCol !== '#000000' ? outlineCol : '#D0BCFF';
+      mainMesh.outlineBlur = worldFontSize * (0.1 + glowNorm * 0.22);
+      mainMesh.outlineOpacity = 0.85;
+      mainMesh.strokeWidth = worldFontSize * 0.022;
+      mainMesh.strokeColor = '#38BDF8';
+    } else if (preset === 'glass') {
+      mainMesh.outlineWidth = style.outline ? worldFontSize * 0.045 : 0;
+      mainMesh.outlineColor = outlineCol;
+      mainMesh.outlineBlur = glowNorm * worldFontSize * 0.18;
+      mainMesh.outlineOpacity = style.outline ? 0.75 : 0;
+    } else {
+      // 'clean' or '3d-thick'
+      mainMesh.outlineWidth = style.outline ? worldFontSize * 0.065 : 0;
+      mainMesh.outlineColor = outlineCol;
+      mainMesh.outlineBlur = glowNorm > 0.02 ? worldFontSize * glowNorm * 0.28 : style.shadow ? worldFontSize * 0.035 : 0;
+      mainMesh.outlineOpacity = style.outline || glowNorm > 0.02 || style.shadow ? 0.9 : 0;
     }
-    if (currentRow.length > 0) rows.push(currentRow);
 
-    const charW = worldFontSize * 0.56;
-    const spaceW = worldFontSize * 0.34;
-    const lineH = worldFontSize * 1.32;
-    const totalH = rows.length * lineH;
-    let maxRowW = 1.2;
+    mainMesh.sync(() => {
+      if (!this.disposed) this.onAsyncLoad?.();
+    });
+    group.add(mainMesh);
 
-    const wordEntries: LyricWordEntry[] = [];
-    rows.forEach((row, rIdx) => {
-      const widths = row.map((w) => Math.max(0.18, sanitizeLyricText(w.text).length * charW));
-      const rowW = widths.reduce((a, b) => a + b, 0) + Math.max(0, row.length - 1) * spaceW;
-      maxRowW = Math.max(maxRowW, rowW);
-      let cursorX = style.align === 'left' ? -2.2 : style.align === 'right' ? 2.2 - rowW : -rowW / 2;
-      const baseY = totalH / 2 - rIdx * lineH - lineH * 0.5;
-
-      row.forEach((w, wIdx) => {
-        const clean = sanitizeLyricText(w.text);
-        const ww = widths[wIdx];
-        const centerX = cursorX + ww / 2;
-
-        const mesh = new TroikaText();
-        mesh.text = clean;
-        mesh.font = fontUrl;
-        mesh.fontSize = worldFontSize;
-        mesh.anchorX = 'center';
-        mesh.anchorY = 'middle';
-        mesh.textAlign = 'center';
-        mesh.color = style.color || '#FFFFFF';
-        mesh.outlineWidth = style.outline ? worldFontSize * 0.08 : 0;
-        mesh.outlineColor = 0x000000;
-        mesh.outlineOpacity = style.outline ? 0.92 : 0;
-        mesh.depthOffset = -1;
-        mesh.position.set(centerX, baseY, 0);
-        mesh.renderOrder = 12;
-        mesh.userData = { entityType: 'lyric', entityId: line.lineId };
-        mesh.sync(() => {
+    // 3D Thick extruded slices behind front face (only built when thickness > 5% or preset === '3d-thick')
+    const extrudeMeshes: TroikaText[] = [];
+    const wantExtrude = preset === '3d-thick' || thickNorm > 0.08;
+    if (wantExtrude) {
+      const sliceCount = this.isSoftwareGl ? 2 : 3;
+      const totalDepth = Math.max(0.03, thickNorm * 0.14);
+      const backColor = darkenHex(style.color || '#FFFFFF', 0.34);
+      for (let s = 1; s <= sliceCount; s++) {
+        const back = new TroikaText();
+        back.text = cleanText;
+        back.font = fontUrl;
+        back.fontSize = worldFontSize;
+        back.anchorX = 'center';
+        back.anchorY = 'middle';
+        back.textAlign = 'center';
+        back.color = backColor;
+        back.outlineWidth = worldFontSize * 0.05;
+        back.outlineColor = outlineCol;
+        back.outlineOpacity = 0.85;
+        back.position.z = -(s / sliceCount) * totalDepth;
+        back.position.y = -(s / sliceCount) * totalDepth * 0.18;
+        back.renderOrder = 14 - s;
+        back.userData = { entityType: 'word', entityId: wordId };
+        back.sync(() => {
           if (!this.disposed) this.onAsyncLoad?.();
         });
-        group.add(mesh);
+        group.add(back);
+        extrudeMeshes.push(back);
+      }
+    }
 
-        wordEntries.push({
-          mesh,
-          word: w,
-          baseX: centerX,
-          baseY,
-          fullText: clean,
-          lastText: clean,
-        });
-        cursorX += ww + spaceW;
+    const estW = Math.max(0.65, cleanText.length * worldFontSize * 0.58 + 0.36);
+    const estH = Math.max(0.48, worldFontSize * 1.45);
+
+    let glassCardMesh: THREE.Mesh | null = null;
+    let glassBorderMesh: THREE.LineLoop | null = null;
+    if (preset === 'glass') {
+      const cardMat = new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.18,
+        side: THREE.DoubleSide,
+        depthWrite: false,
       });
-    });
+      glassCardMesh = new THREE.Mesh(new THREE.PlaneGeometry(estW, estH), cardMat);
+      glassCardMesh.position.z = -0.015;
+      glassCardMesh.renderOrder = 13;
+      glassCardMesh.userData = { entityType: 'word', entityId: wordId };
 
-    const boxW = Math.max(1.8, maxRowW + 0.5);
-    const boxH = Math.max(0.7, totalH + 0.35);
+      const borderGeo = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(-estW / 2, -estH / 2, -0.01),
+        new THREE.Vector3(estW / 2, -estH / 2, -0.01),
+        new THREE.Vector3(estW / 2, estH / 2, -0.01),
+        new THREE.Vector3(-estW / 2, estH / 2, -0.01),
+      ]);
+      const borderMat = new THREE.LineBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.42,
+      });
+      glassBorderMesh = new THREE.LineLoop(borderGeo, borderMat);
+      glassBorderMesh.renderOrder = 14;
+      group.add(glassCardMesh, glassBorderMesh);
+    }
+
     const pickMat = new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide });
-    const pickPlane = new THREE.Mesh(new THREE.PlaneGeometry(boxW, boxH), pickMat);
-    pickPlane.position.z = -0.02;
-    pickPlane.userData = { entityType: 'lyric', entityId: line.lineId };
+    const pickPlane = new THREE.Mesh(new THREE.PlaneGeometry(estW + 0.18, estH + 0.18), pickMat);
+    pickPlane.position.z = 0.01;
+    pickPlane.userData = { entityType: 'word', entityId: wordId };
     group.add(pickPlane);
 
     const outlineGeo = new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(-boxW / 2, -boxH / 2, 0.03),
-      new THREE.Vector3(boxW / 2, -boxH / 2, 0.03),
-      new THREE.Vector3(boxW / 2, boxH / 2, 0.03),
-      new THREE.Vector3(-boxW / 2, boxH / 2, 0.03),
+      new THREE.Vector3(-estW / 2, -estH / 2, 0.03),
+      new THREE.Vector3(estW / 2, -estH / 2, 0.03),
+      new THREE.Vector3(estW / 2, estH / 2, 0.03),
+      new THREE.Vector3(-estW / 2, estH / 2, 0.03),
     ]);
     const outlineMat = new THREE.LineBasicMaterial({ color: 0xefb8c8 });
     const outlineMesh = new THREE.LineLoop(outlineGeo, outlineMat);
@@ -752,115 +981,157 @@ export class Board3DRenderer {
     group.add(outlineMesh);
 
     return {
+      id: wordId,
+      lineId: line.lineId,
+      wordIndex,
       group,
-      words: wordEntries,
+      mainMesh,
+      extrudeMeshes,
+      glassCardMesh,
+      glassBorderMesh,
       pickPlane,
       outlineMesh,
+      word,
       line,
+      style,
+      facing,
       styleKey,
       textKey,
+      fullText: cleanText,
+      lastText: cleanText,
       baseScale: 1,
       baseFontSize: worldFontSize,
+      baseX: 0,
+      baseY: 0,
+      baseZ: 0,
+      baseRotX: 0,
+      baseRotY: 0,
+      baseRotZ: 0,
+      liveOverride: false,
     };
   }
 
-  private updateActiveLyrics(board: Board3DSettings, options: Board3DRenderOptions) {
+  private updateActiveWords(board: Board3DSettings, options: Board3DRenderOptions, activeCam: THREE.Camera) {
     const t = options.time;
     const isOverview = options.view !== 'fly';
-    for (const [id, entry] of this.lyricEntries.entries()) {
-      const line = entry.line;
-      const isSelected = Boolean(options.selectedId && options.selectedId === id);
-      const isActiveAtTime = !line.hidden && t >= line.start && t <= line.end;
-      const visible = Boolean(isActiveAtTime || (isOverview && options.showHelpers && isSelected));
+
+    for (const [wordId, entry] of this.wordEntries.entries()) {
+      const w = entry.word;
+      const isSelected = Boolean(options.selectedId && options.selectedId === wordId);
+      const isShown = w.shown === true;
+      const inTimeWindow = t >= w.start && t <= w.end;
+
+      // Words default to hidden (`shown: false`): never visible in Fly preview unless shown.
+      // In Overview with helpers on, a selected word is previewed so users can drag/place/tilt it cleanly.
+      const visible = Boolean(
+        (isShown && inTimeWindow) || (isOverview && options.showHelpers && isSelected),
+      );
       entry.group.visible = visible;
       entry.outlineMesh.visible = Boolean(options.showHelpers && isSelected);
       if (!visible) continue;
 
-      const style = this.resolveLyricStyle(board.lyricStyle, line);
-      const baseColor = style.color || '#FFFFFF';
-
-      for (const we of entry.words) {
-        const w = we.word;
-        const started = t >= w.start;
-        const elapsed = Math.max(0, t - w.start);
-        const dur = Math.max(0.08, w.end - w.start);
-        const activeWord = t >= w.start && t <= w.end + 0.08;
-
-        let alpha = 1;
-        let offsetY = 0;
-        let scale = 1;
-        let color: string = baseColor;
-        let textToShow = we.fullText;
-
-        if (!isActiveAtTime && isSelected) {
-          alpha = 0.85;
+      if (!entry.liveOverride) {
+        if (entry.facing === 'camera') {
+          entry.group.quaternion.copy(activeCam.quaternion);
         } else {
-          switch (style.revealStyle) {
-            case 'pop': {
-              if (!started) {
-                alpha = 0;
-              } else {
-                const p = Math.min(1, elapsed / 0.18);
-                alpha = Math.min(1, p * 2.2);
-                scale = p < 0.65 ? 0.65 + (p / 0.65) * 0.5 : 1.15 - ((p - 0.65) / 0.35) * 0.15;
-              }
-              break;
-            }
-            case 'fade': {
-              alpha = !started ? 0 : Math.min(1, elapsed / 0.24);
-              break;
-            }
-            case 'slide-up': {
-              if (!started) {
-                alpha = 0;
-              } else {
-                const p = Math.min(1, elapsed / 0.24);
-                const eased = 1 - Math.pow(1 - p, 3);
-                alpha = eased;
-                offsetY = -(1 - eased) * entry.baseFontSize * 0.7;
-              }
-              break;
-            }
-            case 'typewriter': {
-              if (!started) {
-                alpha = 0;
-              } else {
-                const p = Math.min(1, elapsed / Math.max(0.08, dur * 0.85));
-                const chars = Math.max(1, Math.ceil(we.fullText.length * p));
-                textToShow = we.fullText.slice(0, chars);
-              }
-              break;
-            }
-            case 'highlight':
-            default: {
-              if (!started) {
-                alpha = 0.4;
-              } else if (activeWord) {
-                alpha = 1;
-                color = '#FACC15';
-                scale = 1.09;
-              } else {
-                alpha = 1;
-              }
-              break;
-            }
-          }
+          entry.group.rotation.order = 'YXZ';
+          entry.group.rotation.set(
+            THREE.MathUtils.degToRad(entry.baseRotX),
+            THREE.MathUtils.degToRad(entry.baseRotY),
+            THREE.MathUtils.degToRad(entry.baseRotZ),
+          );
         }
+      }
 
-        const mesh = we.mesh;
-        mesh.visible = alpha > 0.02;
-        if (mesh.visible) {
-          mesh.fillOpacity = Math.max(0, Math.min(1, alpha));
-          mesh.outlineOpacity = style.outline ? Math.max(0, Math.min(0.95, alpha * 0.92)) : 0;
-          mesh.color = color;
-          mesh.position.set(we.baseX, we.baseY + offsetY, 0);
-          mesh.scale.setScalar(scale);
-          if (we.lastText !== textToShow) {
-            we.lastText = textToShow;
-            mesh.text = textToShow;
-            mesh.sync();
+      const style = entry.style;
+      const styleOpacity = style.opacity !== undefined ? Math.max(0.05, Math.min(1, style.opacity)) : 1;
+      const baseColor = style.color || '#FFFFFF';
+      const elapsed = Math.max(0, t - w.start);
+      const dur = Math.max(0.08, w.end - w.start);
+
+      let animAlpha = 1;
+      let offsetY = 0;
+      let scale = 1;
+      let color: string = baseColor;
+      let textToShow = entry.fullText;
+
+      if (!isShown && isSelected) {
+        animAlpha = 0.52;
+      } else if (isShown && !inTimeWindow && isSelected) {
+        animAlpha = 0.78;
+      } else {
+        switch (style.revealStyle) {
+          case 'pop': {
+            const p = Math.min(1, elapsed / 0.16);
+            animAlpha = Math.min(1, p * 2.4);
+            scale = p < 0.65 ? 0.68 + (p / 0.65) * 0.44 : 1.12 - ((p - 0.65) / 0.35) * 0.12;
+            break;
+          }
+          case 'fade': {
+            animAlpha = Math.min(1, elapsed / 0.22);
+            break;
+          }
+          case 'slide-up': {
+            const p = Math.min(1, elapsed / 0.22);
+            const eased = 1 - Math.pow(1 - p, 3);
+            animAlpha = eased;
+            offsetY = -(1 - eased) * entry.baseFontSize * 0.65;
+            break;
+          }
+          case 'typewriter': {
+            const p = Math.min(1, elapsed / Math.max(0.08, dur * 0.85));
+            const chars = Math.max(1, Math.ceil(entry.fullText.length * p));
+            textToShow = entry.fullText.slice(0, chars);
+            break;
+          }
+          case 'highlight':
+          default: {
+            const p = Math.min(1, elapsed / 0.12);
+            scale = 1 + (1 - p) * 0.08;
+            break;
           }
         }
+      }
+
+      const finalAlpha = Math.max(0, Math.min(1, animAlpha * styleOpacity));
+      const mesh = entry.mainMesh;
+      mesh.visible = finalAlpha > 0.02;
+      if (mesh.visible) {
+        mesh.fillOpacity = finalAlpha;
+        const baseOutOp = style.preset === 'bold-outline' ? 0.96 : 0.9;
+        mesh.outlineOpacity =
+          style.outline || style.preset === 'neon-glow' || style.preset === 'bold-outline' || style.preset === 'gradient'
+            ? finalAlpha * baseOutOp
+            : 0;
+        mesh.color = color;
+        mesh.position.set(0, offsetY, 0);
+        mesh.scale.setScalar(scale);
+        if (entry.lastText !== textToShow) {
+          entry.lastText = textToShow;
+          mesh.text = textToShow;
+          mesh.sync();
+        }
+      }
+
+      for (const ex of entry.extrudeMeshes) {
+        ex.visible = finalAlpha > 0.05;
+        ex.fillOpacity = finalAlpha * 0.92;
+        ex.outlineOpacity = finalAlpha * 0.75;
+        ex.position.y = offsetY - 0.02;
+        ex.scale.setScalar(scale);
+        if (ex.text !== textToShow) {
+          ex.text = textToShow;
+          ex.sync();
+        }
+      }
+
+      if (entry.glassCardMesh) {
+        const cardMat = entry.glassCardMesh.material as THREE.MeshBasicMaterial;
+        cardMat.opacity = 0.18 * finalAlpha;
+      }
+      if (entry.glassBorderMesh) {
+        const borderMat = entry.glassBorderMesh.material as THREE.LineBasicMaterial;
+        borderMat.opacity = 0.42 * finalAlpha;
       }
     }
   }
@@ -868,7 +1139,7 @@ export class Board3DRenderer {
   public syncBoard(board: Board3DSettings) {
     this.syncPhotos(board.photos);
     this.syncCameraPath(board.stops);
-    this.syncLyrics(board.lyricLines || [], board.stops || [], board.lyricStyle);
+    this.syncLyrics(board.lyricLines || [], board.stops || [], board.lyricStyle, board.cameraLens ?? BOARD3D_FOV);
   }
 
   public applyLivePhotoPose(id: string, pose: Partial<Board3DPhoto>) {
@@ -878,16 +1149,22 @@ export class Board3DRenderer {
       entry.group.position.set(
         pose.x ?? entry.group.position.x,
         pose.y ?? entry.group.position.y,
-        pose.z ?? entry.group.position.z
+        pose.z ?? entry.group.position.z,
       );
+      entry.pose.x = entry.group.position.x;
+      entry.pose.y = entry.group.position.y;
+      entry.pose.z = entry.group.position.z;
     }
     if (pose.rotX !== undefined || pose.rotY !== undefined || pose.rotZ !== undefined) {
       entry.group.rotation.order = 'YXZ';
       entry.group.rotation.set(
         pose.rotX !== undefined ? THREE.MathUtils.degToRad(pose.rotX) : entry.group.rotation.x,
         pose.rotY !== undefined ? THREE.MathUtils.degToRad(pose.rotY) : entry.group.rotation.y,
-        pose.rotZ !== undefined ? THREE.MathUtils.degToRad(pose.rotZ) : entry.group.rotation.z
+        pose.rotZ !== undefined ? THREE.MathUtils.degToRad(pose.rotZ) : entry.group.rotation.z,
       );
+      if (pose.rotX !== undefined) entry.pose.rotX = pose.rotX;
+      if (pose.rotY !== undefined) entry.pose.rotY = pose.rotY;
+      if (pose.rotZ !== undefined) entry.pose.rotZ = pose.rotZ;
     }
     if (pose.scale !== undefined) {
       const ratio = pose.scale / Math.max(0.05, entry.width / 3.2);
@@ -900,14 +1177,18 @@ export class Board3DRenderer {
     if (entry) entry.group.scale.set(1, 1, 1);
   }
 
-  public applyLiveLyricPose(id: string, pose: Partial<Pick<Board2DLyricLine, 'x' | 'y' | 'z' | 'rotX' | 'rotY' | 'rotZ' | 'scale'>>) {
-    const entry = this.lyricEntries.get(id);
+  public applyLiveWordPose(
+    wordId: string,
+    pose: Partial<Pick<Board2DLyricWord, 'x' | 'y' | 'z' | 'rotX' | 'rotY' | 'rotZ' | 'scale'>>,
+  ) {
+    const entry = this.wordEntries.get(wordId);
     if (!entry) return;
+    entry.liveOverride = true;
     if (pose.x !== undefined || pose.y !== undefined || pose.z !== undefined) {
       entry.group.position.set(
         pose.x ?? entry.group.position.x,
         pose.y ?? entry.group.position.y,
-        pose.z ?? entry.group.position.z
+        pose.z ?? entry.group.position.z,
       );
     }
     if (pose.rotX !== undefined || pose.rotY !== undefined || pose.rotZ !== undefined) {
@@ -915,17 +1196,20 @@ export class Board3DRenderer {
       entry.group.rotation.set(
         pose.rotX !== undefined ? THREE.MathUtils.degToRad(pose.rotX) : entry.group.rotation.x,
         pose.rotY !== undefined ? THREE.MathUtils.degToRad(pose.rotY) : entry.group.rotation.y,
-        pose.rotZ !== undefined ? THREE.MathUtils.degToRad(pose.rotZ) : entry.group.rotation.z
+        pose.rotZ !== undefined ? THREE.MathUtils.degToRad(pose.rotZ) : entry.group.rotation.z,
       );
     }
     if (pose.scale !== undefined) {
-      entry.group.scale.setScalar(Math.max(0.25, Math.min(4, pose.scale)));
+      entry.group.scale.setScalar(Math.max(0.2, Math.min(4.5, pose.scale)));
     }
   }
 
-  public resetLiveLyricScale(id: string) {
-    const entry = this.lyricEntries.get(id);
-    if (entry) entry.group.scale.setScalar(entry.baseScale);
+  public resetLiveWordScale(wordId: string) {
+    const entry = this.wordEntries.get(wordId);
+    if (entry) {
+      entry.liveOverride = false;
+      entry.group.scale.setScalar(entry.baseScale);
+    }
   }
 
   /** Compute an Overview camera view framing every photo cleanly ("Fit all"). */
@@ -975,6 +1259,66 @@ export class Board3DRenderer {
     }
   }
 
+  /** Nearest photo distance in front of the active fly camera, or fallback 4.6. */
+  private getNearestPhotoFocusDistance(): number {
+    const camPos = this.flyCamera.position;
+    let best = Infinity;
+    for (const entry of this.photoEntries.values()) {
+      const d = camPos.distanceTo(entry.group.position);
+      if (d > 0.6 && d < 32 && d < best) best = d;
+    }
+    return Number.isFinite(best) ? best : 4.6;
+  }
+
+  /**
+   * Raycast pointer coordinates (NDC [-1..1]) into the 3D scene to place a word:
+   * - Hits a photo -> returns surface coordinate offset +0.045 along camera-facing normal + photo tilt.
+   * - Misses photos -> returns point on camera focus plane facing the camera.
+   */
+  public raycastForPlacement(
+    ndcX: number,
+    ndcY: number,
+    view: BoardRenderView,
+    camPose: Board3DCameraPose,
+    fallbackFocusDist?: number,
+  ): WordPlacementHit {
+    const cam = view === 'fly' ? this.flyCamera : this.overviewCamera;
+    cam.updateMatrixWorld();
+    this.raycaster.setFromCamera(_vec2.set(ndcX, ndcY), cam);
+
+    const targets: THREE.Object3D[] = [];
+    for (const entry of this.photoEntries.values()) {
+      if (entry.group.visible) targets.push(entry.photoMesh, entry.frameMesh);
+    }
+
+    const hits = this.raycaster.intersectObjects(targets, false);
+    if (hits.length > 0) {
+      const hit = hits[0];
+      const photoId = hit.object.userData.entityId as string | undefined;
+      const photoEntry = photoId ? this.photoEntries.get(photoId) : undefined;
+      if (photoEntry) {
+        const placement = computeSurfacePlacement(
+          { x: hit.point.x, y: hit.point.y, z: hit.point.z },
+          photoEntry.pose,
+          { x: cam.position.x, y: cam.position.y, z: cam.position.z },
+          0.045,
+        );
+        return { ...placement, hitPhotoId: photoId! };
+      }
+    }
+
+    const focusDist = fallbackFocusDist ?? this.getNearestPhotoFocusDistance();
+    const ro = this.raycaster.ray.origin;
+    const rd = this.raycaster.ray.direction;
+    const placement = computeFocusPlanePlacement(
+      camPose,
+      { x: ro.x, y: ro.y, z: ro.z },
+      { x: rd.x, y: rd.y, z: rd.z },
+      focusDist,
+    );
+    return { ...placement, hitPhotoId: null };
+  }
+
   public projectToScreen(
     point: { x: number; y: number; z: number },
     view: BoardRenderView,
@@ -994,10 +1338,10 @@ export class Board3DRenderer {
   public pick(ndcX: number, ndcY: number, view: BoardRenderView):
     | { kind: 'gizmo'; axis: GizmoAxis }
     | { kind: 'photo'; id: string }
-    | { kind: 'lyric'; id: string }
+    | { kind: 'word'; id: string }
     | null {
     const cam = view === 'fly' ? this.flyCamera : this.overviewCamera;
-    this.raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), cam);
+    this.raycaster.setFromCamera(_vec2.set(ndcX, ndcY), cam);
 
     if (this.gizmoRoot.visible) {
       const gizmoHits = this.raycaster.intersectObjects(this.gizmoHitTargets, false);
@@ -1008,7 +1352,7 @@ export class Board3DRenderer {
     }
 
     const targets: THREE.Object3D[] = [];
-    for (const entry of this.lyricEntries.values()) {
+    for (const entry of this.wordEntries.values()) {
       if (entry.group.visible) targets.push(entry.pickPlane);
     }
     for (const entry of this.photoEntries.values()) {
@@ -1018,7 +1362,7 @@ export class Board3DRenderer {
     const hits = this.raycaster.intersectObjects(targets, false);
     if (hits.length > 0) {
       const { entityType, entityId } = hits[0].object.userData;
-      if (entityType === 'lyric' && entityId) return { kind: 'lyric', id: entityId };
+      if (entityType === 'word' && entityId) return { kind: 'word', id: entityId };
       if (entityType === 'photo' && entityId) return { kind: 'photo', id: entityId };
     }
     return null;
@@ -1033,7 +1377,7 @@ export class Board3DRenderer {
 
     const targetObj =
       this.photoEntries.get(options.selectedId)?.group ??
-      this.lyricEntries.get(options.selectedId)?.group ??
+      this.wordEntries.get(options.selectedId)?.group ??
       null;
     if (!targetObj || !targetObj.visible) {
       this.gizmoRoot.visible = false;
@@ -1086,15 +1430,17 @@ export class Board3DRenderer {
       this.setThemeBackground(options.themeBgHex);
     }
 
-    const pose = options.overridePose ?? sampleBoard3DCamera(board.stops, options.time);
+    const defaultFov = clampCameraFov(board.cameraLens ?? BOARD3D_FOV);
+    const pose = options.overridePose ?? sampleBoard3DCamera(board.stops, options.time, defaultFov);
 
     this.flyCamera.position.set(pose.x, pose.y, pose.z);
     this.flyCamera.rotation.order = 'YXZ';
     this.flyCamera.rotation.set(
       THREE.MathUtils.degToRad(pose.tilt || 0),
       THREE.MathUtils.degToRad(pose.yaw || 0),
-      THREE.MathUtils.degToRad(pose.roll || 0)
+      THREE.MathUtils.degToRad(pose.roll || 0),
     );
+    this.flyCamera.fov = clampCameraFov(pose.fov ?? defaultFov);
 
     const dims = ASPECT_DIMENSIONS[this.currentAspect] || ASPECT_DIMENSIONS['9:16'];
     const targetAspect = dims.width / dims.height;
@@ -1111,7 +1457,7 @@ export class Board3DRenderer {
       THREE.MathUtils.degToRad(pose.tilt || 0),
       THREE.MathUtils.degToRad(pose.yaw || 0),
       THREE.MathUtils.degToRad(pose.roll || 0),
-      'YXZ'
+      'YXZ',
     );
     _quat.setFromEuler(_euler);
     this.cameraIndicator.quaternion.copy(_quat);
@@ -1132,7 +1478,6 @@ export class Board3DRenderer {
       this.overviewCamera.updateProjectionMatrix();
 
       if (options.view === 'overview-side') {
-        // Looking from above: left/right = X (along board), up/down = Z (closer/farther)
         this.overviewCamera.position.set(ov.panX, ov.panY + 40, ov.panZ);
         this.overviewCamera.up.set(0, 0, -1);
         this.overviewCamera.lookAt(ov.panX, ov.panY, ov.panZ);
@@ -1147,8 +1492,26 @@ export class Board3DRenderer {
       this.flyCamera.updateProjectionMatrix();
     }
 
-    this.updateActiveLyrics(board, options);
+    this.updateActiveWords(board, options, activeCam);
     this.updateGizmoVisuals(options, activeCam);
+
+    const wantBokeh =
+      Boolean(board.softFocus) &&
+      !isOverview &&
+      !options.disablePostFx &&
+      !this.isSoftwareGl &&
+      this.ensureBokehComposer();
+
+    if (wantBokeh && this.composer && this.bokehPass) {
+      const focusDist = this.getNearestPhotoFocusDistance();
+      const uniforms = this.bokehPass.uniforms as Record<string, { value: number }>;
+      if (uniforms['focus']) uniforms['focus'].value = focusDist;
+      if (uniforms['aperture']) uniforms['aperture'].value = 0.00018;
+      if (uniforms['maxblur']) uniforms['maxblur'].value = 0.0065;
+      this.composer.render();
+      return;
+    }
+
     this.renderer.render(this.scene, activeCam);
   }
 
@@ -1183,15 +1546,24 @@ export class Board3DRenderer {
             resolve();
           },
           undefined,
-          () => resolve()
+          () => resolve(),
         );
       });
     });
     await Promise.all(promises);
   }
 
-  private disposeLyricEntry(entry: LyricEntry) {
-    for (const we of entry.words) we.mesh.dispose();
+  private disposeWordEntry(entry: WordEntry) {
+    entry.mainMesh.dispose();
+    for (const ex of entry.extrudeMeshes) ex.dispose();
+    if (entry.glassCardMesh) {
+      entry.glassCardMesh.geometry.dispose();
+      (entry.glassCardMesh.material as THREE.Material).dispose();
+    }
+    if (entry.glassBorderMesh) {
+      entry.glassBorderMesh.geometry.dispose();
+      (entry.glassBorderMesh.material as THREE.Material).dispose();
+    }
     entry.pickPlane.geometry.dispose();
     (entry.pickPlane.material as THREE.Material).dispose();
     entry.outlineMesh.geometry.dispose();
@@ -1212,10 +1584,16 @@ export class Board3DRenderer {
     this.disposed = true;
     for (const entry of this.photoEntries.values()) this.disposePhotoEntry(entry);
     this.photoEntries.clear();
-    for (const entry of this.lyricEntries.values()) this.disposeLyricEntry(entry);
-    this.lyricEntries.clear();
+    for (const entry of this.wordEntries.values()) this.disposeWordEntry(entry);
+    this.wordEntries.clear();
     this.pathLine.geometry.dispose();
     (this.pathLine.material as THREE.Material).dispose();
+    this.bokehPass?.dispose();
+    this.renderPass?.dispose();
+    this.composer?.dispose();
+    this.composer = null;
+    this.renderPass = null;
+    this.bokehPass = null;
     this.renderer.dispose();
   }
 }

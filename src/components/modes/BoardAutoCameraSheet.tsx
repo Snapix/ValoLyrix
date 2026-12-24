@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Sparkles, X } from 'lucide-react';
 import type {
   Board3DAutoCameraConfig,
@@ -59,6 +59,21 @@ export function BoardAutoCameraSheet({
   );
   const [mode, setMode] = useState<'replace' | 'add'>('replace');
   const [confirmReplace, setConfirmReplace] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const validPhotoSet = new Set(photos.map((p) => p.id));
+    const prunedIds = (initialConfig?.selectedPhotoIds ?? []).filter((id) => validPhotoSet.has(id));
+    setConfig({
+      ...DEFAULT_CONFIG,
+      ...(initialConfig ?? {}),
+      speed: initialConfig?.speed ?? 'normal',
+      selectedPhotoIds: prunedIds,
+      variationSeed: initialConfig?.variationSeed ?? 1,
+    });
+    setPhotoScope(prunedIds.length > 0 ? 'pick' : 'all');
+    setConfirmReplace(false);
+  }, [open, initialConfig, photos]);
 
   const selectedIds = useMemo(
     () => new Set(config.selectedPhotoIds ?? []),

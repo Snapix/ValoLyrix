@@ -31,6 +31,7 @@ import type {
   Board3DPhoto,
   Board3DCameraStop,
   Board2DLyricLine,
+  Board2DLyricWord,
   Board2DLyricStyle,
   Board3DAutoCameraConfig,
   Board3DSettings,
@@ -60,6 +61,7 @@ import {
 import {
   buildLyricLinesFromTracks,
   buildLyricLinesFromTimedWords,
+  ensureLineWordIds,
   shiftTimedWordsByTrim,
   splitLineIntoEstimatedWords,
 } from '../engine/boardLyricsMath';
@@ -319,7 +321,7 @@ interface ProjectStoreState {
   removeBoard3DCameraStop: (stopId: string) => void;
   replaceBoard3DCameraStops: (stops: Board3DCameraStop[], recordHistory?: boolean, label?: string) => void;
 
-  // 2D Screen-layer lyric actions
+  // 3D Word & Lyric actions
   loadBoard3DLyricsFromTracks: () => number;
   showBoard3DLyricHere: (time: number) => Board2DLyricLine | null;
   showAllBoard3DLyrics: () => void;
@@ -332,6 +334,27 @@ interface ProjectStoreState {
     lineId?: string | null,
     recordHistory?: boolean,
   ) => void;
+  updateBoard3DWord: (
+    wordId: string,
+    patch: Partial<Board2DLyricWord>,
+    recordHistory?: boolean,
+    label?: string,
+  ) => void;
+  toggleBoard3DWordShown: (wordId: string, shown?: boolean) => void;
+  showLineBoard3DWords: (
+    lineId: string,
+    buildPose?: (idx: number, total: number) => Partial<Board2DLyricWord>,
+  ) => void;
+  showAllBoard3DWords: (buildPose?: (idx: number, total: number) => Partial<Board2DLyricWord>) => void;
+  hideAllBoard3DWords: () => void;
+  updateBoard3DWordStyle: (
+    patch: Partial<Board2DLyricStyle>,
+    scope: 'word' | 'line' | 'shown',
+    wordId?: string | null,
+    recordHistory?: boolean,
+  ) => void;
+  setBoard3DCameraLens: (fov: number) => void;
+  setBoard3DSoftFocus: (enabled: boolean) => void;
 
   setBoard3DGizmoOptions: (patch: Partial<Pick<Board3DSettings, 'gizmoSnap' | 'gizmoSpace'>>) => void;
   setBoard3DViewFlags: (patch: Partial<Pick<Board3DSettings, 'showSafeGuides' | 'showGrid' | 'tourCompleted'>>) => void;
@@ -535,17 +558,22 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
         }
       }
 
-      // Hydrate Board 3D photos & thumbnails from IndexedDB blobs (never persisting blob: URLs).
-      if (restored.board3d?.photos?.length) {
-        for (const photo of restored.board3d.photos) {
-          if (photo.assetKey) {
-            const blob = await loadAssetBlob(photo.assetKey);
-            if (blob) photo.photoUrl = URL.createObjectURL(blob);
+      // Hydrate Board 3D photos & ensure word IDs / backward-compatible defaults
+      if (restored.board3d) {
+        if (restored.board3d.photos?.length) {
+          for (const photo of restored.board3d.photos) {
+            if (photo.assetKey) {
+              const blob = await loadAssetBlob(photo.assetKey);
+              if (blob) photo.photoUrl = URL.createObjectURL(blob);
+            }
+            if (photo.thumbnailKey) {
+              const thumbBlob = await loadAssetBlob(photo.thumbnailKey);
+              if (thumbBlob) photo.thumbUrl = URL.createObjectURL(thumbBlob);
+            }
           }
-          if (photo.thumbnailKey) {
-            const thumbBlob = await loadAssetBlob(photo.thumbnailKey);
-            if (thumbBlob) photo.thumbUrl = URL.createObjectURL(thumbBlob);
-          }
+        }
+        if (restored.board3d.lyricLines?.length) {
+          restored.board3d.lyricLines = ensureLineWordIds(restored.board3d.lyricLines);
         }
       }
 
@@ -627,16 +655,13 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
         board: current.board ?? createDefaultBoardSettings(),
         board3d: current.board3d ?? createDefaultBoard3DSettings(),
       };
-      // Auto-populate 3D lyric lines from imported song tracks if board3d has none yet
+      // Auto-populate 3D lyric lines from imported song tracks (every word starts hidden in 3D space)
       if (mode === 'board' && next.board3d && (next.board3d.lyricLines?.length ?? 0) === 0) {
         const textClips = next.tracks.filter((t) => t.type === 'text').flatMap((t) => t.clips);
         if (textClips.length > 0) {
           next.board3d = {
             ...next.board3d,
-            lyricLines: buildLyricLinesFromTracks(textClips, [], next.song?.timingType).map((l) => ({
-              ...l,
-              hidden: false,
-            })),
+            lyricLines: buildLyricLinesFromTracks(textClips, [], next.song?.timingType),
           };
         }
       }
@@ -1630,7 +1655,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       );
     },
 
-    // --- 2D Screen-layer lyric actions ---
+    // --- 3D Word & Lyric actions ---
     loadBoard3DLyricsFromTracks: () => {
       let count = 0;
       commitProject(
@@ -1665,7 +1690,6 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
           const hiddenLines = lines.filter((l) => l.hidden);
           if (!hiddenLines.length) return prev;
 
-          // First prefer a hidden line containing the time marker, then closest following line, else nearest overall
           const inside = hiddenLines.find((l) => time >= l.start - 0.15 && time <= l.end + 0.15);
           const nextAfter = hiddenLines.find((l) => l.start >= time);
           const target =
@@ -1674,7 +1698,11 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
             hiddenLines.reduce((best, l) =>
               Math.abs(l.start - time) < Math.abs(best.start - time) ? l : best
             );
-          revealed = { ...target, hidden: false };
+          revealed = {
+            ...target,
+            hidden: false,
+            words: target.words.map((w) => ({ ...w, shown: true })),
+          };
           return {
             ...prev,
             board3d: {
@@ -1697,14 +1725,18 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
             ...prev,
             board3d: {
               ...b,
-              lyricLines: (b.lyricLines || []).map((l) => ({ ...l, hidden: false })),
+              lyricLines: (b.lyricLines || []).map((l) => ({
+                ...l,
+                hidden: false,
+                words: l.words.map((w) => ({ ...w, shown: true })),
+              })),
             },
           };
         },
         true,
-        'Show all lyrics'
+        'Show all words'
       );
-      set({ toastMessage: 'All lyrics shown' });
+      set({ toastMessage: 'All words shown' });
     },
 
     addCustomBoard3DLyricRange: (start, end, text) => {
@@ -1713,7 +1745,10 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       const safeStart = Math.max(0, Number(start.toFixed(2)));
       const safeEnd = Math.max(safeStart + 0.35, Number(end.toFixed(2)));
       const lineId = uid('lyr');
-      const words = splitLineIntoEstimatedWords(clean, safeStart, safeEnd);
+      const words = splitLineIntoEstimatedWords(clean, safeStart, safeEnd, lineId).map((w) => ({
+        ...w,
+        shown: true,
+      }));
       const newLine: Board2DLyricLine = {
         lineId,
         text: clean,
@@ -1752,7 +1787,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
             const words =
               patch.words ??
               (patch.text !== undefined || patch.start !== undefined || patch.end !== undefined
-                ? splitLineIntoEstimatedWords(nextText, nextStart, nextEnd)
+                ? splitLineIntoEstimatedWords(nextText, nextStart, nextEnd, lineId)
                 : l.words);
             return { ...l, ...patch, text: nextText, start: nextStart, end: nextEnd, words };
           });
@@ -1819,6 +1854,234 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
         },
         recordHistory,
         'Style lyrics'
+      );
+    },
+
+    updateBoard3DWord: (wordId, patch, recordHistory = true, label = 'Adjust text') => {
+      commitProject(
+        (prev) => {
+          const b = prev.board3d ?? createDefaultBoard3DSettings();
+          const lines = ensureLineWordIds(b.lyricLines || []);
+          const nextLines = lines.map((line) => {
+            let touched = false;
+            const nextWords = line.words.map((w) => {
+              if (w.id !== wordId) return w;
+              touched = true;
+              // Never mutate start/end timing from pose/visibility edits
+              const { start: _s, end: _e, ...safePatch } = patch;
+              return { ...w, ...safePatch };
+            });
+            if (!touched) return line;
+            return {
+              ...line,
+              words: nextWords,
+              hidden: !nextWords.some((w) => w.shown === true),
+            };
+          });
+          return {
+            ...prev,
+            board3d: { ...b, lyricLines: nextLines },
+          };
+        },
+        recordHistory,
+        label
+      );
+    },
+
+    toggleBoard3DWordShown: (wordId, forcedShown) => {
+      commitProject(
+        (prev) => {
+          const b = prev.board3d ?? createDefaultBoard3DSettings();
+          const lines = ensureLineWordIds(b.lyricLines || []);
+          const nextLines = lines.map((line) => {
+            let touched = false;
+            const nextWords = line.words.map((w) => {
+              if (w.id !== wordId) return w;
+              touched = true;
+              const nextShown = forcedShown !== undefined ? forcedShown : !(w.shown === true);
+              // Keep x, y, z, rotX, rotY, rotZ, scale, facing, styleOverride & start/end intact
+              return { ...w, shown: nextShown };
+            });
+            if (!touched) return line;
+            return {
+              ...line,
+              words: nextWords,
+              hidden: !nextWords.some((w) => w.shown === true),
+            };
+          });
+          return {
+            ...prev,
+            board3d: { ...b, lyricLines: nextLines },
+          };
+        },
+        true,
+        forcedShown === false ? 'Hide word' : 'Show word'
+      );
+    },
+
+    showLineBoard3DWords: (lineId, buildPose) => {
+      commitProject(
+        (prev) => {
+          const b = prev.board3d ?? createDefaultBoard3DSettings();
+          const lines = ensureLineWordIds(b.lyricLines || []);
+          const nextLines = lines.map((line) => {
+            if (line.lineId !== lineId) return line;
+            const total = line.words.length;
+            const nextWords = line.words.map((w, idx) => {
+              if (w.shown && w.placed3d) return w;
+              const posePatch = !w.placed3d && buildPose ? buildPose(idx, total) : {};
+              return { ...w, ...posePatch, shown: true };
+            });
+            return { ...line, words: nextWords, hidden: false };
+          });
+          return {
+            ...prev,
+            board3d: { ...b, lyricLines: nextLines },
+          };
+        },
+        true,
+        'Show this line'
+      );
+      set({ toastMessage: 'Shown words in this line' });
+    },
+
+    showAllBoard3DWords: (buildPose) => {
+      commitProject(
+        (prev) => {
+          const b = prev.board3d ?? createDefaultBoard3DSettings();
+          const lines = ensureLineWordIds(b.lyricLines || []);
+          let globalIdx = 0;
+          const totalWords = lines.reduce((sum, l) => sum + l.words.length, 0);
+          const nextLines = lines.map((line) => {
+            const nextWords = line.words.map((w) => {
+              const curIdx = globalIdx++;
+              if (w.shown && w.placed3d) return w;
+              const posePatch = !w.placed3d && buildPose ? buildPose(curIdx, totalWords) : {};
+              return { ...w, ...posePatch, shown: true };
+            });
+            return { ...line, words: nextWords, hidden: false };
+          });
+          return {
+            ...prev,
+            board3d: { ...b, lyricLines: nextLines },
+          };
+        },
+        true,
+        'Show all words'
+      );
+      set({ toastMessage: 'All words shown' });
+    },
+
+    hideAllBoard3DWords: () => {
+      commitProject(
+        (prev) => {
+          const b = prev.board3d ?? createDefaultBoard3DSettings();
+          const lines = ensureLineWordIds(b.lyricLines || []);
+          const nextLines = lines.map((line) => ({
+            ...line,
+            hidden: true,
+            words: line.words.map((w) => ({ ...w, shown: false })),
+          }));
+          return {
+            ...prev,
+            board3d: { ...b, lyricLines: nextLines },
+          };
+        },
+        true,
+        'Hide all words'
+      );
+      set({ toastMessage: 'All words hidden' });
+    },
+
+    updateBoard3DWordStyle: (patch, scope, wordId = null, recordHistory = true) => {
+      if (patch.font) loadGoogleFont(patch.font);
+      commitProject(
+        (prev) => {
+          const b = prev.board3d ?? createDefaultBoard3DSettings();
+          const lines = ensureLineWordIds(b.lyricLines || []);
+          let targetLineId: string | null = null;
+          if (wordId) {
+            const owner = lines.find((l) => l.words.some((w) => w.id === wordId));
+            targetLineId = owner?.lineId ?? null;
+          }
+
+          if (scope === 'shown') {
+            return {
+              ...prev,
+              board3d: {
+                ...b,
+                lyricStyle: { ...DEFAULT_BOARD2D_LYRIC_STYLE, ...b.lyricStyle, ...patch },
+                lyricLines: lines.map((line) => ({
+                  ...line,
+                  words: line.words.map((w) =>
+                    w.shown
+                      ? {
+                          ...w,
+                          facing: patch.facing ?? w.facing,
+                          styleOverride: w.styleOverride
+                            ? Object.fromEntries(Object.entries(w.styleOverride).filter(([k]) => !(k in patch)))
+                            : undefined,
+                        }
+                      : w
+                  ),
+                })),
+              },
+            };
+          }
+
+          return {
+            ...prev,
+            board3d: {
+              ...b,
+              lyricLines: lines.map((line) => {
+                if (scope === 'line' && targetLineId && line.lineId !== targetLineId) return line;
+                return {
+                  ...line,
+                  words: line.words.map((w) => {
+                    const match =
+                      (scope === 'word' && w.id === wordId) ||
+                      (scope === 'line' && targetLineId && line.lineId === targetLineId);
+                    if (!match) return w;
+                    return {
+                      ...w,
+                      facing: patch.facing ?? w.facing,
+                      styleOverride: { ...(w.styleOverride || {}), ...patch },
+                    };
+                  }),
+                };
+              }),
+            },
+          };
+        },
+        recordHistory,
+        'Style text'
+      );
+    },
+
+    setBoard3DCameraLens: (fov) => {
+      const clamped = Math.max(26, Math.min(82, Number(fov.toFixed(1))));
+      commitProject(
+        (prev) => {
+          const b = prev.board3d ?? createDefaultBoard3DSettings();
+          return {
+            ...prev,
+            board3d: { ...b, cameraLens: clamped },
+          };
+        },
+        false
+      );
+    },
+
+    setBoard3DSoftFocus: (enabled) => {
+      commitProject(
+        (prev) => {
+          const b = prev.board3d ?? createDefaultBoard3DSettings();
+          return {
+            ...prev,
+            board3d: { ...b, softFocus: enabled },
+          };
+        },
+        false
       );
     },
 

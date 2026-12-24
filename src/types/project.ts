@@ -372,13 +372,17 @@ export interface Board3DPhoto {
   startTime?: number;
 }
 
+export type Board3DTextPreset = 'clean' | 'bold-outline' | 'neon-glow' | 'gradient' | 'glass' | '3d-thick';
+export type Board3DTextFacing = 'camera' | 'fixed';
+
 export interface Board3DCameraPose {
   x: number;
   y: number;
   z: number;
   roll: number; // UI: "Tilt sideways"
-  tilt: number; // UI: "Tilt up/down"
-  yaw: number;  // UI: "Turn left/right"
+  tilt: number; // UI: "Look up/down"
+  yaw: number;  // UI: "Look left/right"
+  fov?: number; // UI: "Lens" (vertical FOV degrees, 26 Tight .. 82 Wide, default 50)
 }
 
 /** A saved "Camera spot" on the timeline. */
@@ -415,10 +419,22 @@ export interface Board3DLyricLine {
 }
 
 export interface Board2DLyricWord {
+  id?: string;
   text: string;
   start: number;
   end: number;
   estimated?: boolean;
+  shown?: boolean;
+  placed3d?: boolean;
+  x?: number;
+  y?: number;
+  z?: number;
+  rotX?: number;
+  rotY?: number;
+  rotZ?: number;
+  scale?: number;
+  facing?: Board3DTextFacing;
+  styleOverride?: Partial<Board2DLyricStyle>;
 }
 
 export interface Board2DLyricStyle {
@@ -428,8 +444,14 @@ export interface Board2DLyricStyle {
   fontSize: number;
   color: string;
   outline: boolean;
+  outlineColor?: string;
   shadow: boolean;
   align: BoardLyricAlign;
+  preset?: Board3DTextPreset;
+  opacity?: number;
+  glow?: number;
+  thickness?: number;
+  facing?: Board3DTextFacing;
 }
 
 export interface Board2DLyricLine {
@@ -442,7 +464,7 @@ export interface Board2DLyricLine {
   estimatedTiming?: boolean;
   custom?: boolean;
   styleOverride?: Partial<Board2DLyricStyle>;
-  // True 3D WebGL text placement fields (rendered via troika-three-text)
+  // Legacy / line-level 3D WebGL placement fields
   placed3d?: boolean;
   x?: number;
   y?: number;
@@ -469,7 +491,7 @@ export interface Board3DSettings {
   version: 2 | 3;
   photos: Board3DPhoto[];
   stops: Board3DCameraStop[];
-  /** Legacy v2 map kept optional for reading older projects; 2D lyrics live in lyricLines. */
+  /** Legacy v2 map kept optional for reading older projects; lyrics live in lyricLines. */
   lyrics: Record<string, Board3DLyricLine>;
   lyricLines: Board2DLyricLine[];
   lyricStyle: Board2DLyricStyle;
@@ -478,6 +500,8 @@ export interface Board3DSettings {
   gizmoSpace: 'world' | 'local';
   showSafeGuides: boolean;
   showGrid: boolean;
+  cameraLens?: number;
+  softFocus?: boolean;
   tourCompleted: boolean;
   hintsDismissed: Record<string, boolean>;
   lastAutoCamera?: Board3DAutoCameraConfig;
@@ -490,8 +514,14 @@ export const DEFAULT_BOARD2D_LYRIC_STYLE: Board2DLyricStyle = {
   fontSize: 52,
   color: '#FFFFFF',
   outline: true,
+  outlineColor: '#000000',
   shadow: true,
   align: 'center',
+  preset: 'clean',
+  opacity: 1,
+  glow: 0,
+  thickness: 0,
+  facing: 'fixed',
 };
 
 export function createDefaultBoard3DSettings(): Board3DSettings {
@@ -507,6 +537,8 @@ export function createDefaultBoard3DSettings(): Board3DSettings {
     gizmoSpace: 'world',
     showSafeGuides: false,
     showGrid: true,
+    cameraLens: 50,
+    softFocus: false,
     tourCompleted: false,
     hintsDismissed: {},
   };
