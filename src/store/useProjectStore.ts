@@ -42,7 +42,7 @@ import { applyVzoomPresetToSettings, generateVzoomKeyframes, getLyricClips } fro
 import { createBakedBoard } from '../engine/boardBake';
 import { computeSpreadPhotoPosition, clampCameraZoom } from '../engine/boardCamera';
 import { sanitizeLyricText } from '../engine/lyricText';
-import { createPhotoThumbnail, normalizePhoto } from '../engine/photoNormalize';
+import { createPhotoThumbnail, isImageFile, normalizePhoto } from '../engine/photoNormalize';
 import {
   deleteProjectFromDb,
   deleteStylePreset,
@@ -695,7 +695,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
     },
 
     addBoardPhotos: async (files, placement) => {
-      const imageFiles = files.filter((file) => file.type.startsWith('image/'));
+      const imageFiles = files.filter((file) => isImageFile(file));
       if (!imageFiles.length) {
         set({ toastMessage: 'Choose one or more image files.' });
         return;
@@ -777,6 +777,9 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
         } catch (error: any) {
           set({ toastMessage: error?.message || `Could not add ${file.name}` });
         }
+      }
+      if (addedIndex > 0) {
+        set({ toastMessage: addedIndex === 1 ? 'Photo added to board' : `${addedIndex} photos added to board` });
       }
     },
 
@@ -979,7 +982,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
     },
 
     importPhotoFiles: async (files, dropTime) => {
-      const imageFiles = files.filter((f) => f.type.startsWith('image/'));
+      const imageFiles = files.filter((f) => isImageFile(f));
       if (!imageFiles.length) {
         set({ toastMessage: 'Photos only — videos are not supported in ValoLyrix.' });
         return;

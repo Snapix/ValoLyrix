@@ -5,8 +5,6 @@ import {
   ChevronUp,
   ImagePlus,
   Minus,
-  Pause,
-  Play,
   Plus,
   Scissors,
   Trash2,
@@ -75,8 +73,6 @@ export function BoardControls(props: Props) {
   const [activeSheet, setActiveSheet] = useState<'photos' | 'words' | 'camera' | null>(null);
   const [showAddMenu, setShowAddMenu] = useState(false);
   const [expandedLines, setExpandedLines] = useState<Record<string, boolean>>({});
-  const [displayTime, setDisplayTime] = useState(playbackClock.getTime());
-  const [playing, setPlaying] = useState(playbackClock.isPlaying());
 
   const lyricLines = useMemo(() => {
     const clips = project.tracks
@@ -99,19 +95,6 @@ export function BoardControls(props: Props) {
       setActiveSheet('words');
     }
   }, [selectedWordId]);
-
-  // Throttled playbackClock subscription (no setInterval)
-  useEffect(() => {
-    let lastEmit = 0;
-    return playbackClock.subscribe((time, state) => {
-      const now = performance.now();
-      if (!state.playing || state.seeking || now - lastEmit > 70) {
-        lastEmit = now;
-        setDisplayTime(time);
-        setPlaying(state.playing);
-      }
-    });
-  }, []);
 
   const lineEnabled = (line: { words: Array<{ id: string }> }) =>
     line.words.some((word) => project.board.wordStates[word.id]?.enabled);
@@ -206,7 +189,7 @@ export function BoardControls(props: Props) {
         </div>
       )}
 
-      {hasPhotos && !activeSheet && (
+      {!activeSheet && (
         <div className="board-fab-wrap">
           {showAddMenu && (
             <div className="board-add-menu">
@@ -273,55 +256,20 @@ export function BoardControls(props: Props) {
         </div>
       )}
 
-      {hasPhotos && (
-        <div className="board-transport">
-          <button type="button" aria-label={playing ? 'Pause' : 'Play'} onClick={() => playbackClock.toggle()}>
-            {playing ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5" />}
+      <div className="board-actions">
+        {(['photos', 'words', 'camera'] as const).map((sheet) => (
+          <button
+            key={sheet}
+            type="button"
+            data-testid={`board-tab-${sheet}`}
+            aria-pressed={activeSheet === sheet}
+            className={activeSheet === sheet ? 'is-active' : ''}
+            onClick={() => setActiveSheet((current) => (current === sheet ? null : sheet))}
+          >
+            {sheet[0].toUpperCase() + sheet.slice(1)}
           </button>
-          <span className="board-time">
-            {formatTime(displayTime)} / {formatTime(project.duration)}
-          </span>
-          <input
-            aria-label="Playback position"
-            type="range"
-            min="0"
-            max={Math.max(0.1, project.duration)}
-            step="0.01"
-            value={Math.min(displayTime, project.duration)}
-            onChange={(event) => playbackClock.seek(Number(event.target.value))}
-          />
-          {editMode === 'camera' && (
-            <button
-              type="button"
-              data-testid="board-set-camera-btn"
-              className="board-set-camera"
-              onClick={() => {
-                onSetCamera({ x: camera.x, y: camera.y, scale: cameraZoom, zoom: cameraZoom, rotation: camera.rotation }, true);
-                setToast('Camera frame saved');
-              }}
-            >
-              Set camera
-            </button>
-          )}
-        </div>
-      )}
-
-      {hasPhotos && (
-        <div className="board-actions">
-          {(['photos', 'words', 'camera'] as const).map((sheet) => (
-            <button
-              key={sheet}
-              type="button"
-              data-testid={`board-tab-${sheet}`}
-              aria-pressed={activeSheet === sheet}
-              className={activeSheet === sheet ? 'is-active' : ''}
-              onClick={() => setActiveSheet((current) => (current === sheet ? null : sheet))}
-            >
-              {sheet[0].toUpperCase() + sheet.slice(1)}
-            </button>
-          ))}
-        </div>
-      )}
+        ))}
+      </div>
 
       {activeSheet && (
         <section className="board-sheet" role="region" aria-label={`${activeSheet} panel`}>

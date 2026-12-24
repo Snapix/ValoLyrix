@@ -235,6 +235,7 @@ input[type="range"] {
   position: relative;
   height: 100dvh;
   min-height: 100dvh;
+  padding-bottom: calc(56px + var(--sab));
   background-color: var(--m3-surface-dim);
   color: var(--m3-on-surface);
 }
@@ -300,7 +301,14 @@ input[type="range"] {
   position: fixed;
   z-index: 60;
   right: max(14px, var(--sar));
-  bottom: calc(128px + var(--sab) + 12px);
+  bottom: calc(228px + var(--sab));
+  transition: bottom 200ms var(--m3-ease-effects);
+}
+.board-workspace:has([data-testid="board-timeline-toggle"][aria-expanded="false"]) .board-fab-wrap {
+  bottom: calc(116px + var(--sab));
+}
+.board-workspace:has([data-testid="board-timeline-toggle"][aria-expanded="false"]) .board-sheet {
+  bottom: calc(106px + var(--sab));
 }
 .board-add-fab {
   width: 56px;
@@ -410,16 +418,16 @@ input[type="range"] {
   left: 0;
   right: 0;
   bottom: 0;
-  height: calc(60px + var(--sab));
+  height: calc(56px + var(--sab));
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 6px;
-  padding: 6px max(10px, var(--sar)) calc(6px + var(--sab)) max(10px, var(--sal));
+  padding: 4px max(10px, var(--sar)) calc(4px + var(--sab)) max(10px, var(--sal));
   background-color: var(--m3-surface-container-low);
   border-top: 1px solid var(--m3-outline-variant);
 }
 .board-actions button {
-  min-height: 48px;
+  min-height: 44px;
   border: 0;
   border-radius: var(--m3-shape-full);
   background: transparent;
@@ -440,7 +448,7 @@ input[type="range"] {
   z-index: 54;
   left: 0;
   right: 0;
-  bottom: calc(124px + var(--sab));
+  bottom: calc(214px + var(--sab));
   max-height: 40dvh;
   min-height: 150px;
   overflow-y: auto;
@@ -617,7 +625,7 @@ input[type="range"] {
   }
   .board-sheet {
     top: 60px;
-    bottom: 124px;
+    bottom: 212px;
     left: auto;
     right: 0;
     width: 336px;

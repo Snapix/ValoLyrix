@@ -3,6 +3,7 @@ import { AlertTriangle, ImagePlus } from 'lucide-react';
 import { TopBar } from '../editor/TopBar';
 import { ExportModal } from '../editor/ExportModal';
 import { BoardControls } from './BoardControls';
+import { BoardTimeline } from './BoardTimeline';
 import { sanitizeLyricText } from '../../engine/lyricText';
 import { ImportModal } from '../import/ImportModal';
 import { useProjectStore } from '../../store/useProjectStore';
@@ -54,6 +55,7 @@ export function BoardWorkspace() {
   const updateBoardCamera = useProjectStore((s) => s.updateBoardCamera);
   const undo = useProjectStore((s) => s.undo);
   const redo = useProjectStore((s) => s.redo);
+  const setShowImportModal = useProjectStore((s) => s.setShowImportModal);
 
   const [editMode, setEditMode] = useState<EditMode>('board');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -67,8 +69,10 @@ export function BoardWorkspace() {
   const assetsRef = useRef<Record<string, string>>({});
   const [pendingPlacement, setPendingPlacement] = useState<Point | null>(null);
   const [spaceDown, setSpaceDown] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const audioRef = useRef<HTMLAudioElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
   const cameraFrameRef = useRef<HTMLDivElement>(null);
@@ -188,6 +192,14 @@ export function BoardWorkspace() {
     };
   }, [assetSignature]);
 
+  // Attach master audio element so Board timeline playback plays the song
+  useEffect(() => {
+    const audio = audioRef.current;
+    const sourceOffset = Math.max(0, project.song?.trimStart || 0);
+    playbackClock.attachAudio(audio, sourceOffset, project.song?.trimEnd ?? null);
+    return () => playbackClock.attachAudio(null);
+  }, [project.song?.audioSrc, project.song?.trimStart, project.song?.trimEnd]);
+
   // Throttled playbackClock subscription (replaces setInterval spam)
   useEffect(() => {
     return playbackClock.subscribe((time, state) => {
@@ -306,6 +318,10 @@ export function BoardWorkspace() {
 
   const pointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 && event.pointerType === 'mouse') return;
+    // Never capture pointer events originating on buttons/inputs so their click handlers fire reliably
+    if ((event.target as HTMLElement).closest('button, a, input, select, textarea, label, [data-no-canvas-drag]')) {
+      return;
+    }
     const point = { x: event.clientX, y: event.clientY };
     pointersRef.current.set(event.pointerId, point);
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -513,27 +529,52 @@ export function BoardWorkspace() {
     if (pointersRef.current.size < 2) dragRef.current = null;
   };
 
+  const openFilePicker = () => {
+    const input = fileInputRef.current;
+    if (!input) return;
+    input.value = '';
+    input.click();
+  };
+
   return (
     <div className="board-workspace relative flex h-[100dvh] w-full flex-col bg-[var(--m3-surface-dim)] text-[var(--m3-on-surface)]">
       <TopBar boardMode />
+      <audio ref={audioRef} src={project.song?.audioSrc} preload="auto" crossOrigin="anonymous" />
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
+        accept="image/*"
         multiple
         data-testid="board-photo-input"
         className="hidden"
         onChange={(event) => {
-          if (event.target.files) void onAddPhotos(event.target.files);
+          if (event.target.files?.length) void onAddPhotos(event.target.files);
           event.currentTarget.value = '';
         }}
       />
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <main
+          className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragOver(true);
+          }}
+          onDragLeave={(e) => {
+            if (e.currentTarget === e.target) setDragOver(false);
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragOver(false);
+            const files = Array.from(e.dataTransfer.files || []);
+            if (files.length) void onAddPhotos(files);
+          }}
+        >
           <div
             ref={viewportRef}
-            className={`board-viewport relative min-h-0 flex-1 touch-none overflow-hidden ${spaceDown ? 'cursor-grab' : ''}`}
+            className={`board-viewport relative min-h-0 flex-1 touch-none overflow-hidden ${spaceDown ? 'cursor-grab' : ''} ${
+              dragOver ? 'ring-2 ring-inset ring-[var(--m3-primary)]' : ''
+            }`}
             onPointerDown={pointerDown}
             onPointerMove={pointerMove}
             onPointerUp={(e) => finishGesture(e, false)}
@@ -695,26 +736,50 @@ export function BoardWorkspace() {
               </div>
             )}
 
-            {board.scenes.length === 0 && (
-              <div className="absolute inset-0 flex items-center justify-center p-6">
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="m3-card m3-card-elevated m3-card-interactive flex flex-col items-center justify-center gap-3 px-8 py-7 text-center"
-                >
-                  <span className="flex h-14 w-14 items-center justify-center rounded-[18px] bg-[var(--m3-primary-container)] text-[var(--m3-on-primary-container)]">
-                    <ImagePlus className="h-7 w-7" />
-                  </span>
-                  <span className="font-display text-base font-bold">Add your first photo</span>
-                  <span className="text-xs text-[var(--m3-on-surface-variant)]">
-                    Multiple photos spread automatically across the board.
-                  </span>
-                </button>
-              </div>
-            )}
           </div>
+
+          {/* Empty-state button sits outside viewportRef so pointer capture can never swallow clicks */}
+          {board.scenes.length === 0 && (
+            <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center p-6">
+              <button
+                type="button"
+                data-testid="board-add-first-photo"
+                onClick={openFilePicker}
+                className="pointer-events-auto m3-card m3-card-elevated m3-card-interactive flex flex-col items-center justify-center gap-3 px-8 py-7 text-center"
+              >
+                <span className="flex h-14 w-14 items-center justify-center rounded-[18px] bg-[var(--m3-primary-container)] text-[var(--m3-on-primary-container)]">
+                  <ImagePlus className="h-7 w-7" />
+                </span>
+                <span className="font-display text-base font-bold">Add your first photo</span>
+                <span className="text-xs text-[var(--m3-on-surface-variant)]">
+                  Tap to choose or drop images here. Multiple photos spread automatically.
+                </span>
+              </button>
+            </div>
+          )}
+
+          {/* Drag-and-drop indicator */}
+          {dragOver && (
+            <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-black/45">
+              <div className="rounded-full bg-[var(--m3-primary)] px-5 py-2.5 text-sm font-semibold text-[var(--m3-on-primary)]">
+                Drop images to add to board
+              </div>
+            </div>
+          )}
         </main>
       </div>
+
+      {/* Interactive Board Timeline docked directly above the Photos / Words / Camera bar */}
+      <BoardTimeline
+        project={project}
+        camera={camera}
+        editMode={editMode}
+        onSetMode={setEditMode}
+        onSetCamera={cameraPatch}
+        onAddPhoto={openFilePicker}
+        onOpenImport={() => setShowImportModal(true)}
+        onToast={setToast}
+      />
 
       <BoardControls
         project={project}
@@ -728,7 +793,7 @@ export function BoardWorkspace() {
         onSetMode={setEditMode}
         onSetCamera={cameraPatch}
         onFramePhoto={frameScene}
-        onAddPhoto={() => fileInputRef.current?.click()}
+        onAddPhoto={openFilePicker}
         onRemovePhoto={(sceneId) => {
           removeBoardScene(sceneId);
           if (selectedId === sceneId) setSelectedId(null);

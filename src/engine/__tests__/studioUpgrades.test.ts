@@ -8,6 +8,7 @@ import {
 import { computeWaveformPeaks } from '../waveform';
 import { applyVzoomPresetToSettings } from '../vzoom';
 import { sanitizeLyricText } from '../lyricText';
+import { isImageFile } from '../photoNormalize';
 import { DEFAULT_VZOOM } from '../../types/project';
 
 test('computeSpreadPhotoPosition places first photo at origin and spreads subsequent photos along an S-curve', () => {
@@ -88,4 +89,12 @@ test('sanitizeLyricText removes invisible/replacement glyphs while preserving De
 
   const accented = 'cafe\u0301';
   assert.equal(sanitizeLyricText(accented), 'café');
+});
+
+test('isImageFile accepts standard image MIME types and filename extensions when MIME is empty', () => {
+  assert.equal(isImageFile(new File(['x'], 'photo.jpg', { type: 'image/jpeg' })), true);
+  assert.equal(isImageFile(new File(['x'], 'photo.png', { type: '' })), true);
+  assert.equal(isImageFile(new File(['x'], 'photo.webp', { type: '' })), true);
+  assert.equal(isImageFile(new File(['x'], 'clip.mp4', { type: 'video/mp4' })), false);
+  assert.equal(isImageFile(new File(['x'], 'notes.txt', { type: 'text/plain' })), false);
 });
