@@ -3,6 +3,7 @@ import { AlertCircle, CheckCircle2, Download, Film, Share2, XCircle } from 'luci
 import { Modal } from '../ui/Modal';
 import { useProjectStore } from '../../store/useProjectStore';
 import { exportProjectVideo, supportsWebCodecsMp4, type ExportProgress } from '../../engine/exporter';
+import { exportBoard3DVideo } from '../../engine/boardExporter3d';
 import type { ExportOptions } from '../../types/project';
 
 export function ExportModal() {
@@ -74,12 +75,10 @@ export function ExportModal() {
     abortRef.current = controller;
 
     try {
-      const result = await exportProjectVideo(
-        project,
-        { preset, quality: targetQuality, fps },
-        (p) => setProgress(p),
-        controller.signal
-      );
+      const result =
+        project.mode === 'board'
+          ? await exportBoard3DVideo(project, { preset, quality: targetQuality, fps }, (p) => setProgress(p), controller.signal)
+          : await exportProjectVideo(project, { preset, quality: targetQuality, fps }, (p) => setProgress(p), controller.signal);
       downloadResult(result.blob, result.filename);
       setDoneResult({ filename: result.filename, blob: result.blob });
     } catch (err: any) {

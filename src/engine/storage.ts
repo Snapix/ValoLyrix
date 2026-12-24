@@ -1,7 +1,15 @@
 import { openDB, type IDBPDatabase } from 'idb';
-import { createDefaultBoardSettings, type Project, type SavedStylePreset } from '../types/project';
+import {
+  createDefaultBoard3DSettings,
+  createDefaultBoardSettings,
+  type Board3DPhoto,
+  type Board3DSettings,
+  type Project,
+  type SavedStylePreset,
+} from '../types/project';
 import { sanitizeLyricText } from './lyricText';
 import { clampCameraZoom } from './boardCamera';
+import { computePhotoSlot } from './boardCamera3d';
 
 const DB_NAME = 'valolyrix_db';
 const DB_VERSION = 2;
@@ -100,12 +108,76 @@ function normalizeProjectRecord(record: Project): Project {
       }
     : null;
 
+  const board3dRaw = value.board3d && typeof value.board3d === 'object' ? value.board3d : null;
+  let normalizedBoard3d: Board3DSettings;
+  if (board3dRaw) {
+    normalizedBoard3d = {
+      ...createDefaultBoard3DSettings(),
+      ...board3dRaw,
+      version: 3,
+      photos: (board3dRaw.photos ?? []).map((p: Board3DPhoto) => ({
+        ...p,
+        photoUrl: typeof p.photoUrl === 'string' && !p.photoUrl.startsWith('blob:') ? p.photoUrl : undefined,
+        thumbUrl: undefined,
+        z: Number.isFinite(p.z) ? p.z : 0,
+        rotX: Number.isFinite(p.rotX) ? p.rotX : 0,
+        rotY: Number.isFinite(p.rotY) ? p.rotY : 0,
+        rotZ: Number.isFinite(p.rotZ) ? p.rotZ : 0,
+        scale: Number.isFinite(p.scale) ? p.scale : 1,
+        frameStyle: p.frameStyle || 'none',
+      })),
+      stops: (board3dRaw.stops ?? []).map((s) => ({
+        ...s,
+        x: Number.isFinite(s.x) ? s.x : 0,
+        y: Number.isFinite(s.y) ? s.y : 0,
+        z: Number.isFinite(s.z) ? s.z : 6.8,
+        roll: Number.isFinite(s.roll) ? s.roll : 0,
+        tilt: Number.isFinite(s.tilt) ? s.tilt : 0,
+        yaw: Number.isFinite(s.yaw) ? s.yaw : 0,
+      })),
+      lyrics: board3dRaw.lyrics && typeof board3dRaw.lyrics === 'object' ? board3dRaw.lyrics : {},
+      lyricLines: Array.isArray(board3dRaw.lyricLines) ? board3dRaw.lyricLines : [],
+      lyricStyle: {
+        ...createDefaultBoard3DSettings().lyricStyle,
+        ...(board3dRaw.lyricStyle && typeof board3dRaw.lyricStyle === 'object' ? board3dRaw.lyricStyle : {}),
+      },
+      showSafeGuides: Boolean(board3dRaw.showSafeGuides),
+      showGrid: board3dRaw.showGrid !== undefined ? Boolean(board3dRaw.showGrid) : true,
+      tourCompleted: Boolean(board3dRaw.tourCompleted),
+      hintsDismissed:
+        board3dRaw.hintsDismissed && typeof board3dRaw.hintsDismissed === 'object' ? board3dRaw.hintsDismissed : {},
+    };
+  } else {
+    // One-time safe migration for legacy 2D board projects
+    const migratedPhotos: Board3DPhoto[] = (normalizedBoard.scenes ?? [])
+      .filter((s: any) => Boolean(s.assetKey))
+      .map((s: any, idx: number, arr: any[]) => {
+        const slot = computePhotoSlot(idx, arr.length, 'path');
+        return {
+          id: s.id,
+          name: s.name || `Photo ${idx + 1}`,
+          assetKey: s.assetKey,
+          thumbnailKey: s.thumbnailKey,
+          width: Number.isFinite(s.width) && s.width > 0 ? s.width : 1080,
+          height: Number.isFinite(s.height) && s.height > 0 ? s.height : 1350,
+          ...slot,
+          scale: 1,
+          frameStyle: 'none' as const,
+        };
+      });
+    normalizedBoard3d = {
+      ...createDefaultBoard3DSettings(),
+      photos: migratedPhotos,
+    };
+  }
+
   return {
     ...value,
     mode: value.mode === 'board' ? 'board' : 'classic',
     song: normalizedSong,
     tracks: normalizedTracks,
     board: normalizedBoard,
+    board3d: normalizedBoard3d,
     bakedBoard: value.bakedBoard ? { ...value.bakedBoard, audio: value.bakedBoard.audio ?? { volume: 1, offset: 0 } } : null,
     // Keep the Classic-only settings snapshot in sync with the existing
     // Classic fields. Board settings remain isolated in the board block.
@@ -144,6 +216,16 @@ function stripEphemeralUrls(project: Project): Project {
         cutoutUrl: undefined,
       })),
     },
+    board3d: normalized.board3d
+      ? {
+          ...normalized.board3d,
+          photos: normalized.board3d.photos.map((p) => ({
+            ...p,
+            photoUrl: undefined,
+            thumbUrl: undefined,
+          })),
+        }
+      : undefined,
   };
 }
 

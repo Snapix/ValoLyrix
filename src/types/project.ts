@@ -1,64 +1,149 @@
 export type AspectRatio = '9:16' | '1:1' | '16:9';
 export type TrackType = 'camera' | 'person' | 'text' | 'media' | 'audio';
-export type TextLayerMode = 'behind' | 'front';
-export type PhotoFitMode = 'cover' | 'contain';
+export type EasingName =
+  | 'linear'
+  | 'ease-in'
+  | 'ease-out'
+  | 'ease-in-out'
+  | 'cubic-in'
+  | 'cubic-out'
+  | 'cubic-in-out'
+  | 'quad-in'
+  | 'quad-out'
+  | 'quad-in-out'
+  | 'expo-in-out'
+  | 'back-in'
+  | 'back-out'
+  | 'bounce'
+  | 'elastic'
+  | 'spring'
+  | 'custom';
 export type MotionPreset =
-  | 'none' | 'zoom-in' | 'zoom-out' | 'pan-left' | 'pan-right'
-  | 'drift' | 'ken-burns' | 'pulse-beat';
+  | 'none'
+  | 'fade'
+  | 'slide-up'
+  | 'pop'
+  | 'ken-burns'
+  | 'parallax'
+  | 'zoom-in'
+  | 'zoom-out'
+  | 'pan-left'
+  | 'pan-right'
+  | 'drift'
+  | 'pulse-beat';
 export type TransitionType =
-  | 'cut' | 'crossfade' | 'slide' | 'zoom' | 'wipe'
-  | 'slide-up' | 'slide-down' | 'push-left' | 'push-right'
-  | 'reveal' | 'circle' | 'blur' | 'rotate' | 'flip' | 'glitch';
-export type TextAnimation =
-  | 'none' | 'rise' | 'drop' | 'slide-left' | 'slide-right'
-  | 'blur-in' | 'scale-in' | 'rotate-in' | 'bounce-in'
-  | 'tracking' | 'wave' | 'glitch-in' | 'elastic-pop';
-export type TextEffect =
-  | 'none' | 'neon' | 'soft-glow' | 'hard-shadow' | 'outline-pop'
-  | 'chromatic' | 'emboss' | 'retro' | 'hollow' | 'metal'
-  | 'soft-blur' | 'glitch' | 'fire' | 'ice' | 'gold-foil' | 'sticker';
-export type SceneEffect =
-  | 'none' | 'vignette' | 'film-grain' | 'warm-sunset'
-  | 'cyber-cyan' | 'noir-bw' | 'vhs-scan' | 'dream-bloom' | 'chromatic-edge';
-export type HighlightMode = 'karaoke' | 'pop-in' | 'fade' | 'typewriter';
-export type TextMaterial = 'none' | 'glass' | 'blur' | 'translucent';
-export type LayoutPreset = 'stacked' | 'staggered' | 'scattered';
+  | 'cut'
+  | 'crossfade'
+  | 'slide'
+  | 'slide-left'
+  | 'slide-up'
+  | 'slide-down'
+  | 'push-left'
+  | 'push-right'
+  | 'reveal'
+  | 'circle'
+  | 'blur'
+  | 'rotate'
+  | 'flip'
+  | 'glitch'
+  | 'zoom'
+  | 'zoom-in'
+  | 'wipe';
 export type EditScope = 'word' | 'line' | 'all';
-export type MenuCategory = 'audio' | 'media' | 'text' | 'camera' | 'motion' | 'transitions' | 'effects' | 'export';
+export type TextLayerMode = 'behind' | 'front';
+export type SceneEffect =
+  | 'none'
+  | 'rain'
+  | 'snow'
+  | 'dust'
+  | 'confetti'
+  | 'embers'
+  | 'vignette'
+  | 'film-grain'
+  | 'warm-sunset'
+  | 'cyber-cyan'
+  | 'noir-bw'
+  | 'vhs-scan'
+  | 'dream-bloom'
+  | 'chromatic-edge';
+export type TextMaterial = 'none' | 'glass' | 'blur' | 'translucent' | 'card' | 'gradient-pill';
+export type HighlightMode = 'solid' | 'karaoke' | 'typewriter' | 'pop-in' | 'fade';
+export type TextAnimation =
+  | 'none'
+  | 'fade'
+  | 'pop'
+  | 'rise'
+  | 'drop'
+  | 'slide-up'
+  | 'slide-left'
+  | 'slide-right'
+  | 'blur-in'
+  | 'scale-in'
+  | 'rotate-in'
+  | 'bounce-in'
+  | 'elastic-pop'
+  | 'wave'
+  | 'tracking'
+  | 'glitch-in'
+  | 'typewriter';
+export type TextAnimationPreset = TextAnimation;
+export type TextEffect =
+  | 'none'
+  | 'neon'
+  | 'hollow'
+  | 'shadow-pop'
+  | 'soft-glow'
+  | 'hard-shadow'
+  | 'retro'
+  | 'outline-pop'
+  | 'emboss'
+  | 'sticker'
+  | 'chromatic'
+  | 'glitch'
+  | 'metal'
+  | 'soft-blur'
+  | 'fire'
+  | 'ice'
+  | 'gold-foil';
+export type TextEffectPreset = TextEffect;
+export type LayoutPreset = 'stacked' | 'staggered' | 'scattered' | 'orbit';
+export type MenuCategory = 'media' | 'audio' | 'text' | 'effects' | 'motion' | 'transitions' | 'camera' | 'styles' | 'export';
+export type ProjectMode = 'classic' | 'board';
+export type BoardView = 'canvas' | 'edit' | 'review' | 'timeline';
 export type ThemeMode = 'dark' | 'amoled' | 'light';
 export type VzoomPreset = 'off' | 'low' | 'medium' | 'high';
 
-export type EasingName =
-  | 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out'
-  | 'cubic-in' | 'cubic-out' | 'cubic-in-out'
-  | 'quad-in' | 'quad-out' | 'quad-in-out'
-  | 'expo-in-out' | 'back-in' | 'back-out'
-  | 'bounce' | 'elastic' | 'custom';
-
-export interface Transform {
+export interface CameraState {
   x: number;
   y: number;
-  scale: number;
+  zoom: number;
   rotation: number;
-  opacity: number;
+}
+
+export interface Transform {
+  x: number;      // 0..100 (% of canvas width)
+  y: number;      // 0..100 (% of canvas height)
+  scale: number;  // % (100 = normal)
+  rotation: number; // degrees
+  opacity: number;  // 0..1
 }
 
 export interface Keyframe {
   id: string;
-  time: number;
+  time: number; // seconds (relative to project start for camera, clip or project time)
   x?: number;
   y?: number;
   scale?: number;
   zoom?: number;
   rotation?: number;
   opacity?: number;
-  easing?: EasingName;
+  easing: EasingName;
   cubicBezier?: [number, number, number, number];
 }
 
 export interface TransitionSpec {
   type: TransitionType;
-  duration: number;
+  duration: number; // seconds
   easing: EasingName;
   cubicBezier?: [number, number, number, number];
 }
@@ -66,7 +151,7 @@ export interface TransitionSpec {
 export interface TextStyle {
   font: string;
   size: number;
-  weight: 400 | 700 | 800;
+  weight: number;
   color: string;
   highlightColor: string;
   highlightMode: HighlightMode;
@@ -84,9 +169,9 @@ export interface TextStyle {
   material: TextMaterial;
   materialOpacity: number;
   materialColor: string;
-  uppercase?: boolean;
-  animation?: TextAnimation;
-  effect?: TextEffect;
+  uppercase: boolean;
+  animation: TextAnimationPreset;
+  effect: TextEffectPreset;
 }
 
 export interface Clip {
@@ -95,9 +180,6 @@ export interface Clip {
   name: string;
   start: number;
   duration: number;
-  src?: string;
-  assetKey?: string;
-  linkedTo?: string;
   visible: boolean;
   locked: boolean;
   transform: Transform;
@@ -105,11 +187,18 @@ export interface Clip {
   transitionIn: TransitionSpec;
   motionPreset: MotionPreset;
   motionEasing?: EasingName;
-  layerMode?: TextLayerMode;
-  fitMode?: PhotoFitMode;
+
+  // Media / Person fields
+  src?: string;       // ephemeral blob URL (rehydrated from IndexedDB)
+  assetKey?: string;  // IndexedDB key for persistent binary blob
+  linkedTo?: string;  // For person cutout clips linked to a media clip
+  fitMode?: 'cover' | 'contain';
   blur?: number;
+
+  // Text fields
   text?: string;
   lineId?: string;
+  layerMode?: TextLayerMode;
   style?: TextStyle;
 }
 
@@ -120,13 +209,6 @@ export interface Track {
   visible: boolean;
   locked: boolean;
   clips: Clip[];
-}
-
-export interface CameraState {
-  x: number;
-  y: number;
-  zoom: number;
-  rotation: number;
 }
 
 export interface VzoomSettings {
@@ -143,26 +225,25 @@ export interface SongMeta {
   title: string;
   artist: string;
   duration: number;
-  coverArtUrl?: string;
-  audioSrc?: string;
-  audioAssetKey?: string;
+  audioSrc?: string;       // ephemeral blob URL
+  audioAssetKey?: string;  // persistent IndexedDB asset key
   audioFileName?: string;
+  coverArtUrl?: string;
   waveformPeaks?: number[];
+  timingType?: 'word' | 'line' | 'estimated' | 'plain';
   lyricsSource?: string;
-  timingType?: 'word' | 'line' | 'plain';
-  bpm?: number;
   trimStart?: number;
-  trimEnd?: number | null;
+  trimEnd?: number;
 }
 
 export interface BoardScene {
   id: string;
   photoUrl: string;
-  thumbUrl?: string;
   assetKey?: string;
   thumbnailKey?: string;
-  cutoutUrl?: string;
+  thumbUrl?: string;
   cutoutAssetKey?: string;
+  cutoutUrl?: string;
   name: string;
   x: number;
   y: number;
@@ -175,8 +256,8 @@ export interface BoardScene {
 
 export interface BoardCameraKeyframe {
   id: string;
-  sceneId?: string;
   time: number;
+  sceneId?: string;
   x: number;
   y: number;
   scale: number;
@@ -202,7 +283,7 @@ export interface BoardSettings {
   scenes: BoardScene[];
   cameraKeyframes: BoardCameraKeyframe[];
   wordStates: Record<string, BoardWordState>;
-  defaultPlacement: 'center';
+  defaultPlacement: 'center' | 'lower-third' | 'top';
 }
 
 export interface BakedBoardSceneClip {
@@ -220,29 +301,199 @@ export interface BakedBoardWordClip {
   wordId: string;
   lineId: string;
   text: string;
+  sceneId: string;
   start: number;
   end: number;
-  sceneId: string;
   x: number;
   y: number;
-  scale?: number;
-  rotation?: number;
-  layerMode?: TextLayerMode;
+  scale: number;
+  rotation: number;
+  layerMode: TextLayerMode;
   style: TextStyle;
 }
 
+export interface BakedBoardAudioClip {
+  volume: number;
+  offset: number;
+}
+
 export interface BakedBoard {
-  version: 1;
-  audio: { volume: number; offset: number };
+  version: number;
   createdAt: number;
-  sourceFingerprint: string;
+  sourceFingerprint?: string;
   scenes: BakedBoardSceneClip[];
   words: BakedBoardWordClip[];
   cameraKeyframes: BoardCameraKeyframe[];
+  audio: BakedBoardAudioClip;
 }
 
-export type ProjectMode = 'classic' | 'board';
-export type BoardView = 'edit' | 'review';
+// =========================================================
+// Board 3D Flying Camera Studio types (v3)
+// =========================================================
+export type BoardFrameStyle = 'none' | 'thin' | 'polaroid';
+export type BoardLayoutStyle = 'path' | 'row' | 'grid' | 'spiral' | 'scatter';
+export type BoardAutoCameraStyle = 'glide' | 'swoop' | 'punch-in';
+export type BoardAutoCameraSpeed = 'slow' | 'normal' | 'fast';
+export type BoardAutoCameraTiming = 'even' | 'custom' | 'beat';
+export type BoardSmoothness = 'smooth' | 'quick' | 'even';
+export type BoardLyricEntrance = 'fade' | 'rise' | 'pop' | 'none';
+export type BoardLyricReveal = 'pop' | 'fade' | 'slide-up' | 'highlight' | 'typewriter';
+export type BoardLyricPosition = 'top' | 'center' | 'bottom';
+export type BoardLyricAlign = 'left' | 'center' | 'right';
+export type BoardGizmoMode = 'translate' | 'rotate' | 'scale';
+
+export interface Board3DPhoto {
+  id: string;
+  name: string;
+  assetKey: string;
+  thumbnailKey?: string;
+  photoUrl?: string; // ephemeral object URL (never persisted)
+  thumbUrl?: string; // ephemeral thumbnail URL (never persisted)
+  width: number;     // natural decoded width up to WebGL max texture size
+  height: number;    // natural decoded height up to WebGL max texture size
+  originalWidth?: number;
+  originalHeight?: number;
+  x: number;
+  y: number;
+  z: number;
+  rotX: number;
+  rotY: number;
+  rotZ: number;
+  scale: number;
+  frameStyle: BoardFrameStyle; // 'none' by default (pure HD photo)
+  startTime?: number;
+}
+
+export interface Board3DCameraPose {
+  x: number;
+  y: number;
+  z: number;
+  roll: number; // UI: "Tilt sideways"
+  tilt: number; // UI: "Tilt up/down"
+  yaw: number;  // UI: "Turn left/right"
+}
+
+/** A saved "Camera spot" on the timeline. */
+export interface Board3DCameraStop extends Board3DCameraPose {
+  id: string;
+  time: number;
+  easing: EasingName;
+  smoothness?: BoardSmoothness;
+  label?: string;
+  thumbDataUrl?: string; // small JPEG data URL for quick recognition in chips
+  targetType?: 'photo' | 'lyric' | 'manual';
+  targetId?: string;
+}
+
+/** Legacy 3D lyric type retained only so storage migration can safely read v2 projects. */
+export interface Board3DLyricLine {
+  lineId: string;
+  text: string;
+  start: number;
+  end: number;
+  hidden: boolean;
+  placed: boolean;
+  x: number;
+  y: number;
+  z: number;
+  rotX: number;
+  rotY: number;
+  rotZ: number;
+  scale: number;
+  fontSize: number;
+  color: string;
+  font: string;
+  entrance: BoardLyricEntrance;
+}
+
+export interface Board2DLyricWord {
+  text: string;
+  start: number;
+  end: number;
+  estimated?: boolean;
+}
+
+export interface Board2DLyricStyle {
+  position: BoardLyricPosition;
+  revealStyle: BoardLyricReveal;
+  font: string;
+  fontSize: number;
+  color: string;
+  outline: boolean;
+  shadow: boolean;
+  align: BoardLyricAlign;
+}
+
+export interface Board2DLyricLine {
+  lineId: string;
+  text: string;
+  words: Board2DLyricWord[];
+  start: number;
+  end: number;
+  hidden: boolean;
+  estimatedTiming?: boolean;
+  custom?: boolean;
+  styleOverride?: Partial<Board2DLyricStyle>;
+}
+
+export interface Board3DAutoCameraConfig {
+  target: 'photos' | 'lyrics' | 'both';
+  photoTiming: BoardAutoCameraTiming;
+  lyricLeadIn: number;
+  closeness: number; // 0.15 = Wide, 0.55 = Medium, 0.85 = Close
+  style: BoardAutoCameraStyle;
+  speed?: BoardAutoCameraSpeed;
+  selectedPhotoIds?: string[]; // empty/undefined = all photos
+  variationSeed?: number;
+  minGap: number;
+}
+
+export interface Board3DSettings {
+  version: 2 | 3;
+  photos: Board3DPhoto[];
+  stops: Board3DCameraStop[];
+  /** Legacy v2 map kept optional for reading older projects; 2D lyrics live in lyricLines. */
+  lyrics: Record<string, Board3DLyricLine>;
+  lyricLines: Board2DLyricLine[];
+  lyricStyle: Board2DLyricStyle;
+  layoutStyle: BoardLayoutStyle;
+  gizmoSnap: boolean;
+  gizmoSpace: 'world' | 'local';
+  showSafeGuides: boolean;
+  showGrid: boolean;
+  tourCompleted: boolean;
+  hintsDismissed: Record<string, boolean>;
+  lastAutoCamera?: Board3DAutoCameraConfig;
+}
+
+export const DEFAULT_BOARD2D_LYRIC_STYLE: Board2DLyricStyle = {
+  position: 'bottom',
+  revealStyle: 'highlight',
+  font: 'Plus Jakarta Sans',
+  fontSize: 52,
+  color: '#FFFFFF',
+  outline: true,
+  shadow: true,
+  align: 'center',
+};
+
+export function createDefaultBoard3DSettings(): Board3DSettings {
+  return {
+    version: 3,
+    photos: [],
+    stops: [],
+    lyrics: {},
+    lyricLines: [],
+    lyricStyle: { ...DEFAULT_BOARD2D_LYRIC_STYLE },
+    layoutStyle: 'path',
+    gizmoSnap: false,
+    gizmoSpace: 'world',
+    showSafeGuides: false,
+    showGrid: true,
+    tourCompleted: false,
+    hintsDismissed: {},
+  };
+}
 
 export interface ClassicSettings {
   vzoom: VzoomSettings;
@@ -267,6 +518,7 @@ export interface Project {
   boardView?: BoardView;
   classicSettings: ClassicSettings;
   board: BoardSettings;
+  board3d?: Board3DSettings;
   bakedBoard: BakedBoard | null;
   id: string;
   name: string;

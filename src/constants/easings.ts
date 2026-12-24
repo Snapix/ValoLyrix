@@ -43,6 +43,10 @@ export const EASING_FUNCTIONS: Record<Exclude<EasingName, 'custom'>, (t: number)
   },
   elastic: (t) =>
     t <= 0 ? 0 : t >= 1 ? 1 : Math.pow(2, -10 * t) * Math.sin((t * 10 - 0.75) * ((2 * PI) / 3)) + 1,
+  spring: (t) => {
+    const s = 1 - Math.cos(t * Math.PI * 2.5) * Math.exp(-t * 5.2);
+    return t <= 0 ? 0 : t >= 1 ? 1 : s;
+  },
 };
 
 export const EASING_OPTIONS: { value: EasingName; label: string }[] = [

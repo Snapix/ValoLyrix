@@ -28,10 +28,17 @@ const THEMES: { id: ThemeMode; label: string; icon: React.ReactNode }[] = [
   { id: 'light', label: 'Light', icon: <Sun className="h-3.5 w-3.5" /> },
 ];
 
-export function TopBar({ boardMode = false }: { boardMode?: boolean }) {
+export function TopBar({
+  boardMode = false,
+  extraMenuItems,
+}: {
+  boardMode?: boolean;
+  extraMenuItems?: (closeMenu: () => void) => React.ReactNode;
+}) {
   const project = useProjectStore((s) => s.project);
   const pastCount = useProjectStore((s) => s.past.length);
   const futureCount = useProjectStore((s) => s.future.length);
+  const saveStatus = useProjectStore((s) => s.saveStatus);
   const themeMode = useProjectStore((s) => s.themeMode);
   const setThemeMode = useProjectStore((s) => s.setThemeMode);
   const setProjectName = useProjectStore((s) => s.setProjectName);
@@ -61,16 +68,16 @@ export function TopBar({ boardMode = false }: { boardMode?: boolean }) {
     <>
       <header
         data-board-mode={boardMode ? 'true' : undefined}
-        className="relative z-40 flex h-14 shrink-0 items-center gap-1.5 border-b border-[var(--m3-outline-variant)] bg-[var(--m3-surface-container-low)] px-2 sm:px-3"
+        className="relative z-40 flex h-14 shrink-0 items-center gap-1 border-b border-[var(--m3-outline-variant)] bg-[var(--m3-surface-container-low)] px-1.5 sm:gap-1.5 sm:px-3"
         style={{ paddingTop: 'var(--sat)' }}
       >
-        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+        <div className="flex min-w-0 flex-1 items-center gap-1">
           <button
             type="button"
             onClick={() => void returnToProjects()}
             title="All projects"
             aria-label="Back to projects"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border-0 bg-transparent text-[var(--m3-on-surface)] hover:bg-[var(--m3-surface-container-high)]"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border-0 bg-transparent text-[var(--m3-on-surface)] hover:bg-[var(--m3-surface-container-high)] sm:h-11 sm:w-11"
           >
             <ChevronLeft className="h-5 w-5" />
           </button>
@@ -79,17 +86,26 @@ export function TopBar({ boardMode = false }: { boardMode?: boolean }) {
             value={project.name}
             onChange={(e) => setProjectName(e.target.value)}
             aria-label="Project name"
-            className="h-10 min-w-0 w-full max-w-[190px] truncate rounded-[12px] border border-transparent bg-transparent px-2.5 font-display text-sm font-bold text-[var(--m3-on-surface)] hover:bg-[var(--m3-surface-container)] focus:border-[var(--m3-primary)] focus:bg-[var(--m3-surface-container)] focus:outline-none sm:max-w-[260px]"
+            className="h-9 min-w-0 w-full max-w-[140px] truncate rounded-[12px] border border-transparent bg-transparent px-2 font-display text-sm font-bold text-[var(--m3-on-surface)] hover:bg-[var(--m3-surface-container)] focus:border-[var(--m3-primary)] focus:bg-[var(--m3-surface-container)] focus:outline-none sm:h-10 sm:max-w-[240px]"
           />
+          {boardMode && (
+            <span
+              data-testid="board3d-save-status"
+              className="hidden shrink-0 text-[11px] font-medium text-[var(--m3-on-surface-variant)] md:inline"
+            >
+              {saveStatus === 'saving' ? 'Saving...' : 'Saved'}
+            </span>
+          )}
         </div>
 
-        <div className="hidden shrink-0 items-center gap-0.5 sm:flex">
+        <div className={boardMode ? 'flex shrink-0 items-center gap-0.5' : 'hidden shrink-0 items-center gap-0.5 sm:flex'}>
           <button
             type="button"
             onClick={undo}
             disabled={pastCount === 0}
             title="Undo (Ctrl+Z)"
             aria-label="Undo"
+            data-testid="topbar-undo-btn"
             className="flex h-10 w-10 items-center justify-center rounded-full border-0 bg-transparent text-[var(--m3-on-surface-variant)] hover:bg-[var(--m3-surface-container-high)] disabled:opacity-35"
           >
             <Undo2 className="h-4 w-4" />
@@ -100,13 +116,14 @@ export function TopBar({ boardMode = false }: { boardMode?: boolean }) {
             disabled={futureCount === 0}
             title="Redo (Ctrl+Y)"
             aria-label="Redo"
+            data-testid="topbar-redo-btn"
             className="flex h-10 w-10 items-center justify-center rounded-full border-0 bg-transparent text-[var(--m3-on-surface-variant)] hover:bg-[var(--m3-surface-container-high)] disabled:opacity-35"
           >
             <Redo2 className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
           {!boardMode && (
             <button
               type="button"
@@ -146,8 +163,14 @@ export function TopBar({ boardMode = false }: { boardMode?: boolean }) {
                 <div className="fixed inset-0 z-40" onClick={() => setShowMore(false)} />
                 <div
                   role="menu"
-                  className="absolute right-0 top-12 z-50 flex w-60 flex-col gap-1 rounded-[20px] border border-[var(--m3-outline-variant)] bg-[var(--m3-surface-container-high)] p-2.5"
+                  className="absolute right-0 top-12 z-50 flex max-h-[82vh] w-64 flex-col gap-1 overflow-y-auto rounded-[20px] border border-[var(--m3-outline-variant)] bg-[var(--m3-surface-container-high)] p-2.5"
                 >
+                  {extraMenuItems ? (
+                    <>
+                      {extraMenuItems(() => setShowMore(false))}
+                      <div className="my-1 border-t border-[var(--m3-outline-variant)]" />
+                    </>
+                  ) : null}
                   <button
                     type="button"
                     onClick={() => {

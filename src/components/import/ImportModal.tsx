@@ -169,7 +169,9 @@ export function ImportModal() {
         lineId: clip.lineId || clip.id,
       }));
     if (savedWords.length) {
-      setSummary(buildImportSummary(savedWords, project.song.timingType || 'plain', project.song.lyricsSource || 'Saved project', project.song.duration));
+      const normalizedTiming: 'word' | 'line' | 'plain' =
+        project.song.timingType === 'word' || project.song.timingType === 'line' ? project.song.timingType : 'plain';
+      setSummary(buildImportSummary(savedWords, normalizedTiming, project.song.lyricsSource || 'Saved project', project.song.duration));
       setLookupMessage('Song and lyrics loaded from this project.');
     }
   }, [open, project.id]);

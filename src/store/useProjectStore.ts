@@ -28,6 +28,13 @@ import type {
   BakedBoardWordClip,
   ThemeMode,
   VzoomPreset,
+  Board3DPhoto,
+  Board3DCameraStop,
+  Board2DLyricLine,
+  Board2DLyricStyle,
+  Board3DAutoCameraConfig,
+  Board3DSettings,
+  BoardLayoutStyle,
 } from '../types/project';
 import {
   ASPECT_DIMENSIONS,
@@ -35,14 +42,22 @@ import {
   DEFAULT_TRANSFORM,
   DEFAULT_TRANSITION,
   DEFAULT_VZOOM,
+  DEFAULT_BOARD2D_LYRIC_STYLE,
   createDefaultBoardSettings,
+  createDefaultBoard3DSettings,
 } from '../types/project';
 import { nearestFreeStart, syncLinkedClips } from '../engine/timelineRules';
 import { applyVzoomPresetToSettings, generateVzoomKeyframes, getLyricClips } from '../engine/vzoom';
 import { createBakedBoard } from '../engine/boardBake';
 import { computeSpreadPhotoPosition, clampCameraZoom } from '../engine/boardCamera';
+import {
+  applyBoard3DLayout,
+  computePhotoSlot,
+  spreadBoard3DPhotoDepths,
+} from '../engine/boardCamera3d';
+import { buildLyricLinesFromTracks, splitLineIntoEstimatedWords } from '../engine/boardLyrics2d';
 import { sanitizeLyricText } from '../engine/lyricText';
-import { createPhotoThumbnail, isImageFile, normalizePhoto } from '../engine/photoNormalize';
+import { createPhotoThumbnail, isImageFile, normalizePhoto, normalizePhotoOriginal } from '../engine/photoNormalize';
 import {
   deleteProjectFromDb,
   deleteStylePreset,
@@ -89,6 +104,7 @@ function createEmptyProject(aspect: AspectRatio = '9:16'): Project {
       motionBlur: 0,
     },
     board: createDefaultBoardSettings(),
+    board3d: createDefaultBoard3DSettings(),
     bakedBoard: null,
     name: 'Untitled Lyric Video',
     aspect,
@@ -130,11 +146,13 @@ function createEmptyProject(aspect: AspectRatio = '9:16'): Project {
 }
 
 let autosaveTimer: ReturnType<typeof setTimeout> | null = null;
-function scheduleAutosave(project: Project) {
+function scheduleAutosave(project: Project, onSaved?: () => void) {
   if (autosaveTimer) clearTimeout(autosaveTimer);
   autosaveTimer = setTimeout(() => {
-    void saveProjectToDb(project).catch(() => {});
-  }, 800);
+    void saveProjectToDb(project)
+      .then(() => onSaved?.())
+      .catch(() => {});
+  }, 650);
 }
 
 let cutoutWorker: Worker | null = null;
@@ -153,6 +171,9 @@ interface ProjectStoreState {
   project: Project;
   past: Project[];
   future: Project[];
+  pastLabels: string[];
+  futureLabels: string[];
+  saveStatus: 'saved' | 'saving';
   gestureSnapshot: Project | null;
 
   selectedClipId: string | null;
@@ -235,6 +256,48 @@ interface ProjectStoreState {
   updateBakedScene: (id: string, patch: Partial<Pick<BakedBoardSceneClip, 'duration' | 'transition' | 'transitionDuration'>>) => void;
   updateBakedWord: (id: string, patch: Partial<Pick<BakedBoardWordClip, 'start' | 'end'>>) => void;
   updateBakedAudio: (patch: { volume?: number; offset?: number }) => void;
+
+  // Board 3D Studio actions (plain-word history labels + 2D screen lyrics + pure HD photos)
+  addBoard3DPhotos: (files: File[], maxTextureSize?: number) => Promise<number>;
+  setBoard3DLayout: (style: BoardLayoutStyle) => void;
+  spreadBoard3DDepths: () => void;
+  updateBoard3DPhoto: (photoId: string, patch: Partial<Board3DPhoto>, recordHistory?: boolean, label?: string) => void;
+  duplicateBoard3DPhoto: (photoId: string) => void;
+  removeBoard3DPhoto: (photoId: string) => void;
+  upsertBoard3DCameraStop: (
+    stop: Omit<Board3DCameraStop, 'id'> & { id?: string },
+    recordHistory?: boolean,
+    label?: string,
+  ) => string;
+  updateBoard3DCameraStop: (
+    stopId: string,
+    patch: Partial<Board3DCameraStop>,
+    recordHistory?: boolean,
+    label?: string,
+  ) => void;
+  duplicateBoard3DCameraStop: (stopId: string) => void;
+  removeBoard3DCameraStop: (stopId: string) => void;
+  replaceBoard3DCameraStops: (stops: Board3DCameraStop[], recordHistory?: boolean, label?: string) => void;
+
+  // 2D Screen-layer lyric actions
+  loadBoard3DLyricsFromTracks: () => number;
+  showBoard3DLyricHere: (time: number) => Board2DLyricLine | null;
+  showAllBoard3DLyrics: () => void;
+  addCustomBoard3DLyricRange: (start: number, end: number, text: string) => string | null;
+  updateBoard3DLyricLine: (lineId: string, patch: Partial<Board2DLyricLine>, label?: string) => void;
+  deleteBoard3DLyricLine: (lineId: string) => void;
+  updateBoard3DLyricStyle: (
+    patch: Partial<Board2DLyricStyle>,
+    scope: 'line' | 'all',
+    lineId?: string | null,
+    recordHistory?: boolean,
+  ) => void;
+
+  setBoard3DGizmoOptions: (patch: Partial<Pick<Board3DSettings, 'gizmoSnap' | 'gizmoSpace'>>) => void;
+  setBoard3DViewFlags: (patch: Partial<Pick<Board3DSettings, 'showSafeGuides' | 'showGrid' | 'tourCompleted'>>) => void;
+  dismissBoard3DHint: (key: string) => void;
+  setBoard3DLastAutoCamera: (config: Board3DAutoCameraConfig) => void;
+
   runPersonCutout: (mediaClipId: string, photoBlob: Blob, assetKey: string) => Promise<void>;
   cancelCutoutJob: (mediaClipId: string) => void;
   updateCutoutFromRefine: (mediaClipId: string, refinedBlob: Blob) => Promise<void>;
@@ -275,14 +338,22 @@ interface ProjectStoreState {
 const MAX_HISTORY = 60;
 
 export const useProjectStore = create<ProjectStoreState>((set, get) => {
-  const commitProject = (updater: (prev: Project) => Project, recordHistory = true) => {
+  const triggerAutosave = (next: Project) => {
+    set({ saveStatus: 'saving' });
+    scheduleAutosave(next, () => {
+      if (get().project.id === next.id) set({ saveStatus: 'saved' });
+    });
+  };
+
+  const commitProject = (updater: (prev: Project) => Project, recordHistory = true, historyLabel = 'Change') => {
     set((state) => {
       const next = updater(state.project);
-      scheduleAutosave(next);
+      triggerAutosave(next);
       playbackClock.setFallbackDuration(next.duration);
       if (!recordHistory) return { project: next };
       const past = [...state.past, cloneProject(state.project)].slice(-MAX_HISTORY);
-      return { project: next, past, future: [] };
+      const pastLabels = [...state.pastLabels, historyLabel].slice(-MAX_HISTORY);
+      return { project: next, past, pastLabels, future: [], futureLabels: [] };
     });
   };
 
@@ -294,6 +365,9 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
     recentProjects: [],
     past: [],
     future: [],
+    pastLabels: [],
+    futureLabels: [],
+    saveStatus: 'saved',
     gestureSnapshot: null,
 
     selectedClipId: null,
@@ -401,6 +475,20 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
         }
       }
 
+      // Hydrate Board 3D photos & thumbnails from IndexedDB blobs (never persisting blob: URLs).
+      if (restored.board3d?.photos?.length) {
+        for (const photo of restored.board3d.photos) {
+          if (photo.assetKey) {
+            const blob = await loadAssetBlob(photo.assetKey);
+            if (blob) photo.photoUrl = URL.createObjectURL(blob);
+          }
+          if (photo.thumbnailKey) {
+            const thumbBlob = await loadAssetBlob(photo.thumbnailKey);
+            if (thumbBlob) photo.thumbUrl = URL.createObjectURL(thumbBlob);
+          }
+        }
+      }
+
       // Restore audio using persisted audioAssetKey or legacy `audio-${id}` key.
       if (restored.song) {
         const audioKey = restored.song.audioAssetKey || `audio-${restored.id}`;
@@ -491,10 +579,21 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       set((state) => {
         if (!state.past.length) return {};
         const previous = state.past[state.past.length - 1];
+        const label = state.pastLabels[state.pastLabels.length - 1] || 'last change';
         const past = state.past.slice(0, -1);
+        const pastLabels = state.pastLabels.slice(0, -1);
         const future = [cloneProject(state.project), ...state.future].slice(0, MAX_HISTORY);
-        scheduleAutosave(previous);
-        return { project: previous, past, future, gestureSnapshot: null };
+        const futureLabels = [label, ...state.futureLabels].slice(0, MAX_HISTORY);
+        triggerAutosave(previous);
+        return {
+          project: previous,
+          past,
+          pastLabels,
+          future,
+          futureLabels,
+          gestureSnapshot: null,
+          toastMessage: `Undid: ${label}`,
+        };
       });
     },
 
@@ -502,10 +601,21 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       set((state) => {
         if (!state.future.length) return {};
         const next = state.future[0];
+        const label = state.futureLabels[0] || 'change';
         const future = state.future.slice(1);
+        const futureLabels = state.futureLabels.slice(1);
         const past = [...state.past, cloneProject(state.project)].slice(-MAX_HISTORY);
-        scheduleAutosave(next);
-        return { project: next, past, future, gestureSnapshot: null };
+        const pastLabels = [...state.pastLabels, label].slice(-MAX_HISTORY);
+        triggerAutosave(next);
+        return {
+          project: next,
+          past,
+          pastLabels,
+          future,
+          futureLabels,
+          gestureSnapshot: null,
+          toastMessage: `Redid: ${label}`,
+        };
       });
     },
 
@@ -979,6 +1089,546 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
         ...prev,
         bakedBoard: { ...prev.bakedBoard, audio: { ...prev.bakedBoard.audio, ...patch, volume: Math.max(0, Math.min(2, patch.volume ?? prev.bakedBoard.audio.volume)) } },
       }) : prev, true);
+    },
+
+    // --- Board 3D Studio actions (Pure HD Photos, Camera Spots, 2D Screen Lyrics) ---
+    addBoard3DPhotos: async (files, maxTextureSize = 4096) => {
+      const imageFiles = files.filter((file) => isImageFile(file));
+      if (!imageFiles.length) {
+        set({ toastMessage: 'Choose one or more photo files.' });
+        return 0;
+      }
+      let added = 0;
+      const newPhotos: Board3DPhoto[] = [];
+      const current = get().project;
+      const baseBoard = current.board3d ?? createDefaultBoard3DSettings();
+      const baseCount = baseBoard.photos.length;
+      const totalAfter = baseCount + imageFiles.length;
+
+      for (const file of imageFiles) {
+        try {
+          const imported = await normalizePhotoOriginal(file, maxTextureSize);
+          await saveAssetBlob(imported.assetKey, imported.blob);
+          const idx = baseCount + added;
+          const slot = computePhotoSlot(idx, totalAfter, baseBoard.layoutStyle || 'path');
+          const id = uid('p3d');
+          const photo: Board3DPhoto = {
+            id,
+            name: file.name.replace(/\.[^.]+$/, '') || `Photo ${idx + 1}`,
+            assetKey: imported.assetKey,
+            photoUrl: imported.url,
+            width: imported.width,
+            height: imported.height,
+            originalWidth: imported.originalWidth,
+            originalHeight: imported.originalHeight,
+            ...slot,
+            scale: 1,
+            frameStyle: 'none', // Pure HD photo: no frame, border, shadow, or tilt!
+          };
+          newPhotos.push(photo);
+          added += 1;
+
+          // Generate a separate small thumbnail without decoding full resolution unnecessarily
+          void createPhotoThumbnail(imported.blob, imported.width, imported.height, imported.assetKey)
+            .then(async (thumb) => {
+              if (thumb.key !== imported.assetKey) {
+                await saveAssetBlob(thumb.key, thumb.blob);
+                const thumbUrl = URL.createObjectURL(thumb.blob);
+                get().updateBoard3DPhoto(id, { thumbnailKey: thumb.key, thumbUrl }, false);
+              }
+            })
+            .catch(() => {});
+
+          if (imported.downscaled) {
+            set({
+              toastMessage: `Resized "${photo.name}" to ${imported.width}×${imported.height} to fit this device.`,
+            });
+          }
+        } catch (err: any) {
+          set({ toastMessage: err?.message || `Could not open ${file.name}.` });
+        }
+      }
+
+      if (newPhotos.length > 0) {
+        commitProject(
+          (prev) => {
+            const b = prev.board3d ?? createDefaultBoard3DSettings();
+            return {
+              ...prev,
+              board3d: {
+                ...b,
+                photos: [...b.photos, ...newPhotos],
+              },
+            };
+          },
+          true,
+          newPhotos.length === 1 ? 'Add photo' : `Add ${newPhotos.length} photos`
+        );
+        set({
+          toastMessage: newPhotos.length === 1 ? 'Added photo in full quality' : `Added ${newPhotos.length} photos in full quality`,
+        });
+      }
+      return added;
+    },
+
+    setBoard3DLayout: (style) => {
+      commitProject(
+        (prev) => {
+          const b = prev.board3d ?? createDefaultBoard3DSettings();
+          return {
+            ...prev,
+            board3d: {
+              ...b,
+              layoutStyle: style,
+              photos: applyBoard3DLayout(b.photos, style),
+            },
+          };
+        },
+        true,
+        `Arrange photos (${style})`
+      );
+      set({ toastMessage: `Arranged as ${style}` });
+    },
+
+    spreadBoard3DDepths: () => {
+      commitProject(
+        (prev) => {
+          const b = prev.board3d ?? createDefaultBoard3DSettings();
+          return {
+            ...prev,
+            board3d: {
+              ...b,
+              photos: spreadBoard3DPhotoDepths(b.photos, 1.8),
+            },
+          };
+        },
+        true,
+        'Spread closer / farther'
+      );
+      set({ toastMessage: 'Spread photos closer / farther' });
+    },
+
+    updateBoard3DPhoto: (photoId, patch, recordHistory = true, label = 'Move photo') => {
+      commitProject(
+        (prev) => {
+          const b = prev.board3d ?? createDefaultBoard3DSettings();
+          return {
+            ...prev,
+            board3d: {
+              ...b,
+              photos: b.photos.map((p) => (p.id === photoId ? { ...p, ...patch } : p)),
+            },
+          };
+        },
+        recordHistory,
+        label
+      );
+    },
+
+    duplicateBoard3DPhoto: (photoId) => {
+      commitProject(
+        (prev) => {
+          const b = prev.board3d ?? createDefaultBoard3DSettings();
+          const source = b.photos.find((p) => p.id === photoId);
+          if (!source) return prev;
+          const copy: Board3DPhoto = {
+            ...source,
+            id: uid('p3d'),
+            name: `${source.name} copy`,
+            x: Number((source.x + 1.2).toFixed(2)),
+            y: Number((source.y - 0.4).toFixed(2)),
+            z: Number((source.z - 0.5).toFixed(2)),
+          };
+          return {
+            ...prev,
+            board3d: {
+              ...b,
+              photos: [...b.photos, copy],
+            },
+          };
+        },
+        true,
+        'Duplicate photo'
+      );
+      set({ toastMessage: 'Photo duplicated' });
+    },
+
+    removeBoard3DPhoto: (photoId) => {
+      commitProject(
+        (prev) => {
+          const b = prev.board3d ?? createDefaultBoard3DSettings();
+          const target = b.photos.find((p) => p.id === photoId);
+          const remaining = b.photos.filter((p) => p.id !== photoId);
+          if (target?.photoUrl?.startsWith('blob:') && !remaining.some((p) => p.photoUrl === target.photoUrl)) {
+            URL.revokeObjectURL(target.photoUrl);
+          }
+          if (target?.thumbUrl?.startsWith('blob:') && !remaining.some((p) => p.thumbUrl === target.thumbUrl)) {
+            URL.revokeObjectURL(target.thumbUrl);
+          }
+          return {
+            ...prev,
+            board3d: {
+              ...b,
+              photos: remaining,
+            },
+          };
+        },
+        true,
+        'Delete photo'
+      );
+      set({ toastMessage: 'Photo deleted' });
+    },
+
+    upsertBoard3DCameraStop: (stopInput, recordHistory = true, label = 'Save camera spot') => {
+      const id = stopInput.id || uid('spot');
+      const time = Math.max(0, Number(stopInput.time.toFixed(2)));
+      commitProject(
+        (prev) => {
+          const b = prev.board3d ?? createDefaultBoard3DSettings();
+          const existingIdx = b.stops.findIndex((s) => s.id === id || Math.abs(s.time - time) < 0.08);
+          let nextStops: Board3DCameraStop[];
+          if (existingIdx >= 0) {
+            const prevStop = b.stops[existingIdx];
+            nextStops = b.stops.map((s, idx) =>
+              idx === existingIdx ? { ...prevStop, ...stopInput, id: prevStop.id, time } : s
+            );
+          } else {
+            nextStops = [...b.stops, { ...stopInput, id, time }];
+          }
+          nextStops.sort((a, bStop) => a.time - bStop.time);
+          return {
+            ...prev,
+            board3d: { ...b, stops: nextStops },
+          };
+        },
+        recordHistory,
+        label
+      );
+      return id;
+    },
+
+    updateBoard3DCameraStop: (stopId, patch, recordHistory = true, label = 'Update camera spot') => {
+      commitProject(
+        (prev) => {
+          const b = prev.board3d ?? createDefaultBoard3DSettings();
+          const nextStops = b.stops
+            .map((s) => (s.id === stopId ? { ...s, ...patch, time: Math.max(0, patch.time ?? s.time) } : s))
+            .sort((a, bStop) => a.time - bStop.time);
+          return {
+            ...prev,
+            board3d: { ...b, stops: nextStops },
+          };
+        },
+        recordHistory,
+        label
+      );
+    },
+
+    duplicateBoard3DCameraStop: (stopId) => {
+      commitProject(
+        (prev) => {
+          const b = prev.board3d ?? createDefaultBoard3DSettings();
+          const src = b.stops.find((s) => s.id === stopId);
+          if (!src) return prev;
+          const dup: Board3DCameraStop = {
+            ...src,
+            id: uid('spot'),
+            time: Number(Math.min(prev.duration, src.time + 1.2).toFixed(2)),
+          };
+          return {
+            ...prev,
+            board3d: {
+              ...b,
+              stops: [...b.stops, dup].sort((a, bStop) => a.time - bStop.time),
+            },
+          };
+        },
+        true,
+        'Duplicate camera spot'
+      );
+      set({ toastMessage: 'Camera spot duplicated' });
+    },
+
+    removeBoard3DCameraStop: (stopId) => {
+      commitProject(
+        (prev) => {
+          const b = prev.board3d ?? createDefaultBoard3DSettings();
+          return {
+            ...prev,
+            board3d: {
+              ...b,
+              stops: b.stops.filter((s) => s.id !== stopId),
+            },
+          };
+        },
+        true,
+        'Delete camera spot'
+      );
+      set({ toastMessage: 'Camera spot deleted' });
+    },
+
+    replaceBoard3DCameraStops: (stops, recordHistory = true, label = 'Auto camera path') => {
+      commitProject(
+        (prev) => {
+          const b = prev.board3d ?? createDefaultBoard3DSettings();
+          return {
+            ...prev,
+            board3d: {
+              ...b,
+              stops: [...stops].sort((a, bStop) => a.time - bStop.time),
+            },
+          };
+        },
+        recordHistory,
+        label
+      );
+    },
+
+    // --- 2D Screen-layer lyric actions ---
+    loadBoard3DLyricsFromTracks: () => {
+      let count = 0;
+      commitProject(
+        (prev) => {
+          const b = prev.board3d ?? createDefaultBoard3DSettings();
+          const textClips = prev.tracks
+            .filter((t) => t.type === 'text')
+            .flatMap((t) => t.clips)
+            .filter((c) => c.type === 'text');
+          const built = buildLyricLinesFromTracks(textClips, b.lyricLines || [], prev.song?.timingType);
+          count = built.length;
+          return {
+            ...prev,
+            board3d: {
+              ...b,
+              lyricLines: built,
+            },
+          };
+        },
+        true,
+        'Load lyrics'
+      );
+      return count;
+    },
+
+    showBoard3DLyricHere: (time) => {
+      let revealed: Board2DLyricLine | null = null;
+      commitProject(
+        (prev) => {
+          const b = prev.board3d ?? createDefaultBoard3DSettings();
+          const lines = [...(b.lyricLines || [])].sort((a, bLine) => a.start - bLine.start);
+          const hiddenLines = lines.filter((l) => l.hidden);
+          if (!hiddenLines.length) return prev;
+
+          // First prefer a hidden line containing the time marker, then closest following line, else nearest overall
+          const inside = hiddenLines.find((l) => time >= l.start - 0.15 && time <= l.end + 0.15);
+          const nextAfter = hiddenLines.find((l) => l.start >= time);
+          const target =
+            inside ??
+            nextAfter ??
+            hiddenLines.reduce((best, l) =>
+              Math.abs(l.start - time) < Math.abs(best.start - time) ? l : best
+            );
+          revealed = { ...target, hidden: false };
+          return {
+            ...prev,
+            board3d: {
+              ...b,
+              lyricLines: lines.map((l) => (l.lineId === target.lineId ? revealed! : l)),
+            },
+          };
+        },
+        true,
+        'Show lyric'
+      );
+      return revealed;
+    },
+
+    showAllBoard3DLyrics: () => {
+      commitProject(
+        (prev) => {
+          const b = prev.board3d ?? createDefaultBoard3DSettings();
+          return {
+            ...prev,
+            board3d: {
+              ...b,
+              lyricLines: (b.lyricLines || []).map((l) => ({ ...l, hidden: false })),
+            },
+          };
+        },
+        true,
+        'Show all lyrics'
+      );
+      set({ toastMessage: 'All lyrics shown' });
+    },
+
+    addCustomBoard3DLyricRange: (start, end, text) => {
+      const clean = sanitizeLyricText(text);
+      if (!clean) return null;
+      const safeStart = Math.max(0, Number(start.toFixed(2)));
+      const safeEnd = Math.max(safeStart + 0.35, Number(end.toFixed(2)));
+      const lineId = uid('lyr');
+      const words = splitLineIntoEstimatedWords(clean, safeStart, safeEnd);
+      const newLine: Board2DLyricLine = {
+        lineId,
+        text: clean,
+        words,
+        start: safeStart,
+        end: safeEnd,
+        hidden: false,
+        estimatedTiming: true,
+        custom: true,
+      };
+      commitProject(
+        (prev) => {
+          const b = prev.board3d ?? createDefaultBoard3DSettings();
+          const lyricLines = [...(b.lyricLines || []), newLine].sort((a, bLine) => a.start - bLine.start);
+          return {
+            ...prev,
+            board3d: { ...b, lyricLines },
+          };
+        },
+        true,
+        'Type lyrics'
+      );
+      set({ toastMessage: 'Added typed lyric' });
+      return lineId;
+    },
+
+    updateBoard3DLyricLine: (lineId, patch, label = 'Edit lyric') => {
+      commitProject(
+        (prev) => {
+          const b = prev.board3d ?? createDefaultBoard3DSettings();
+          const lyricLines = (b.lyricLines || []).map((l) => {
+            if (l.lineId !== lineId) return l;
+            const nextText = patch.text !== undefined ? sanitizeLyricText(patch.text) : l.text;
+            const nextStart = patch.start ?? l.start;
+            const nextEnd = Math.max(nextStart + 0.25, patch.end ?? l.end);
+            const words =
+              patch.words ??
+              (patch.text !== undefined || patch.start !== undefined || patch.end !== undefined
+                ? splitLineIntoEstimatedWords(nextText, nextStart, nextEnd)
+                : l.words);
+            return { ...l, ...patch, text: nextText, start: nextStart, end: nextEnd, words };
+          });
+          lyricLines.sort((a, bLine) => a.start - bLine.start);
+          return {
+            ...prev,
+            board3d: { ...b, lyricLines },
+          };
+        },
+        true,
+        label
+      );
+    },
+
+    deleteBoard3DLyricLine: (lineId) => {
+      commitProject(
+        (prev) => {
+          const b = prev.board3d ?? createDefaultBoard3DSettings();
+          return {
+            ...prev,
+            board3d: {
+              ...b,
+              lyricLines: (b.lyricLines || []).filter((l) => l.lineId !== lineId),
+            },
+          };
+        },
+        true,
+        'Delete lyric'
+      );
+    },
+
+    updateBoard3DLyricStyle: (patch, scope, lineId = null, recordHistory = true) => {
+      commitProject(
+        (prev) => {
+          const b = prev.board3d ?? createDefaultBoard3DSettings();
+          if (scope === 'all' || !lineId) {
+            return {
+              ...prev,
+              board3d: {
+                ...b,
+                lyricStyle: { ...DEFAULT_BOARD2D_LYRIC_STYLE, ...b.lyricStyle, ...patch },
+                lyricLines: (b.lyricLines || []).map((l) =>
+                  l.styleOverride
+                    ? {
+                        ...l,
+                        styleOverride: Object.fromEntries(
+                          Object.entries(l.styleOverride).filter(([k]) => !(k in patch))
+                        ),
+                      }
+                    : l
+                ),
+              },
+            };
+          }
+          return {
+            ...prev,
+            board3d: {
+              ...b,
+              lyricLines: (b.lyricLines || []).map((l) =>
+                l.lineId === lineId ? { ...l, styleOverride: { ...(l.styleOverride || {}), ...patch } } : l
+              ),
+            },
+          };
+        },
+        recordHistory,
+        'Style lyrics'
+      );
+    },
+
+    setBoard3DGizmoOptions: (patch) => {
+      commitProject(
+        (prev) => {
+          const b = prev.board3d ?? createDefaultBoard3DSettings();
+          return {
+            ...prev,
+            board3d: { ...b, ...patch },
+          };
+        },
+        false
+      );
+    },
+
+    setBoard3DViewFlags: (patch) => {
+      commitProject(
+        (prev) => {
+          const b = prev.board3d ?? createDefaultBoard3DSettings();
+          return {
+            ...prev,
+            board3d: { ...b, ...patch },
+          };
+        },
+        false
+      );
+    },
+
+    dismissBoard3DHint: (key) => {
+      commitProject(
+        (prev) => {
+          const b = prev.board3d ?? createDefaultBoard3DSettings();
+          return {
+            ...prev,
+            board3d: {
+              ...b,
+              hintsDismissed: { ...(b.hintsDismissed || {}), [key]: true },
+            },
+          };
+        },
+        false
+      );
+    },
+
+    setBoard3DLastAutoCamera: (config) => {
+      commitProject(
+        (prev) => {
+          const b = prev.board3d ?? createDefaultBoard3DSettings();
+          return {
+            ...prev,
+            board3d: { ...b, lastAutoCamera: config },
+          };
+        },
+        false
+      );
     },
 
     importPhotoFiles: async (files, dropTime) => {
