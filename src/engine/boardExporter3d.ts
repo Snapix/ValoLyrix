@@ -1,7 +1,15 @@
 import type { ExportOptions, Project } from '../types/project';
-import { ASPECT_DIMENSIONS, createDefaultBoard3DSettings } from '../types/project';
+import { ASPECT_DIMENSIONS } from '../types/project';
 import type { ExportProgress } from './exporter';
-import { Board3DRenderer } from './boardRenderer3d';
+import {
+  buildKineticWordLayout,
+  createInitialKineticCamera,
+  extractKineticWordsFromProject,
+  resolveKineticConfig,
+  stepKineticCameraState,
+} from './kineticLyrics3d';
+import { renderKineticFrame } from './kineticCanvasRenderer';
+import { ensureKineticFontsLoaded } from '../constants/fonts';
 import { loadAssetBlob } from './storage';
 
 const PRESET_DIMS: Record<ExportOptions['preset'], { width: number; height: number }> = {
@@ -10,18 +18,76 @@ const PRESET_DIMS: Record<ExportOptions['preset'], { width: number; height: numb
   landscape: { width: 1920, height: 1080 },
 };
 
-function supportsWebCodecsMp4(): boolean {
-  return typeof VideoEncoder !== 'undefined' && typeof VideoFrame !== 'undefined' && typeof AudioEncoder !== 'undefined';
+function hasWebCodecsApi(): boolean {
+  return typeof VideoEncoder !== 'undefined' && typeof VideoFrame !== 'undefined';
 }
 
 function sanitizeFileName(name: string): string {
   return (name || 'project').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'project';
 }
 
+function yieldToUi(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+async function decodeTrimmedAudio(
+  audioSrc: string,
+  trimStart: number,
+  trimEnd: number | null,
+  duration: number,
+): Promise<AudioBuffer | null> {
+  try {
+    const res = await fetch(audioSrc);
+    if (!res.ok) return null;
+    const buf = await res.arrayBuffer();
+    if (!buf.byteLength) return null;
+    const actx = new AudioContext();
+    try {
+      const decoded = await actx.decodeAudioData(buf);
+      const sr = decoded.sampleRate;
+      const startSample = Math.max(0, Math.min(decoded.length - 1, Math.floor(trimStart * sr)));
+      const endSample =
+        trimEnd != null ? Math.min(decoded.length, Math.floor(trimEnd * sr)) : decoded.length;
+      const frames = Math.max(1, Math.min(endSample - startSample, Math.ceil(duration * sr)));
+      if (frames <= 1) return null;
+      const trimmed = actx.createBuffer(decoded.numberOfChannels, frames, sr);
+      for (let ch = 0; ch < decoded.numberOfChannels; ch++) {
+        trimmed.copyToChannel(decoded.getChannelData(ch).subarray(startSample, startSample + frames), ch);
+      }
+      return trimmed;
+    } finally {
+      await actx.close();
+    }
+  } catch (err) {
+    console.warn('[Kinetic3D Export] Could not decode audio track, continuing without audio:', err);
+    return null;
+  }
+}
+
+async function canEncodeMp4H264(width: number, height: number, fps: number, bitrate: number): Promise<boolean> {
+  if (!hasWebCodecsApi() || typeof VideoEncoder.isConfigSupported !== 'function') return false;
+  const codecs = ['avc1.4d002a', 'avc1.42e01f', 'avc1.640028', 'avc1.42001f'];
+  for (const codec of codecs) {
+    try {
+      const support = await VideoEncoder.isConfigSupported({
+        codec,
+        width,
+        height,
+        bitrate,
+        framerate: fps,
+      });
+      if (support.supported) return true;
+    } catch {
+      // try next profile
+    }
+  }
+  return false;
+}
+
 /**
- * Export a 3D Board video frame-by-frame using the EXACT same Board3DRenderer
- * (photos + 3D WebGL troika-three-text lyrics) used by live preview.
- * Honors project.aspect (all 6 formats) and project.audioTrim.
+ * Export a 3D Kinetic Flying Lyrics video frame-by-frame to crisp MP4 (WebCodecs H.264/AAC via mediabunny)
+ * with smooth event-loop yielding and zero photo overhead. Falls back to WebM only when WebCodecs H.264
+ * is unavailable on the device/browser.
  */
 export async function exportBoard3DVideo(
   project: Project,
@@ -30,21 +96,9 @@ export async function exportBoard3DVideo(
   signal: AbortSignal,
 ): Promise<{ blob: Blob; filename: string; engine: 'webcodecs' | 'mediarecorder' }> {
   const createdUrls: string[] = [];
-  const board3d = structuredClone(project.board3d ?? createDefaultBoard3DSettings());
   let audioSrc = project.song?.audioSrc;
 
   try {
-    // Hydrate original high-resolution photo Blobs from IndexedDB
-    for (const photo of board3d.photos) {
-      if (!photo.photoUrl && photo.assetKey) {
-        const blob = await loadAssetBlob(photo.assetKey);
-        if (blob) {
-          const url = URL.createObjectURL(blob);
-          createdUrls.push(url);
-          photo.photoUrl = url;
-        }
-      }
-    }
     if (!audioSrc && project.song?.audioAssetKey) {
       const blob = await loadAssetBlob(project.song.audioAssetKey);
       if (blob) {
@@ -53,80 +107,97 @@ export async function exportBoard3DVideo(
       }
     }
 
+    const config = resolveKineticConfig(project.board3d?.kineticConfig);
+    const overrides = project.board3d?.kineticWordOverrides ?? {};
+
+    const fontSet = new Set<string>([config.font]);
+    Object.values(overrides).forEach((ov) => {
+      if (ov?.font) fontSet.add(ov.font);
+    });
+    const { words: rawWords } = extractKineticWordsFromProject(project);
+    const hasDevanagari = rawWords.some((w) => /[\u0900-\u097F]/.test(w.text));
+    if (hasDevanagari) fontSet.add('Noto Sans Devanagari');
+    await ensureKineticFontsLoaded([...fontSet], config.fontWeight);
+
+    const positionedWords = buildKineticWordLayout(rawWords, config, overrides);
     const aspectKey = options.aspect || project.aspect;
-    const dims = ASPECT_DIMENSIONS[aspectKey] || PRESET_DIMS[options.preset];
+    const dims = PRESET_DIMS[options.preset] || ASPECT_DIMENSIONS[aspectKey];
     const scale = options.quality === 'fast' ? 0.67 : 1;
     const width = Math.max(2, Math.floor((dims.width * scale) / 2) * 2);
     const height = Math.max(2, Math.floor((dims.height * scale) / 2) * 2);
-    const fps = options.fps || project.fps || 30;
+    const fps = Math.max(24, Math.min(60, options.fps || project.fps || 30));
 
     const trimStart = Math.max(0, project.audioTrim?.start ?? project.song?.trimStart ?? 0);
     const trimEnd = project.audioTrim?.end ?? project.song?.trimEnd ?? null;
-    const duration = Math.max(1, trimEnd != null && trimEnd > trimStart ? trimEnd - trimStart : project.duration);
+    const duration = Math.max(
+      1,
+      trimEnd != null && trimEnd > trimStart ? trimEnd - trimStart : project.duration,
+    );
     const totalFrames = Math.ceil(duration * fps);
     const songSlug = sanitizeFileName(project.song?.title || project.name);
 
-    const glCanvas = document.createElement('canvas');
-    glCanvas.width = width;
-    glCanvas.height = height;
-    const renderer3d = new Board3DRenderer({ canvas: glCanvas, preserveDrawingBuffer: true });
-    renderer3d.setSize(width, height);
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d', { alpha: false });
+    if (!ctx) throw new Error('Could not create video canvas.');
 
-    try {
-      renderer3d.syncBoard(board3d);
-      await renderer3d.waitForAllTextures(board3d.photos);
+    const camState = createInitialKineticCamera(positionedWords, config);
+    const frameDur = 1 / fps;
 
-      const drawAt = (t: number) => {
-        renderer3d.renderFrame(board3d, {
-          view: 'fly',
-          aspect: aspectKey,
-          time: t,
-          showHelpers: false,
-          showGrid: false,
-          themeBgHex: 0x0e0d11,
+    const drawAt = (t: number, dtSec: number) => {
+      stepKineticCameraState(camState, positionedWords, t, dtSec, true, config);
+      renderKineticFrame(ctx, width, height, positionedWords, camState, t, config);
+    };
+
+    const targetBitrate = options.quality === 'high' ? 8_000_000 : 3_500_000;
+    const canMp4 = hasWebCodecsApi() && (await canEncodeMp4H264(width, height, fps, targetBitrate));
+
+    if (canMp4) {
+      let lastError: unknown = null;
+      const attempts: Array<{ bitrate: number; audio: boolean }> = [
+        { bitrate: targetBitrate, audio: Boolean(audioSrc) },
+        { bitrate: Math.min(targetBitrate, 3_000_000), audio: false },
+      ];
+
+      let audioBuffer: AudioBuffer | null = null;
+      if (audioSrc && typeof AudioEncoder !== 'undefined') {
+        onProgress({
+          percent: 2,
+          currentFrame: 0,
+          totalFrames,
+          etaSeconds: null,
+          engine: 'webcodecs',
+          status: 'Preparing audio...',
         });
-      };
+        audioBuffer = await decodeTrimmedAudio(audioSrc, trimStart, trimEnd, duration);
+      }
 
-      if (supportsWebCodecsMp4()) {
+      for (const attempt of attempts) {
+        if (signal.aborted) throw new Error('Export cancelled');
         try {
+          // Reset camera cleanly for deterministic frame-by-frame render
+          const freshCam = createInitialKineticCamera(positionedWords, config);
+          Object.assign(camState, freshCam);
+
           const { Output, BufferTarget, Mp4OutputFormat, CanvasSource, AudioBufferSource } = await import('mediabunny');
           const target = new BufferTarget();
           const output = new Output({ format: new Mp4OutputFormat(), target });
-          const bitrate = options.quality === 'high' ? 10_000_000 : 4_000_000;
-          const videoSource = new CanvasSource(glCanvas, { codec: 'avc', bitrate });
+          const videoSource = new CanvasSource(canvas, {
+            codec: 'avc',
+            bitrate: attempt.bitrate,
+          });
           output.addVideoTrack(videoSource, { frameRate: fps });
 
-          let audioBuffer: AudioBuffer | null = null;
-          if (audioSrc) {
-            onProgress({ percent: 3, currentFrame: 0, totalFrames, etaSeconds: null, engine: 'webcodecs', status: 'Preparing audio...' });
-            const res = await fetch(audioSrc);
-            const buf = await res.arrayBuffer();
-            const actx = new AudioContext();
-            try {
-              const decoded = await actx.decodeAudioData(buf);
-              const sr = decoded.sampleRate;
-              const startSample = Math.max(0, Math.floor(trimStart * sr));
-              const endSample = trimEnd != null ? Math.min(decoded.length, Math.floor(trimEnd * sr)) : decoded.length;
-              const frames = Math.max(1, Math.min(endSample - startSample, Math.ceil(duration * sr)));
-              const trimmed = actx.createBuffer(decoded.numberOfChannels, frames, sr);
-              for (let ch = 0; ch < decoded.numberOfChannels; ch++) {
-                trimmed.copyToChannel(decoded.getChannelData(ch).subarray(startSample, startSample + frames), ch);
-              }
-              audioBuffer = trimmed;
-            } finally {
-              await actx.close();
-            }
-          }
-
           let audioSource: InstanceType<typeof AudioBufferSource> | null = null;
-          if (audioBuffer) {
+          const includeAudio = attempt.audio && Boolean(audioBuffer) && typeof AudioEncoder !== 'undefined';
+          if (includeAudio && audioBuffer) {
             audioSource = new AudioBufferSource({ codec: 'aac', bitrate: 192_000 });
             output.addAudioTrack(audioSource);
           }
 
           await output.start();
           const startedAt = performance.now();
-          const frameDur = 1 / fps;
 
           for (let i = 0; i < totalFrames; i++) {
             if (signal.aborted) {
@@ -134,9 +205,10 @@ export async function exportBoard3DVideo(
               throw new Error('Export cancelled');
             }
             const t = i * frameDur;
-            drawAt(t);
+            drawAt(t, frameDur);
             await videoSource.add(t, frameDur);
-            if (i % 4 === 0 || i === totalFrames - 1) {
+
+            if (i % 2 === 0 || i === totalFrames - 1) {
               const elapsed = (performance.now() - startedAt) / 1000;
               const rate = (i + 1) / Math.max(0.01, elapsed);
               const eta = Math.max(0, (totalFrames - (i + 1)) / Math.max(0.1, rate));
@@ -146,33 +218,77 @@ export async function exportBoard3DVideo(
                 totalFrames,
                 etaSeconds: eta,
                 engine: 'webcodecs',
-                status: `Creating frame ${i + 1} / ${totalFrames}`,
+                status: `Rendering MP4 frame ${i + 1} / ${totalFrames}`,
               });
+              await yieldToUi();
             }
           }
 
           if (audioSource && audioBuffer) {
-            onProgress({ percent: 96, currentFrame: totalFrames, totalFrames, etaSeconds: 1, engine: 'webcodecs', status: 'Adding audio...' });
-            await audioSource.add(audioBuffer);
+            onProgress({
+              percent: 96,
+              currentFrame: totalFrames,
+              totalFrames,
+              etaSeconds: 1,
+              engine: 'webcodecs',
+              status: 'Adding song audio...',
+            });
+            await yieldToUi();
+            try {
+              await audioSource.add(audioBuffer);
+            } catch (audioErr) {
+              console.warn('[Kinetic3D Export] AAC mux failed, finalizing without audio:', audioErr);
+            }
           }
 
+          onProgress({
+            percent: 98,
+            currentFrame: totalFrames,
+            totalFrames,
+            etaSeconds: 0.5,
+            engine: 'webcodecs',
+            status: 'Finalizing MP4...',
+          });
           await output.finalize();
-          if (!target.buffer) throw new Error('Video output was empty.');
-          onProgress({ percent: 100, currentFrame: totalFrames, totalFrames, etaSeconds: 0, engine: 'webcodecs', status: 'Done' });
-          return { blob: new Blob([target.buffer], { type: 'video/mp4' }), filename: `valolyrix-3d-${songSlug}.mp4`, engine: 'webcodecs' };
-        } catch (err: any) {
+          if (!target.buffer || target.buffer.byteLength === 0) {
+            throw new Error('MP4 output was empty.');
+          }
+          onProgress({
+            percent: 100,
+            currentFrame: totalFrames,
+            totalFrames,
+            etaSeconds: 0,
+            engine: 'webcodecs',
+            status: 'MP4 Ready',
+          });
+          return {
+            blob: new Blob([target.buffer], { type: 'video/mp4' }),
+            filename: `valolyrix-3d-${songSlug}.mp4`,
+            engine: 'webcodecs',
+          };
+        } catch (err) {
           if (signal.aborted) throw new Error('Export cancelled');
-          console.warn('[Board3D Export] WebCodecs failed, falling back to WebM:', err);
+          lastError = err;
+          console.warn('[Kinetic3D Export] MP4 attempt failed:', err);
         }
       }
-
-      if (typeof MediaRecorder === 'undefined') {
-        throw new Error('This browser cannot export video.');
+      if (lastError) {
+        console.warn('[Kinetic3D Export] Falling back to WebM after MP4 attempts failed:', lastError);
       }
-      const stream = glCanvas.captureStream(fps);
-      let audioEl: HTMLAudioElement | null = null;
-      let audioCtx: AudioContext | null = null;
-      if (audioSrc) {
+    }
+
+    // Fallback: Real-time MediaRecorder WebM
+    if (typeof MediaRecorder === 'undefined') {
+      throw new Error('This browser cannot export video.');
+    }
+    const freshCam = createInitialKineticCamera(positionedWords, config);
+    Object.assign(camState, freshCam);
+
+    const stream = canvas.captureStream(fps);
+    let audioEl: HTMLAudioElement | null = null;
+    let audioCtx: AudioContext | null = null;
+    if (audioSrc) {
+      try {
         audioEl = new Audio(audioSrc);
         audioEl.crossOrigin = 'anonymous';
         audioCtx = new AudioContext();
@@ -180,51 +296,81 @@ export async function exportBoard3DVideo(
         const dest = audioCtx.createMediaStreamDestination();
         node.connect(dest);
         dest.stream.getAudioTracks().forEach((tr) => stream.addTrack(tr));
+      } catch {
+        audioEl = null;
+        void audioCtx?.close();
+        audioCtx = null;
       }
-      const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus') ? 'video/webm;codecs=vp9,opus' : 'video/webm';
-      const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: options.quality === 'high' ? 8_000_000 : 3_500_000 });
-      const chunks: Blob[] = [];
-      recorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
-
-      return await new Promise((resolve, reject) => {
-        recorder.onerror = () => reject(new Error('Could not record video.'));
-        recorder.onstop = () => {
-          audioEl?.pause();
-          void audioCtx?.close();
-          if (signal.aborted) reject(new Error('Export cancelled'));
-          else resolve({ blob: new Blob(chunks, { type: 'video/webm' }), filename: `valolyrix-3d-${songSlug}.webm`, engine: 'mediarecorder' });
-        };
-        recorder.start(250);
-        if (audioEl) {
-          audioEl.currentTime = trimStart;
-          void audioEl.play().catch(() => {});
-        }
-        const startPerf = performance.now();
-        const step = () => {
-          if (signal.aborted) { recorder.stop(); return; }
-          const t = (performance.now() - startPerf) / 1000;
-          if (t >= duration) {
-            drawAt(duration);
-            onProgress({ percent: 100, currentFrame: totalFrames, totalFrames, etaSeconds: 0, engine: 'mediarecorder', status: 'Finishing...' });
-            recorder.stop();
-            return;
-          }
-          drawAt(t);
-          onProgress({
-            percent: Math.min(99, Math.round((t / duration) * 100)),
-            currentFrame: Math.min(totalFrames, Math.floor(t * fps)),
-            totalFrames,
-            etaSeconds: Math.max(0, duration - t),
-            engine: 'mediarecorder',
-            status: 'Saving video...',
-          });
-          requestAnimationFrame(step);
-        };
-        requestAnimationFrame(step);
-      });
-    } finally {
-      renderer3d.dispose();
     }
+    const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')
+      ? 'video/webm;codecs=vp9,opus'
+      : MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')
+        ? 'video/webm;codecs=vp8,opus'
+        : 'video/webm';
+    const recorder = new MediaRecorder(stream, {
+      mimeType,
+      videoBitsPerSecond: options.quality === 'high' ? 8_000_000 : 3_500_000,
+    });
+    const chunks: Blob[] = [];
+    recorder.ondataavailable = (e) => {
+      if (e.data.size > 0) chunks.push(e.data);
+    };
+
+    return await new Promise((resolve, reject) => {
+      recorder.onerror = () => reject(new Error('Could not record video.'));
+      recorder.onstop = () => {
+        audioEl?.pause();
+        void audioCtx?.close();
+        if (signal.aborted) reject(new Error('Export cancelled'));
+        else {
+          resolve({
+            blob: new Blob(chunks, { type: 'video/webm' }),
+            filename: `valolyrix-3d-${songSlug}.webm`,
+            engine: 'mediarecorder',
+          });
+        }
+      };
+      recorder.start(200);
+      if (audioEl) {
+        audioEl.currentTime = trimStart;
+        void audioEl.play().catch(() => {});
+      }
+      const startPerf = performance.now();
+      let lastT = 0;
+      const step = () => {
+        if (signal.aborted) {
+          recorder.stop();
+          return;
+        }
+        const t = (performance.now() - startPerf) / 1000;
+        const dt = Math.min(0.05, Math.max(0.004, t - lastT));
+        lastT = t;
+        if (t >= duration) {
+          drawAt(duration, dt);
+          onProgress({
+            percent: 100,
+            currentFrame: totalFrames,
+            totalFrames,
+            etaSeconds: 0,
+            engine: 'mediarecorder',
+            status: 'Finishing...',
+          });
+          recorder.stop();
+          return;
+        }
+        drawAt(t, dt);
+        onProgress({
+          percent: Math.min(99, Math.round((t / duration) * 100)),
+          currentFrame: Math.min(totalFrames, Math.floor(t * fps)),
+          totalFrames,
+          etaSeconds: Math.max(0, duration - t),
+          engine: 'mediarecorder',
+          status: 'Saving video...',
+        });
+        requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    });
   } finally {
     createdUrls.forEach((url) => URL.revokeObjectURL(url));
   }

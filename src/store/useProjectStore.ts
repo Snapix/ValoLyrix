@@ -38,6 +38,8 @@ import type {
   BoardLayoutStyle,
   AudioTrim,
   WizardStep,
+  Kinetic3DConfig,
+  KineticWordOverride,
 } from '../types/project';
 import {
   ASPECT_DIMENSIONS,
@@ -360,6 +362,17 @@ interface ProjectStoreState {
   setBoard3DViewFlags: (patch: Partial<Pick<Board3DSettings, 'showSafeGuides' | 'showGrid' | 'tourCompleted'>>) => void;
   dismissBoard3DHint: (key: string) => void;
   setBoard3DLastAutoCamera: (config: Board3DAutoCameraConfig) => void;
+
+  // Kinetic 3D Editor actions
+  updateKineticConfig: (patch: Partial<Kinetic3DConfig>, recordHistory?: boolean, label?: string) => void;
+  resetKineticConfig: () => void;
+  updateKineticWordOverride: (
+    wordKey: string,
+    patch: Partial<KineticWordOverride> | null,
+    recordHistory?: boolean,
+    label?: string,
+  ) => void;
+  resetAllKineticWordOverrides: () => void;
 
   runPersonCutout: (mediaClipId: string, photoBlob: Blob, assetKey: string) => Promise<void>;
   cancelCutoutJob: (mediaClipId: string) => void;
@@ -1550,13 +1563,15 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       set({ toastMessage: 'Photo deleted' });
     },
 
-    upsertBoard3DCameraStop: (stopInput, recordHistory = true, label = 'Save camera spot') => {
-      const id = stopInput.id || uid('spot');
+    upsertBoard3DCameraStop: (stopInput, recordHistory = true, label = 'Save keyframe') => {
       const time = Math.max(0, Number(stopInput.time.toFixed(2)));
+      const prevStops = get().project.board3d?.stops ?? [];
+      const existing = prevStops.find((s) => (stopInput.id && s.id === stopInput.id) || Math.abs(s.time - time) < 0.15);
+      const savedId = existing?.id || stopInput.id || uid('spot');
       commitProject(
         (prev) => {
           const b = prev.board3d ?? createDefaultBoard3DSettings();
-          const existingIdx = b.stops.findIndex((s) => s.id === id || Math.abs(s.time - time) < 0.15);
+          const existingIdx = b.stops.findIndex((s) => s.id === savedId || Math.abs(s.time - time) < 0.15);
           let nextStops: Board3DCameraStop[];
           if (existingIdx >= 0) {
             const prevStop = b.stops[existingIdx];
@@ -1564,7 +1579,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
               idx === existingIdx ? { ...prevStop, ...stopInput, id: prevStop.id, time } : s
             );
           } else {
-            nextStops = [...b.stops, { ...stopInput, id, time }];
+            nextStops = [...b.stops, { ...stopInput, id: savedId, time }];
           }
           nextStops.sort((a, bStop) => a.time - bStop.time);
           return {
@@ -1575,7 +1590,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
         recordHistory,
         label
       );
-      return id;
+      return savedId;
     },
 
     updateBoard3DCameraStop: (stopId, patch, recordHistory = true, label = 'Update camera spot') => {
@@ -2138,6 +2153,89 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
         },
         false
       );
+    },
+
+    updateKineticConfig: (patch, recordHistory = true, label = 'Update 3D text settings') => {
+      commitProject(
+        (prev) => {
+          const b = prev.board3d ?? createDefaultBoard3DSettings();
+          const current = b.kineticConfig ?? ({} as Kinetic3DConfig);
+          return {
+            ...prev,
+            board3d: {
+              ...b,
+              kineticConfig: { ...current, ...patch } as Kinetic3DConfig,
+            },
+          };
+        },
+        recordHistory,
+        label
+      );
+    },
+
+    resetKineticConfig: () => {
+      commitProject(
+        (prev) => {
+          const b = prev.board3d ?? createDefaultBoard3DSettings();
+          return {
+            ...prev,
+            board3d: {
+              ...b,
+              kineticConfig: undefined,
+            },
+          };
+        },
+        true,
+        'Reset 3D text settings'
+      );
+      set({ toastMessage: 'Reset all 3D text settings' });
+    },
+
+    updateKineticWordOverride: (wordKey, patch, recordHistory = true, label = 'Edit word') => {
+      commitProject(
+        (prev) => {
+          const b = prev.board3d ?? createDefaultBoard3DSettings();
+          const existing = { ...(b.kineticWordOverrides ?? {}) };
+          if (patch === null) {
+            delete existing[wordKey];
+          } else {
+            const next = { ...(existing[wordKey] ?? {}), ...patch };
+            // Clean undefined keys
+            (Object.keys(next) as Array<keyof KineticWordOverride>).forEach((k) => {
+              if (next[k] === undefined) delete next[k];
+            });
+            if (Object.keys(next).length === 0) delete existing[wordKey];
+            else existing[wordKey] = next;
+          }
+          return {
+            ...prev,
+            board3d: {
+              ...b,
+              kineticWordOverrides: Object.keys(existing).length > 0 ? existing : undefined,
+            },
+          };
+        },
+        recordHistory,
+        label
+      );
+    },
+
+    resetAllKineticWordOverrides: () => {
+      commitProject(
+        (prev) => {
+          const b = prev.board3d ?? createDefaultBoard3DSettings();
+          return {
+            ...prev,
+            board3d: {
+              ...b,
+              kineticWordOverrides: undefined,
+            },
+          };
+        },
+        true,
+        'Reset all word overrides'
+      );
+      set({ toastMessage: 'Cleared all individual word overrides' });
     },
 
     importPhotoFiles: async (files, dropTime) => {

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2, Download, Film, Share2, XCircle } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { useProjectStore } from '../../store/useProjectStore';
@@ -13,7 +13,7 @@ export function ExportModal() {
   const project = useProjectStore((s) => s.project);
 
   const defaultPreset: ExportOptions['preset'] =
-    project.aspect === '1:1' ? 'square' : project.aspect === '16:9' ? 'landscape' : 'story';
+    project.aspect === '1:1' ? 'square' : project.aspect === '16:9' || project.aspect === '4:3' || project.aspect === '21:9' ? 'landscape' : 'story';
 
   const [preset, setPreset] = useState<ExportOptions['preset']>(defaultPreset);
   const [quality, setQuality] = useState<ExportOptions['quality']>('high');
@@ -22,6 +22,12 @@ export function ExportModal() {
   const [progress, setProgress] = useState<ExportProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [doneResult, setDoneResult] = useState<{ filename: string; blob: Blob } | null>(null);
+
+  useEffect(() => {
+    if (open && !exporting) {
+      setPreset(defaultPreset);
+    }
+  }, [open, defaultPreset, exporting]);
 
   const abortRef = useRef<AbortController | null>(null);
   const hasWebCodecs = supportsWebCodecsMp4();

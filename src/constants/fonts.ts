@@ -58,19 +58,72 @@ export const GOOGLE_FONTS: FontItem[] = [
 const loadedFonts = new Set<string>();
 const fontLoadPromises = new Map<string, Promise<void>>();
 
+/** Google Fonts that only ship a single weight (400) and return HTTP 400 if :wght@400;700;800 is requested. */
+const SINGLE_WEIGHT_FONTS = new Set<string>([
+  'Permanent Marker',
+  'Caveat Brush',
+  'Pacifico',
+  'Lobster',
+  'Shadows Into Light',
+  'Rock Salt',
+  'Sedgwick Ave Display',
+  'Gloria Hallelujah',
+  'Kaushan Script',
+  'Satisfy',
+  'Yellowtail',
+  'Bangers',
+  'Black Ops One',
+  'Germania One',
+  'Righteous',
+  'Bungee',
+  'Creepster',
+  'Press Start 2P',
+  'Monoton',
+  'Audiowide',
+  'Abril Fatface',
+  'Rubik Wet Paint',
+  'Secular One',
+  'Staatliches',
+  'Archivo Black',
+  'Bebas Neue',
+  'Anton',
+]);
+
+function appendFontStylesheet(href: string): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = href;
+    link.onload = () => resolve(true);
+    link.onerror = () => {
+      link.remove();
+      resolve(false);
+    };
+    document.head.appendChild(link);
+  });
+}
+
 export function loadGoogleFont(family: string): Promise<void> {
   if (typeof document === 'undefined' || !family || loadedFonts.has(family)) return Promise.resolve();
   const existing = fontLoadPromises.get(family);
   if (existing) return existing;
   const encoded = encodeURIComponent(family).replace(/%20/g, '+');
-  const promise = new Promise<void>((resolve) => {
-    const link = document.createElement('link');
-    link.rel = 'stylesheet';
-    link.href = `https://fonts.googleapis.com/css2?family=${encoded}:wght@400;700;800&display=swap`;
-    link.onload = () => { loadedFonts.add(family); resolve(); };
-    link.onerror = () => resolve();
-    document.head.appendChild(link);
-  });
+  const promise = (async () => {
+    if (SINGLE_WEIGHT_FONTS.has(family)) {
+      const ok = await appendFontStylesheet(`https://fonts.googleapis.com/css2?family=${encoded}&display=swap`);
+      if (ok) loadedFonts.add(family);
+      return;
+    }
+    const okMulti = await appendFontStylesheet(
+      `https://fonts.googleapis.com/css2?family=${encoded}:wght@400;700;800&display=swap`,
+    );
+    if (okMulti) {
+      loadedFonts.add(family);
+      return;
+    }
+    const okSingle = await appendFontStylesheet(`https://fonts.googleapis.com/css2?family=${encoded}&display=swap`);
+    if (okSingle) loadedFonts.add(family);
+  })();
   fontLoadPromises.set(family, promise);
   return promise;
 }
@@ -81,9 +134,25 @@ export async function ensureFontFamiliesLoaded(families: string[], weight = 700)
   await Promise.all(requested.map(async (family) => {
     try {
       await loadGoogleFont(family);
-      await document.fonts.load(`${weight} 16px "${family}"`);
+      await document.fonts.load(`${SINGLE_WEIGHT_FONTS.has(family) ? 400 : weight} 24px "${family}"`);
     } catch {
       // Keep the system fallback available if a remote font cannot be loaded.
+    }
+  }));
+  await document.fonts.ready;
+}
+
+/** Load only the requested fancy fonts for the 3D Kinetic Lyrics editor (no forced Inter/Roboto/Noto Sans). */
+export async function ensureKineticFontsLoaded(families: string[], weight = 400): Promise<void> {
+  if (typeof document === 'undefined' || !document.fonts) return;
+  const requested = [...new Set(families.filter(Boolean))];
+  await Promise.all(requested.map(async (family) => {
+    try {
+      await loadGoogleFont(family);
+      const w = SINGLE_WEIGHT_FONTS.has(family) ? 400 : weight;
+      await document.fonts.load(`${w} 32px "${family}"`);
+    } catch {
+      // Keep cursive/fantasy fallback if offline or font blocked.
     }
   }));
   await document.fonts.ready;

@@ -370,6 +370,10 @@ export interface Board3DPhoto {
   scale: number;
   frameStyle: BoardFrameStyle; // 'none' by default (pure HD photo)
   startTime?: number;
+  duration?: number;
+  opacity?: number;
+  blur?: number;
+  fitMode?: 'cover' | 'contain';
 }
 
 export type Board3DTextPreset = 'clean' | 'bold-outline' | 'neon-glow' | 'gradient' | 'glass' | '3d-thick';
@@ -487,6 +491,103 @@ export interface Board3DAutoCameraConfig {
   minGap: number;
 }
 
+export type KineticBgStyle = 'studio' | 'pure-black' | 'nebula' | 'vignette';
+export type KineticEffectMode = 'auto' | 'css' | 'stroke' | 'neon';
+export type KineticColorMode = 'palette' | 'single';
+export type KineticCssEffectName =
+  | 'shimmer-sweep'
+  | 'chromatic-pop'
+  | 'glow-pulse'
+  | 'tracking-breathe'
+  | 'outline-ghost'
+  | 'glitch-flash'
+  | 'neon-flicker'
+  | 'rgb-slice'
+  | 'hollow-neon'
+  | 'aurora-flow'
+  | 'echo-stack'
+  | 'double-vision'
+  | 'laser-scan'
+  | 'electric-pulse';
+export type KineticWipeDir = 'left' | 'right' | 'top' | 'bottom';
+
+export interface Kinetic3DConfig {
+  // Layout & Space
+  spread: number;          // Side-to-side spread multiplier (0.2..2.4, default 1)
+  radius: number;          // Orbit width in px (120..1200, default 520)
+  depthStep: number;       // Space between words in Z px (450..3000, default 1450)
+  verticalSpread: number;  // Up-and-down spread multiplier (0..2.2, default 1)
+  tiltAmount: number;      // Random sideways/turn tilt multiplier (0..2.2, default 1)
+  tiltX: number;           // Global 3D forward/backward tilt degrees (-45..45, default 0)
+  layoutSeed: number;      // Shuffle path seed (1..999, default 1)
+  // Camera & Zoom
+  zoomLevel: number;       // Camera zoom (0.55..2.0, default 1)
+  glideDistance: number;   // Zoom-in punch during active word (0..240, default 85)
+  smoothness: number;      // Glide speed / damping seconds (0.1..1.2, default 0.3)
+  floatIntensity: number;  // Gentle drift (0..2.5, default 0.85)
+  timingLeadSec: number;   // Shift word timing earlier/later (-0.5..0.5, default 0)
+  // Typography & Style
+  textScale: number;       // Global text size multiplier (0.45..2.0, default 1)
+  font: string;            // Fancy font family name (default 'Permanent Marker')
+  fontWeight: number;      // 400 | 700 | 800
+  letterSpacing: number;   // px (-8..24, default 0)
+  uppercase: boolean;      // All CAPS toggle
+  effectMode: KineticEffectMode;
+  globalEffect: KineticCssEffectName | 'auto';
+  colorMode: KineticColorMode;
+  accentColor: string;
+  textColor: string;
+  glowIntensity: number;   // 0..2.0 (default 1)
+  strokeWidth: number;     // 0.5..8 (default 2.2)
+  shadowDepth: number;     // 0..2.0 (default 0.4)
+  opacity: number;         // 0.2..1 (default 1)
+  // Scene & Backdrop
+  bgStyle: KineticBgStyle;
+  bgColor: string;
+  showDotGrid: boolean;
+  ambientGlow: boolean;
+  photoOpacity: number;    // Legacy optional field kept for backward-compat project reads
+  photoBlur: number;       // Legacy optional field kept for backward-compat project reads
+}
+
+export interface KineticWordOverride {
+  /** When true, subsequent changes in "All Text" completely ignore this word. */
+  lockFromGlobal?: boolean;
+  /** When true, position/tilt use absolute absX/absY/absZ/absRotX/absRotY/absRotZ instead of global spread/orbit. */
+  lockedPosition?: boolean;
+  text?: string;
+  hidden?: boolean;
+  // Independent absolute transform values (ignore global spread/orbit/seed/tilt)
+  absX?: number;
+  absY?: number;
+  absZ?: number;
+  absRotX?: number;
+  absRotY?: number;
+  absRotZ?: number;
+  // Relative offsets (legacy fallback if lockedPosition is false)
+  offsetX?: number;
+  offsetY?: number;
+  offsetZ?: number;
+  rotX?: number;
+  rotY?: number;
+  rotZ?: number;
+  // Independent style values (NEVER multiplied by or overwritten by global config)
+  scale?: number;
+  opacity?: number;
+  color?: string;
+  textColor?: string;
+  font?: string;
+  fontWeight?: number;
+  letterSpacing?: number;
+  uppercase?: boolean;
+  glowIntensity?: number;
+  strokeWidth?: number;
+  shadowDepth?: number;
+  effectMode?: KineticEffectMode;
+  effect?: KineticCssEffectName;
+  wipeFrom?: KineticWipeDir;
+}
+
 export interface Board3DSettings {
   version: 2 | 3;
   photos: Board3DPhoto[];
@@ -505,6 +606,8 @@ export interface Board3DSettings {
   tourCompleted: boolean;
   hintsDismissed: Record<string, boolean>;
   lastAutoCamera?: Board3DAutoCameraConfig;
+  kineticConfig?: Kinetic3DConfig;
+  kineticWordOverrides?: Record<string, KineticWordOverride>;
 }
 
 export const DEFAULT_BOARD2D_LYRIC_STYLE: Board2DLyricStyle = {

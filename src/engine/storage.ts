@@ -125,6 +125,11 @@ function normalizeProjectRecord(record: Project): Project {
         rotZ: Number.isFinite(p.rotZ) ? p.rotZ : 0,
         scale: Number.isFinite(p.scale) ? p.scale : 1,
         frameStyle: p.frameStyle || 'none',
+        startTime: Number.isFinite(p.startTime) ? p.startTime : undefined,
+        duration: Number.isFinite(p.duration) ? p.duration : undefined,
+        opacity: Number.isFinite(p.opacity) ? p.opacity : undefined,
+        blur: Number.isFinite(p.blur) ? p.blur : undefined,
+        fitMode: p.fitMode === 'contain' || p.fitMode === 'cover' ? p.fitMode : undefined,
       })),
       stops: (board3dRaw.stops ?? []).map((s) => ({
         ...s,
@@ -146,6 +151,12 @@ function normalizeProjectRecord(record: Project): Project {
       tourCompleted: Boolean(board3dRaw.tourCompleted),
       hintsDismissed:
         board3dRaw.hintsDismissed && typeof board3dRaw.hintsDismissed === 'object' ? board3dRaw.hintsDismissed : {},
+      kineticConfig:
+        board3dRaw.kineticConfig && typeof board3dRaw.kineticConfig === 'object' ? board3dRaw.kineticConfig : undefined,
+      kineticWordOverrides:
+        board3dRaw.kineticWordOverrides && typeof board3dRaw.kineticWordOverrides === 'object'
+          ? board3dRaw.kineticWordOverrides
+          : undefined,
     };
   } else {
     // One-time safe migration for legacy 2D board projects

@@ -98,6 +98,49 @@ export function clampCameraFov(fov?: number): number {
   return Math.max(BOARD3D_MIN_FOV, Math.min(BOARD3D_MAX_FOV, val));
 }
 
+export const BOARD3D_MIN_TILT = -85;
+export const BOARD3D_MAX_TILT = 85;
+export const BOARD3D_KEYFRAME_TOLERANCE_SEC = 0.15;
+
+export function clampCameraTilt(tiltDeg?: number): number {
+  const val = Number.isFinite(tiltDeg) ? (tiltDeg as number) : 0;
+  return Math.max(BOARD3D_MIN_TILT, Math.min(BOARD3D_MAX_TILT, val));
+}
+
+export function wrapCameraAngle(deg?: number): number {
+  if (!Number.isFinite(deg)) return 0;
+  let wrapped = (((deg as number) + 180) % 360 + 360) % 360 - 180;
+  if (Object.is(wrapped, -0) || Math.abs(wrapped) < 1e-6) wrapped = 0;
+  return Number(wrapped.toFixed(2));
+}
+
+export function normalizeCameraPose(pose: Board3DCameraPose): Board3DCameraPose {
+  return {
+    x: Number((Number.isFinite(pose.x) ? pose.x : 0).toFixed(3)),
+    y: Number((Number.isFinite(pose.y) ? pose.y : 0).toFixed(3)),
+    z: Number((Number.isFinite(pose.z) ? pose.z : BOARD3D_DEFAULT_CAMERA.z).toFixed(3)),
+    tilt: Number(clampCameraTilt(pose.tilt).toFixed(2)),
+    yaw: wrapCameraAngle(pose.yaw),
+    roll: wrapCameraAngle(pose.roll),
+    fov: clampCameraFov(pose.fov),
+  };
+}
+
+export function applyCameraPosePatch(
+  pose: Board3DCameraPose,
+  patch: Partial<Board3DCameraPose>,
+): Board3DCameraPose {
+  return normalizeCameraPose({
+    x: patch.x ?? pose.x,
+    y: patch.y ?? pose.y,
+    z: patch.z ?? pose.z,
+    tilt: patch.tilt ?? pose.tilt,
+    yaw: patch.yaw ?? pose.yaw,
+    roll: patch.roll ?? pose.roll,
+    fov: patch.fov ?? pose.fov,
+  });
+}
+
 export function levelCameraPose(pose: Board3DCameraPose): Board3DCameraPose {
   return {
     ...pose,
@@ -105,6 +148,107 @@ export function levelCameraPose(pose: Board3DCameraPose): Board3DCameraPose {
     tilt: 0,
     yaw: 0,
   };
+}
+
+export type CameraDragMode = 'rotate' | 'move' | 'zoom';
+
+/**
+ * Pure camera drag calculator shared by PC mouse and mobile single-finger touch.
+ * - `rotate`: horizontal drag turns left/right (yaw); vertical drag tilts up/down (pitch).
+ *   Dragging right turns camera right; dragging up tilts camera up.
+ * - `move`: pans left/right/up/down in the camera's local view plane.
+ * - `zoom`: dollies forward/backward along the camera's true view direction.
+ */
+export function applyCameraDragDelta(
+  startPose: Board3DCameraPose,
+  mode: CameraDragMode,
+  dxPx: number,
+  dyPx: number,
+  options?: { rotateSens?: number; moveSpeed?: number; zoomSpeed?: number },
+): Board3DCameraPose {
+  const safeDx = Number.isFinite(dxPx) ? dxPx : 0;
+  const safeDy = Number.isFinite(dyPx) ? dyPx : 0;
+
+  if (mode === 'rotate') {
+    const sens = options?.rotateSens ?? 0.24;
+    return normalizeCameraPose({
+      ...startPose,
+      yaw: startPose.yaw - safeDx * sens,
+      tilt: clampCameraTilt(startPose.tilt - safeDy * sens),
+    });
+  }
+
+  const basis = getCameraBasis(startPose);
+  if (mode === 'zoom') {
+    const zoomSpeed = options?.zoomSpeed ?? 0.032;
+    const dolly = -safeDy * zoomSpeed;
+    return normalizeCameraPose({
+      ...startPose,
+      x: startPose.x + basis.forward.x * dolly,
+      y: startPose.y + basis.forward.y * dolly,
+      z: startPose.z + basis.forward.z * dolly,
+    });
+  }
+
+  const moveSpeed = options?.moveSpeed ?? 0.018;
+  return normalizeCameraPose({
+    ...startPose,
+    x: startPose.x - basis.right.x * safeDx * moveSpeed + basis.up.x * safeDy * moveSpeed,
+    y: startPose.y - basis.right.y * safeDx * moveSpeed + basis.up.y * safeDy * moveSpeed,
+    z: startPose.z - basis.right.z * safeDx * moveSpeed + basis.up.z * safeDy * moveSpeed,
+  });
+}
+
+/**
+ * Pure mobile two-finger camera gesture combining:
+ * - pinch ratio (>1 moves closer along camera forward, <1 moves farther)
+ * - twist angle delta in degrees (rolls horizon sideways smoothly)
+ * - midpoint pan delta in pixels (moves X/Y in camera plane)
+ */
+export function applyCameraTwoFingerGesture(
+  basePose: Board3DCameraPose,
+  pinchRatio: number,
+  twistDeg: number,
+  panDxPx = 0,
+  panDyPx = 0,
+  options?: { dollyScale?: number; panSpeed?: number },
+): Board3DCameraPose {
+  const safeRatio = Number.isFinite(pinchRatio) && pinchRatio > 0 ? pinchRatio : 1;
+  const safeTwist = Number.isFinite(twistDeg) ? twistDeg : 0;
+  const safePanDx = Number.isFinite(panDxPx) ? panDxPx : 0;
+  const safePanDy = Number.isFinite(panDyPx) ? panDyPx : 0;
+  const dollyScale = options?.dollyScale ?? 7.5;
+  const panSpeed = options?.panSpeed ?? 0.012;
+
+  const basis = getCameraBasis(basePose);
+  const dolly = (safeRatio - 1) * dollyScale;
+
+  return normalizeCameraPose({
+    ...basePose,
+    x: basePose.x + basis.forward.x * dolly - basis.right.x * safePanDx * panSpeed + basis.up.x * safePanDy * panSpeed,
+    y: basePose.y + basis.forward.y * dolly - basis.right.y * safePanDx * panSpeed + basis.up.y * safePanDy * panSpeed,
+    z: basePose.z + basis.forward.z * dolly - basis.right.z * safePanDx * panSpeed + basis.up.z * safePanDy * panSpeed,
+    roll: basePose.roll + safeTwist,
+  });
+}
+
+/** Find the closest camera keyframe within `toleranceSec` of `time` (null if none). */
+export function findCameraKeyframeNear(
+  stops: Board3DCameraStop[],
+  time: number,
+  toleranceSec = BOARD3D_KEYFRAME_TOLERANCE_SEC,
+): Board3DCameraStop | null {
+  if (!stops.length || !Number.isFinite(time)) return null;
+  let best: Board3DCameraStop | null = null;
+  let bestDist = toleranceSec + 1e-6;
+  for (const stop of stops) {
+    const dist = Math.abs(stop.time - time);
+    if (dist <= bestDist) {
+      bestDist = dist;
+      best = stop;
+    }
+  }
+  return best;
 }
 
 export function smoothnessToEasing(smoothness?: BoardSmoothness): EasingName {

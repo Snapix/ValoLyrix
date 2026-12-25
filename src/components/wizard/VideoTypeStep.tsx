@@ -206,15 +206,9 @@ export function VideoTypeStep() {
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-display text-lg font-bold">3D lyric video</span>
-                    <span className="rounded-full bg-[var(--m3-secondary-container)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--m3-on-secondary-container)]">
-                      Best on desktop
-                    </span>
                   </div>
                   <p className="mt-1 text-sm text-[var(--m3-on-surface-variant)]">
-                    Fly a camera through your photos and 3D lyrics floating in space.
-                  </p>
-                  <p className="mt-1.5 text-[11px] text-[var(--m3-outline)]">
-                    Works on phones but may run slower.
+                    Flying 3D kinetic lyrics synced automatically to your song, ready to export.
                   </p>
                 </div>
                 {selectedMode === 'board' && (
